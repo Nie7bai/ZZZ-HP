@@ -3,12 +3,6 @@
  * 运行：npx vite-node scripts/test-affix-eval-adapter.mjs
  */
 import { createEmptyAffixCounts, createDefaultAffixDriveDiscMainStats, createEmptyExternalPanel } from '../src/types/calculatorPanel.ts'
-/** 读时兼容：单值字符串与数组都算（scope 数组改造期间的容错比较，不比数值） */
-function sameScopes(value, expected) {
-  const list = Array.isArray(value) ? value : value == null || value === '' ? [] : [value]
-  return list.length === expected.length && list.every((item, index) => item === expected[index])
-}
-
 import { createEmptyAgentBasePanel } from '../src/utils/calculatorUi.ts'
 import {
   createDefaultAffixLibrary,
@@ -280,7 +274,7 @@ console.log('\n[7] 流程明细必须并入 gain: 局内防御，不能只叠局
     skill: {
       id: 's0',
       name: '锐化',
-      damageType: 'direct',
+      damageType: 'normal',
       element: '电',
       category: 'basic',
       subcategoryId: null,

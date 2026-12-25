@@ -28,7 +28,7 @@ function viewHit(line: SkillFlowDamageSnapshotLine, index: number): ResolvedHit 
   const context = line.context
   return {
     id: context?.hitId ?? `${line.skillId}:${index}`,
-    skill: { id: line.skillId, name: line.skillName },
+    skill: { id: line.skillId, name: line.skillName, skillTypes: line.skillTypes },
     count: line.count,
     staggerPhase: line.staggerPhase,
     damageKind,

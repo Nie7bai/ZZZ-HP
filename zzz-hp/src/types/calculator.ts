@@ -144,7 +144,7 @@ export interface BuffEffectConditions {
   damageTypes?: BuffDamageType[]
 }
 
-export const BUFF_APPLY_TARGET_LABELS = { self: '自身', team: '全队', teammates: '仅队友' } as const
+export const BUFF_APPLY_TARGET_LABELS = { self: '自身', team: '全队', teammates: '仅队友', single: '单角色增益' } as const
 export type BuffApplyTarget = keyof typeof BUFF_APPLY_TARGET_LABELS
 /** 增益作用情况：全局 / 仅失衡期 / 仅非失衡期 */
 export type BuffApplySituation = 'global' | 'stagger' | 'non_stagger'
@@ -160,8 +160,8 @@ export type AnomalyDamageSubKind =
   | 'radiance'
   | 'additionalDamage'
 export type StaggerPhase = 'normal' | 'stagger'
-/** 转模读取局外/局内面板，或自行设置基础值 */
-export type ConvertPanelSource = 'external' | 'final' | 'manual'
+/** 转模读取局外/局内面板 */
+export type ConvertPanelSource = 'external' | 'final'
 
 export type SkillCategoryId =
   | 'basic'
@@ -183,7 +183,7 @@ export const SKILL_CATEGORY_OPTIONS: { id: SkillCategoryId; label: string }[] = 
   { id: 'other', label: '其他（无对应招式类型）' },
 ]
 
-/** 转模来源属性（配合 panelSource；自行设置时仅作展示标签） */
+/** 转模来源属性（配合 panelSource） */
 export type CharacterAttrKey =
   | 'hp'
   | 'atk'
@@ -238,15 +238,10 @@ export const CONVERT_FROM_OPTIONS: { id: ConvertFromKey; label: string }[] = [
   ...SKILL_LEVEL_CONVERT_OPTIONS,
 ]
 
-export const CONVERT_PANEL_SOURCE_OPTIONS: { id: ConvertPanelSource; label: string }[] = [
-  { id: 'external', label: '根据局外面板' },
-  { id: 'final', label: '根据局内面板' },
-  { id: 'manual', label: '自行设置' },
-]
-
 export type BaseDamageSource = 'atk' | 'pierce' | 'def'
 
 export interface BuffStatModifiers {
+  impactPercent: number
   /** 固定生命 */
   hp: number
   inCombatHpPercent: number
@@ -278,7 +273,7 @@ export interface BuffStatModifiers {
   pierceDmgBonus: number
   /** 浸染增伤%（独立乘区，仅直伤体系：普通直伤 / 命破 / 锋御） */
   imbueDmgBonus: number
-  /** 最终伤害%（独立乘区，直伤链最后一道：普通直伤 / 命破 / 锋御；异常链不受影响） */
+  /** 最终伤害%（直伤与异常类伤害均在最后乘一次） */
   finalDmgBonus: number
   /** 锐化伤害提升%（独立乘区，仅锐化路径；锋御专属，对标命破贯穿增伤） */
   sharpenDmgBonus: number
@@ -411,13 +406,11 @@ export type CustomBuffStatKey = `custom:${string}`
 
 export interface BuffEffectConvert {
   from: ConvertFromKey
-  /** external/final 读面板；manual 自行设置基础值（不看面板） */
+  /** external 读局外面板，final 读局内转模前面板 */
   panelSource?: ConvertPanelSource
   ratioPercent: number
   /** 转换结果的绝对值上限；负向转换保留负号，null/缺省表示不限幅 */
   cap?: number | null
-  /** 自行设置时的默认基础值；局外/局内模式下仅作兼容旧数据预填 */
-  defaultBase?: number | null
   /** 转模初始值：仅超出该值的部分参与折算，默认 0（旧数据缺省同 0） */
   initialBase?: number | null
   /**
@@ -452,6 +445,9 @@ export interface BuffEffect {
    * **引擎完全忽略**；空 = 独立行 / 老数据。
    */
   groupId?: string
+  /** 单角色增益的同名状态，缺省按来源效果块关联。具体受益人仅在计算方案中保存。 */
+  singleGroup?: string
+  singleTeammateOnly?: boolean
   applyTarget: BuffApplyTarget
   /** 作用情况：全局 / 失衡期 / 非失衡期，默认全局 */
   applySituation?: BuffApplySituation
@@ -499,6 +495,8 @@ export interface BuffEffect {
    * 它没有勾选状态 —— **加入即已勾选**：`isEffectEnabled` 见到这个标志直接返回 true。
    */
   extraGain?: boolean
+  /** 同一效果拆出的多个目标开关。仅在运行时使用，按来源实例区分。 */
+  sharedApplicationId?: string
   enabledDefault?: boolean
   /** @deprecated 已改用效果块备注，仅兼容旧数据 */
   note?: string
@@ -516,9 +514,13 @@ export interface BuffEffectBlock {
 /** 伤害事件暴击模式 */
 export type DamageEventCritMode = 'expected' | 'noCrit' | 'fullCrit'
 
-/** 单条伤害事件种类 */
+/**
+ * 单条伤害事件种类，表达具体招式时与 `BuffDamageType` 的叶子 ID 同表
+ * （Spec §2.1）。内部直伤大类仍为 `DamageCalcKind` 的 `direct`，不复用本类型。
+ */
 export type DamageEventKind =
-  | 'direct'
+  | 'normal'
+  | 'pierce'
   | 'sharpen'
   | 'attributeAnomaly'
   | 'disorder'
@@ -659,6 +661,8 @@ export interface Skill {
   /** 成长模式一级倍率，万分比整数（如 3120 → L1=31.20%）；固定与事件模式省略 */
   damagePercentage?: number
   /** 成长模式每级增量，万分比整数；固定与事件模式省略 */
+  nanokaProtected?: boolean
+  skillParameters?: SkillParameters
   damagePercentageGrowth?: number
   /**
    * 耀变等特殊伤害跟随的五大类技能等级键（蕾米耀变用：倍率随普通攻击/支援攻击/终结等级变化）。
@@ -717,7 +721,7 @@ export interface SkillGroupMember {
 }
 
 /**
- * 技能组：招式库内的编排包。准备/流程里仍是一条，结算时按 members 内部展开。
+ * 招式库管理和旧档追溯使用的组定义，不参与流程编排或计算。
  */
 export interface SkillGroup {
   id: string
@@ -759,7 +763,7 @@ export interface SkillCalcContext {
   anomalySubKind?: AnomalyDamageSubKind
   /**
    * 直伤第二级：普通直伤 / 命破 / 锋御。
-   * 由招式持有者职业 + 招式 damageType 推导；缺省按 normal 兼容旧调用方。
+   * 来自本次有效招式的 damageType。
    */
   directSubKind?: 'normal' | 'pierce' | 'sharpen'
   /**
@@ -779,6 +783,7 @@ export interface AgentMindscapeRankBuffs {
 }
 
 export interface AgentBasePanel {
+  impact: number | null
   hp: number
   atk: number
   def: number
@@ -788,9 +793,10 @@ export interface AgentBasePanel {
   sharpenCritDmgBonus: number
   mastery: number
   /** 异常掌控（不进伤害乘区） */
-  anomalyControl: number
-  /** 能量回复效率（不进伤害乘区） */
-  energyRegen: number
+  anomalyControl: number | null
+  energyRegen: number | null
+  rpRegen: number | null
+  epRegen: number | null
   penRate: number
   dmgBonus: number
   pen: number
@@ -828,6 +834,7 @@ export interface AgentBasePanel {
 }
 
 export interface WengineAdvancedStats {
+  impactPercent: number | null
   critRate: number
   critDmg: number
   /** 按角色初始异常掌控乘算 */
@@ -936,4 +943,14 @@ export interface CalculatorBuffImportSummary {
    * （整份替换语义下没有「这条条目是新增还是更新」的区分），界面上要标注。
    */
   affixPresets: CalculatorBuffImportTypeSummary
+}
+
+export interface SkillParameters {
+  status: 'collected' | 'manual' | 'multiple' | 'missing' | 'unmatched' | 'changed'
+  stunRatio: number | null
+  stunRatioGrowth: number | null
+  spRecovery: number | null
+  spRecoveryGrowth: number | null
+  rpRecovery: number | null
+  rpRecoveryGrowth: number | null
 }

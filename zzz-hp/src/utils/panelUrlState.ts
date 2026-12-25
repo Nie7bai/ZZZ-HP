@@ -54,7 +54,7 @@ export function buildQueryWithValues(
   query: LocationQueryRaw | null | undefined,
   values: Record<string, string | null | undefined>,
 ): LocationQueryRaw {
-  const next: LocationQueryRaw = { ...(query ?? {}) }
+  const next: LocationQueryRaw = { ...query }
   for (const [key, value] of Object.entries(values)) {
     if (typeof value === 'string' && value.length > 0) next[key] = value
     else delete next[key]

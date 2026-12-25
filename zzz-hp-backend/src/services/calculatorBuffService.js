@@ -1,3 +1,5 @@
+import { convertPanelSource } from '../shared/convertSource.js'
+import { assertSharedSchemesAllowAgentRename } from './sharedSchemeService.js'
 import pool from '../config/db.js'
 import { migrateAttributeAnomalyNamingDeep } from '../utils/attributeAnomalyMigration.js'
 import {
@@ -83,8 +85,10 @@ export function flatModsToEffects(mods, applyTarget) {
       value = normalizeBuffMultFactorDelta(value)
     }
     if (!value) continue
+    const conditions = normalizeEffectConditionsForStat(undefined, undefined, key)
     effects.push({
       id: `legacy-${applyTarget}-${key}`,
+      ...(conditions ? { conditions } : {}),
       applyTarget,
       kind: 'fixed',
       stat: key,
@@ -149,7 +153,7 @@ function mergeModsBags(left, right) {
   return merged
 }
 
-function normalizeConvert(value) {
+function normalizeConvert(value, note) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
   const LEGACY = {
     externalHp: { from: 'hp', panelSource: 'external' },
@@ -179,25 +183,10 @@ function normalizeConvert(value) {
   ]
   const rawFrom = value.from
   if (typeof rawFrom !== 'string') return undefined
-  let from = rawFrom
-  let panelSource =
-    value.panelSource === 'final'
-      ? 'final'
-      : value.panelSource === 'manual'
-        ? 'manual'
-        : 'external'
-  if (LEGACY[rawFrom]) {
-    from = LEGACY[rawFrom].from
-    if (
-      value.panelSource !== 'external' &&
-      value.panelSource !== 'final' &&
-      value.panelSource !== 'manual'
-    ) {
-      panelSource = LEGACY[rawFrom].panelSource
-    }
-  } else if (!ATTRS.includes(rawFrom)) {
-    return undefined
-  }
+  const legacy = LEGACY[rawFrom]
+  if (!legacy && !ATTRS.includes(rawFrom)) return undefined
+  const from = legacy?.from ?? rawFrom
+  const panelSource = convertPanelSource(value.panelSource, from, note, legacy?.panelSource)
   const ratioLevelRaw = value.ratioLevelSource
   const readRatioLevelField = (raw) => {
     if (raw == null || raw === '') return null
@@ -223,10 +212,6 @@ function normalizeConvert(value) {
       ? { capPerLevel: readRatioLevelField(value.capPerLevel) }
       : {}),
     cap: value.cap == null || value.cap === '' ? null : readNumber(value.cap),
-    defaultBase:
-      value.defaultBase == null || value.defaultBase === ''
-        ? null
-        : readNumber(value.defaultBase),
     initialBase:
       value.initialBase == null || value.initialBase === ''
         ? 0
@@ -253,7 +238,7 @@ export function normalizeBuffEffectKind(value) {
   return value === 'fixed' || value === 'stacked' || value === 'convert' ? value : null
 }
 
-export function normalizeEffectList(rawValue, hasProvider = true) {
+export function normalizeEffectList(rawValue, hasProvider = true, blockNote = '') {
   // 旧个人/旧备份效果（属性异常字段旧名、旧子类类型值）在白名单校验前转换（Spec §4.4.3，幂等）。
   const value = Array.isArray(rawValue) ? migrateAttributeAnomalyNamingDeep(rawValue) : rawValue
   if (!Array.isArray(value)) return []
@@ -319,6 +304,9 @@ export function normalizeEffectList(rawValue, hasProvider = true) {
         id: typeof item.id === 'string' && item.id ? item.id : `eff-${index}`,
         origin: typeof item.origin === 'string' ? item.origin : '',
         applyTarget: normalizeEffectApplyTarget(item.applyTarget),
+        ...(item.applyTarget === 'single' && item.singleTeammateOnly === true ? { singleTeammateOnly: true } : {}),
+        ...(item.applyTarget === 'single' && typeof item.singleGroup === 'string' && item.singleGroup.trim()
+          ? { singleGroup: item.singleGroup.trim() } : {}),
         applySituation:
           item.applySituation === 'stagger' || item.applySituation === 'non_stagger'
             ? item.applySituation
@@ -345,7 +333,7 @@ export function normalizeEffectList(rawValue, hasProvider = true) {
           return Math.max(0, n)
         })(),
 
-        convert: normalizeConvert(item.convert),
+        convert: normalizeConvert(item.convert, blockNote || item.note),
         enabledDefault: item.enabledDefault === false ? false : true,
         note: typeof item.note === 'string' ? item.note : '',
       }
@@ -392,7 +380,7 @@ export function normalizeSelfTeamBuffs(value) {
           id: typeof item.id === 'string' && item.id ? item.id : `blk-${index}`,
           name: typeof item.name === 'string' && item.name ? item.name : `效果块 ${index + 1}`,
           note: typeof item.note === 'string' ? item.note : '',
-          effects: normalizeEffectList(item.effects),
+          effects: normalizeEffectList(item.effects, true, item.note),
           enabledDefault: item.enabledDefault === false ? false : true,
         }))
       const effects = effectBlocks.flatMap((block) => block.effects)
@@ -439,8 +427,8 @@ export function normalizeSelfTeamBuffs(value) {
           ]
         : [],
       effects,
-      selfMods,
-      teamMods,
+      selfMods: effectsToFlatMods(effects, 'self'),
+      teamMods: effectsToFlatMods(effects, 'team'),
     }
   }
   return {
@@ -635,7 +623,7 @@ function rowToBangboo(row) {
               ? item.name
               : `效果块 ${index + 1}`,
           note: typeof item.note === 'string' ? item.note : '',
-          effects: normalizeEffectList(item.effects, false),
+          effects: normalizeEffectList(item.effects, false, item.note),
           enabledDefault: item.enabledDefault === false ? false : true,
         }))
     : []
@@ -658,7 +646,7 @@ function rowToBangboo(row) {
                       ? `精${rankIndex + 1}`
                       : `效果块 ${index + 1}`,
                 note: typeof item.note === 'string' ? item.note : '',
-                effects: normalizeEffectList(item.effects, false),
+                effects: normalizeEffectList(item.effects, false, item.note),
                 enabledDefault: item.enabledDefault === false ? false : true,
               }))
           : [],
@@ -724,7 +712,7 @@ function normalizeEffectBlocks(value, hasProvider = true) {
           ? item.name
           : `效果块 ${index + 1}`,
       note: typeof item.note === 'string' ? item.note : '',
-      effects: normalizeEffectList(item.effects, hasProvider),
+      effects: normalizeEffectList(item.effects, hasProvider, item.note),
       enabledDefault: item.enabledDefault === false ? false : true,
     }))
 }
@@ -814,7 +802,7 @@ export async function listCalculatorBuffs() {
   }
 }
 
-export async function upsertAgent(input) {
+export async function upsertAgent(input, previousId) {
   const doc = prepareCurrentSkillTargetDocument(input, '角色增益保存')
   const id = String(doc.id ?? '').trim()
   const name = String(doc.name ?? '').trim()
@@ -825,11 +813,12 @@ export async function upsertAgent(input) {
   // 乐观锁：客户端带了「加载时拿到的 updated_at」就先校验，库里的行已经变了就直接抛 STALE_WRITE，
   // 一个字节都不写（管理端整份 mindscapeBuffs 覆盖就是这样悄悄吃掉别人改动的）。
   const baseUpdatedAt = typeof doc.baseUpdatedAt === 'string' ? doc.baseUpdatedAt : ''
-  await assertNotStale('`character`', id, baseUpdatedAt)
+  // 改名时需在事务里锁定旧 ID，再核对其版本。
+  if (previousId === undefined || previousId === id) await assertNotStale('`character`', id, baseUpdatedAt)
 
   const avatar_image = await resolveAvatarImageForUpsert(
     '`character`',
-    id,
+    previousId ?? id,
     doc.avatar_image,
     doc.clearAvatar,
   )
@@ -851,12 +840,11 @@ export async function upsertAgent(input) {
       : [0, 1, 2, 3, 4, 5, 6].map(() => normalizeSelfTeamBuffs({})),
   }
 
-  await pool.execute(
+  return saveBuffRow('`character`', previousId, id, rowToAgent,
     `INSERT INTO \`character\`
       (id, name, profession, element, support_needs, avatar_image, note, base_panel, mindscape_notes, mindscape_buffs, raw_json)
-     VALUES (?, ?, ?, ?, CAST(? AS JSON), ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON))
-     ON DUPLICATE KEY UPDATE
-       name = VALUES(name),
+     VALUES (?, ?, ?, ?, CAST(? AS JSON), ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON))`,
+    `name = VALUES(name),
        profession = VALUES(profession),
        element = VALUES(element),
        support_needs = VALUES(support_needs),
@@ -879,11 +867,8 @@ export async function upsertAgent(input) {
       toJson(payload.mindscapeBuffs),
       toJson(payload),
     ],
+    baseUpdatedAt,
   )
-
-  // 保存后回读整行：rowToAgent 会带上最新的 updatedAt（前端拿它作为下一次保存的基准）
-  const [[row]] = await pool.query('SELECT * FROM `character` WHERE id = ?', [id])
-  return rowToAgent(row)
 }
 
 export async function deleteAgent(id) {
@@ -894,7 +879,84 @@ export async function deleteAgent(id) {
   return { id }
 }
 
-export async function upsertBangboo(input) {
+async function assertAgentIdUnused(conn, previousId) {
+  for (const [table, label] of [
+    ['calculator_skills', '招式'],
+    ['calculator_skill_groups', '技能组'],
+    ['calculator_damage_event_modes', '伤害事件模式'],
+  ]) {
+    try {
+      const references = ['agent_id = ?']
+      if (table === 'calculator_damage_event_modes') {
+        references.push("JSON_CONTAINS(events_json, JSON_OBJECT('ownerAgentId', ?))",
+          "JSON_CONTAINS(events_json, JSON_OBJECT('triggerAgentId', ?))")
+      }
+      const [rows] = await conn.query(
+        `SELECT id FROM \`${table}\` WHERE ${references.join(' OR ')} LIMIT 1 FOR UPDATE`,
+        references.map(() => previousId),
+      )
+      if (rows.length) throw new Error(`${label} ${rows[0].id} 仍引用此角色，无法修改角色 ID`)
+    } catch (error) {
+      // 旧库按首次使用建表，尚未创建的表没有引用。
+      if (error.code !== 'ER_NO_SUCH_TABLE') throw error
+    }
+  }
+  await assertSharedSchemesAllowAgentRename(conn, previousId)
+}
+
+// previousId 为 null 时只允许新增，字符串表示原 ID。未传时保留已有 PUT 和内部调用的写入语义。
+// 表名和 SQL 片段只由四个增益入口提供。新增由数据库主键判重，不能回退为覆盖已有行。
+async function saveBuffRow(table, previousId, id, decode, insert, update, values, baseUpdatedAt) {
+  const creating = previousId === null
+  const sql = creating ? insert : `${insert} ON DUPLICATE KEY UPDATE ${update}`
+  async function write(db) {
+    await db.execute(sql, values)
+    const [[row]] = await db.query(`SELECT * FROM ${table} WHERE id = ?`, [id])
+    return decode(row)
+  }
+  if (previousId === undefined || previousId === id) return write(pool)
+
+  const conn = await pool.getConnection()
+  let started = false
+  let discard = false
+  try {
+    await conn.beginTransaction()
+    started = true
+    if (!creating) {
+      if (baseUpdatedAt) {
+        await assertNotStale(table, previousId, baseUpdatedAt, (query, params) =>
+          conn.query(query + ' FOR UPDATE', params),
+        )
+      }
+      if (table === '`character`') await assertAgentIdUnused(conn, previousId)
+      // 表的排序规则忽略大小写，旧 ID 必须精确匹配。
+      const [result] = await conn.execute(
+        `UPDATE ${table} SET id = ? WHERE id = ? AND CAST(id AS BINARY) = CAST(? AS BINARY)`,
+        [id, previousId, previousId],
+      )
+      if (result.affectedRows !== 1) throw new Error('原 ID 已变更或不存在，请刷新后重试')
+    }
+    const saved = await write(conn)
+    await conn.commit()
+    return saved
+  } catch (err) {
+    if (started) {
+      try {
+        await conn.rollback()
+      } catch (rollbackError) {
+        discard = true
+        throw new AggregateError([err, rollbackError], '保存失败，无法确认回滚，请刷新核对')
+      }
+    }
+    if (err.code === 'ER_DUP_ENTRY') throw new Error('该 ID 已被占用，请使用其他 ID')
+    throw err
+  } finally {
+    if (discard) conn.destroy()
+    else conn.release()
+  }
+}
+
+export async function upsertBangboo(input, previousId) {
   const doc = prepareCurrentSkillTargetDocument(input, '邦布增益保存')
   const id = String(doc.id ?? '').trim()
   const name = String(doc.name ?? '').trim()
@@ -904,7 +966,7 @@ export async function upsertBangboo(input) {
 
   const avatar_image = await resolveAvatarImageForUpsert(
     '`bangboo`',
-    id,
+    previousId ?? id,
     doc.avatar_image,
     doc.clearAvatar,
   )
@@ -953,12 +1015,11 @@ export async function upsertBangboo(input) {
     })
   }
 
-  await pool.execute(
+  return saveBuffRow('`bangboo`', previousId, id, rowToBangboo,
     `INSERT INTO \`bangboo\`
       (id, name, avatar_image, fixed_mods, refinement_mods, raw_json)
-     VALUES (?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON))
-     ON DUPLICATE KEY UPDATE
-       name = VALUES(name),
+     VALUES (?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON))`,
+    `name = VALUES(name),
        avatar_image = VALUES(avatar_image),
        fixed_mods = VALUES(fixed_mods),
        refinement_mods = VALUES(refinement_mods),
@@ -972,9 +1033,6 @@ export async function upsertBangboo(input) {
       toJson(payload),
     ],
   )
-
-  const [[row]] = await pool.query('SELECT * FROM `bangboo` WHERE id = ?', [id])
-  return rowToBangboo(row)
 }
 
 export async function deleteBangboo(id) {
@@ -985,7 +1043,7 @@ export async function deleteBangboo(id) {
   return { id }
 }
 
-export async function upsertDriveDisc(input) {
+export async function upsertDriveDisc(input, previousId) {
   const doc = prepareCurrentSkillTargetDocument(input, '驱动盘增益保存')
   const id = String(doc.id ?? '').trim()
   const name = String(doc.name ?? '').trim()
@@ -1010,7 +1068,7 @@ export async function upsertDriveDisc(input) {
 
   const avatar_image = await resolveAvatarImageForUpsert(
     '`drive_disc`',
-    id,
+    previousId ?? id,
     doc.avatar_image,
     doc.clearAvatar,
   )
@@ -1029,12 +1087,11 @@ export async function upsertDriveDisc(input) {
     fourPieceBuffs,
   }
 
-  await pool.execute(
+  return saveBuffRow('`drive_disc`', previousId, id, rowToDriveDisc,
     `INSERT INTO \`drive_disc\`
       (id, name, avatar_image, two_piece_note, four_piece_note, two_piece_mods, four_piece_buffs, raw_json)
-     VALUES (?, ?, ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON))
-     ON DUPLICATE KEY UPDATE
-       name = VALUES(name),
+     VALUES (?, ?, ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON))`,
+    `name = VALUES(name),
        avatar_image = VALUES(avatar_image),
        two_piece_note = VALUES(two_piece_note),
        four_piece_note = VALUES(four_piece_note),
@@ -1052,9 +1109,6 @@ export async function upsertDriveDisc(input) {
       toJson(payload),
     ],
   )
-
-  const [[row]] = await pool.query('SELECT * FROM `drive_disc` WHERE id = ?', [id])
-  return rowToDriveDisc(row)
 }
 
 export async function deleteDriveDisc(id) {
@@ -1065,7 +1119,7 @@ export async function deleteDriveDisc(id) {
   return { id }
 }
 
-export async function upsertWengine(input) {
+export async function upsertWengine(input, previousId) {
   const doc = prepareCurrentSkillTargetDocument(input, '音擎增益保存')
   const id = String(doc.id ?? '').trim()
   const name = String(doc.name ?? '').trim()
@@ -1075,7 +1129,7 @@ export async function upsertWengine(input) {
 
   const avatar_image = await resolveAvatarImageForUpsert(
     WENGINE_TABLE,
-    id,
+    previousId ?? id,
     doc.avatar_image,
     doc.clearAvatar,
   )
@@ -1098,12 +1152,11 @@ export async function upsertWengine(input) {
       : [0, 1, 2, 3, 4].map(() => normalizeWengineRefinementBuffs({})),
   }
 
-  await pool.execute(
+  return saveBuffRow(WENGINE_TABLE, previousId, id, rowToWengine,
     `INSERT INTO ${WENGINE_TABLE}
       (id, name, profession, rarity, avatar_image, note, base_atk, base_def, advanced_stats, fixed_buffs, refinement_buffs, raw_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON))
-     ON DUPLICATE KEY UPDATE
-       name = VALUES(name),
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON))`,
+    `name = VALUES(name),
        profession = VALUES(profession),
        rarity = VALUES(rarity),
        avatar_image = VALUES(avatar_image),
@@ -1129,9 +1182,6 @@ export async function upsertWengine(input) {
       toJson(payload),
     ],
   )
-
-  const [[row]] = await pool.query(`SELECT * FROM ${WENGINE_TABLE} WHERE id = ?`, [id])
-  return rowToWengine(row)
 }
 
 export async function deleteWengine(id) {

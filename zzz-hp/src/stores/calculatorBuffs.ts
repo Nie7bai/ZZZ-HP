@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import {
   deleteAgentBuff,
   deleteBangbooBuff,
@@ -27,7 +27,6 @@ import type {
   AgentBuffDoc,
   AgentMindscapeRankBuffs,
   BangbooBuffDoc,
-  BuffEffect,
   DamageEvent,
   DamageEventMode,
   DriveDiscBuffDoc,
@@ -39,7 +38,7 @@ import type {
 } from '@/types/calculator'
 import { normalizeSkillForWrite } from '@/utils/skillLibrary'
 import { mergePublicAnomalyPresets } from '@/utils/publicAnomalySkills'
-import { inheritSkillDefinition, isSkillCloneSource } from '@shared/skillDefinition.js'
+import { buildSkillDirectory } from '@shared/skillFlowArchive.js'
 import { normalizeSkillGroup } from '@/utils/skillGroup'
 import {
   AGENT_MINDSCAPE_RANKS,
@@ -69,19 +68,13 @@ import {
   registerSkillNameLookup,
 } from '@/utils/buffEffect'
 import { invalidateBuffCatalogCache } from '@/utils/panelBuffCalc'
+import { presetDefinitionConflicts, privateSkillOwnerConflicts, schemePresetIndex } from '@shared/schemeValidation.js'
 import { getDefaultCalculatorStorage, type CalculatorStorageChanges } from '@/utils/calculatorStorage'
-import {
-  checkCalculatorStorage,
-  confirmCalculatorStorageMigration,
-  LegacyStorageChangedError,
-  type CalculatorLegacyStorageKey,
-} from '@/utils/calculatorStorageMigration'
-import { LegacyStorageDecodeError } from '@/utils/legacyStorageDecode'
+import { checkCalculatorStorage } from '@/utils/calculatorStorageMigration'
 
 export type CalculatorLocalArchiveStatus =
   | 'waiting'
   | 'checking'
-  | 'needs-confirmation'
   | 'ready'
   | 'failed'
 
@@ -425,25 +418,40 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   const customSkillGroups = ref<SkillGroup[]>([])
   const customSkills = ref<Skill[]>([])
   const skillTargetCatalogReady = ref(false)
-  const skillGroups = computed(() => [...presetSkillGroups.value, ...customSkillGroups.value])
   const loading = ref(true)
   const loaded = ref(false)
   const error = ref('')
   const localArchiveStatus = ref<CalculatorLocalArchiveStatus>('waiting')
   const localArchiveError = ref('')
-  const localArchiveRenames = ref<{ oldPath: string; newPath: string }[]>([])
-  const localArchiveNeedsSchemeSelection = ref(false)
-  const localArchiveLegacyKeys = ref<CalculatorLegacyStorageKey[]>([])
+  const localArchiveUpgradeBlocked = ref(false)
+  const localArchiveNotice = ref('')
+  const legacyArchiveSource = ref('')
+  // 预设和个人库可按任意顺序到达。合并前与已落盘数据使用同一套判断。
+  const presets = computed(() => schemePresetIndex(presetSkills.value, presetSkillGroups.value))
+  const conflicts = computed(() => {
+    const catalog = { customSkills: customSkills.value, skillGroups: customSkillGroups.value }
+    const conflicts = presetDefinitionConflicts(catalog, presets.value)
+    const ownership = privateSkillOwnerConflicts(catalog.customSkills, catalog.skillGroups, presets.value.groups)
+    for (const id of ownership.skills.keys()) conflicts.skills.add(id)
+    for (const id of ownership.groups.keys()) conflicts.groups.add(id)
+    return { ...conflicts, issue: [conflicts.issue, ownership.issue].filter(Boolean).join('。') }
+  })
+  const localArchiveConflict = computed(() => conflicts.value.issue)
   const localArchiveReady = computed(() => localArchiveStatus.value === 'ready')
+  const skillGroups = computed(() => [
+    ...presetSkillGroups.value.filter(group => !conflicts.value.groups.has(group.id)),
+    ...customSkillGroups.value.filter(group => !presets.value.groups.has(group.id) && !conflicts.value.groups.has(group.id)),
+  ])
 
   let loadPromise: Promise<void> | null = null
   let localArchiveTask: Promise<void> | null = null
-  let localArchiveConfirmTask: Promise<void> | null = null
   let localArchiveGeneration = 0
   let customCatalogReloadGeneration = 0
+  /** 当前页面目录对应的自建目录版本；旧读取不得覆盖更高版本 */
+  let appliedCustomCatalogRevision = -1
 
-  function applyLocalAgent(doc: AgentBuffDoc) {
-    const index = agents.value.findIndex((item) => item.id === doc.id)
+  function applyLocalAgent(doc: AgentBuffDoc, previousId = doc.id) {
+    const index = agents.value.findIndex((item) => item.id === previousId)
     if (index >= 0) {
       agents.value[index] = doc
     } else {
@@ -452,8 +460,8 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     invalidateBuffCatalogCache()
   }
 
-  function applyLocalWengine(doc: WengineBuffDoc) {
-    const index = wengines.value.findIndex((item) => item.id === doc.id)
+  function applyLocalWengine(doc: WengineBuffDoc, previousId = doc.id) {
+    const index = wengines.value.findIndex((item) => item.id === previousId)
     if (index >= 0) {
       wengines.value[index] = doc
     } else {
@@ -462,8 +470,8 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     invalidateBuffCatalogCache()
   }
 
-  function applyLocalBangboo(doc: BangbooBuffDoc) {
-    const index = bangboos.value.findIndex((item) => item.id === doc.id)
+  function applyLocalBangboo(doc: BangbooBuffDoc, previousId = doc.id) {
+    const index = bangboos.value.findIndex((item) => item.id === previousId)
     if (index >= 0) {
       bangboos.value[index] = doc
     } else {
@@ -472,8 +480,8 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     invalidateBuffCatalogCache()
   }
 
-  function applyLocalDriveDisc(doc: DriveDiscBuffDoc) {
-    const index = driveDiscs.value.findIndex((item) => item.id === doc.id)
+  function applyLocalDriveDisc(doc: DriveDiscBuffDoc, previousId = doc.id) {
+    const index = driveDiscs.value.findIndex((item) => item.id === previousId)
     if (index >= 0) {
       driveDiscs.value[index] = doc
     } else {
@@ -483,22 +491,17 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   }
 
   function localArchiveFailureMessage(err: unknown): string {
-    if (err instanceof LegacyStorageDecodeError) {
-      const labels = {
-        schemes: '方案库',
-        draft: '工作草稿',
-        customSkills: '自建招式',
-        customSkillGroups: '自建技能组',
-      }
-      return err.message.replace(err.sourceKey, labels[err.source])
-    }
     return err instanceof Error ? err.message : '本地存档准备失败'
   }
 
   function applyCustomCatalog(catalog: {
     customSkills: Skill[]
     customGroups: SkillGroup[]
+    customCatalogRevision: number
   }) {
+    // 目录版本单调递增；延迟返回的旧读取不能推翻已应用的新版本。
+    if (catalog.customCatalogRevision < appliedCustomCatalogRevision) return
+    appliedCustomCatalogRevision = catalog.customCatalogRevision
     customSkills.value = catalog.customSkills
     customSkillGroups.value = catalog.customGroups
     invalidateBuffCatalogCache()
@@ -509,27 +512,32 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   }
 
   /**
-   * 首次进入损伤页时探测个人存档：已完成迁移时只读 IndexedDB，不再访问旧 localStorage 键。
+   * 进入计算页时核对旧档位置。独立招式只补入一次，旧档提示仍按实际存在情况显示。
    * 并发调用复用同一个任务；重试或确认会推进 generation，旧任务的结果不再落回状态。
    */
   async function initializeLocalArchive(force = false): Promise<void> {
-    if (!force) {
-      if (localArchiveTask) return localArchiveTask
-      if (localArchiveStatus.value !== 'waiting') return
-    }
+    if (localArchiveTask) return localArchiveTask
+    if (!force && localArchiveStatus.value !== 'waiting') return
     const generation = ++localArchiveGeneration
     localArchiveStatus.value = 'checking'
     localArchiveError.value = ''
-    localArchiveLegacyKeys.value = []
+    localArchiveNotice.value = ''
+    legacyArchiveSource.value = ''
+    const unsubscribe = getDefaultCalculatorStorage().subscribeUpgradeBlocked((blocked) => {
+      if (generation === localArchiveGeneration) localArchiveUpgradeBlocked.value = blocked
+    })
     const task = (async () => {
       try {
-        const result = await checkCalculatorStorage()
+        const result = await checkCalculatorStorage({
+          async readPresetSkills() {
+            await ensureLoaded()
+            if (!skillTargetCatalogReady.value) throw new Error('预设目录尚未核实，未复制旧招式')
+            return presetSkills.value
+          },
+        })
         if (generation !== localArchiveGeneration) return
-        if (result.status === 'needs-confirmation') {
-          localArchiveLegacyKeys.value = result.legacyKeysWithValues
-          localArchiveStatus.value = 'needs-confirmation'
-          return
-        }
+        localArchiveNotice.value = result.notice
+        legacyArchiveSource.value = result.legacySource
         const catalog = await readCustomCatalogFromIndexedDb()
         if (generation !== localArchiveGeneration) return
         applyCustomCatalog(catalog)
@@ -544,43 +552,13 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     try {
       await task
     } finally {
+      unsubscribe()
       if (localArchiveTask === task) localArchiveTask = null
     }
   }
 
   async function retryLocalArchive(): Promise<void> {
     await initializeLocalArchive(true)
-  }
-
-  async function confirmLocalArchiveMigration(): Promise<void> {
-    if (localArchiveConfirmTask) return localArchiveConfirmTask
-    const generation = ++localArchiveGeneration
-    localArchiveStatus.value = 'checking'
-    localArchiveError.value = ''
-    const task = (async () => {
-      try {
-        const result = await confirmCalculatorStorageMigration()
-        if (generation !== localArchiveGeneration) return
-        const catalog = await readCustomCatalogFromIndexedDb()
-        if (generation !== localArchiveGeneration) return
-        applyCustomCatalog(catalog)
-        localArchiveLegacyKeys.value = []
-        localArchiveRenames.value = result.renamedSchemes
-        localArchiveNeedsSchemeSelection.value = result.needsSchemeSelection
-        localArchiveStatus.value = 'ready'
-      } catch (err) {
-        if (generation !== localArchiveGeneration) return
-        localArchiveError.value = localArchiveFailureMessage(err)
-        localArchiveStatus.value =
-          err instanceof LegacyStorageChangedError ? 'needs-confirmation' : 'failed'
-      }
-    })()
-    localArchiveConfirmTask = task
-    try {
-      await task
-    } finally {
-      if (localArchiveConfirmTask === task) localArchiveConfirmTask = null
-    }
   }
 
   async function loadAll(force = false) {
@@ -638,6 +616,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
             .filter((item): item is SkillGroup => item != null)
             .map((item) => ({ ...item, source: item.source ?? 'preset' }))
         } catch {
+          skillTargetCatalogReady.value = false
           presetSkillGroups.value = []
         }
         // 个人招式与技能组由本地存档初始化入口从 IndexedDB 恢复，后端资料加载不再读旧键。
@@ -665,14 +644,14 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     await loadAll(false)
   }
 
-  async function upsertAgent(doc: AgentBuffDoc) {
+  async function upsertAgent(doc: AgentBuffDoc, previousId?: string | null) {
     // 乐观锁：把「加载该行时拿到的 updatedAt」作为 baseUpdatedAt 发给后端；
     // 库里的行已变 → 后端回 409（StaleWriteError），这里原样抛给面板，绝不静默覆盖。
     const payload: AgentBuffSavePayload = { ...doc }
     if (doc.updatedAt) payload.baseUpdatedAt = doc.updatedAt
-    const saved = await saveAgentBuff(payload)
+    const saved = await saveAgentBuff(payload, previousId)
     const normalized = normalizeAgent(saved as unknown as Record<string, unknown>)
-    applyLocalAgent(normalized)
+    applyLocalAgent(normalized, previousId ?? normalized.id)
     return normalized
   }
 
@@ -682,9 +661,9 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     invalidateBuffCatalogCache()
   }
 
-  async function upsertWengine(doc: WengineBuffDoc) {
-    const saved = await saveWengineBuff(doc)
-    applyLocalWengine(normalizeWengine(saved as unknown as Record<string, unknown>))
+  async function upsertWengine(doc: WengineBuffDoc, previousId?: string | null) {
+    const saved = await saveWengineBuff(doc, previousId)
+    applyLocalWengine(normalizeWengine(saved as unknown as Record<string, unknown>), previousId ?? saved.id)
     return saved
   }
 
@@ -694,9 +673,9 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     invalidateBuffCatalogCache()
   }
 
-  async function upsertBangboo(doc: BangbooBuffDoc) {
-    const saved = await saveBangbooBuff(doc)
-    applyLocalBangboo(normalizeBangboo(saved as unknown as Record<string, unknown>))
+  async function upsertBangboo(doc: BangbooBuffDoc, previousId?: string | null) {
+    const saved = await saveBangbooBuff(doc, previousId)
+    applyLocalBangboo(normalizeBangboo(saved as unknown as Record<string, unknown>), previousId ?? saved.id)
     return saved
   }
 
@@ -706,13 +685,13 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     invalidateBuffCatalogCache()
   }
 
-  async function upsertDriveDisc(doc: DriveDiscBuffDoc) {
+  async function upsertDriveDisc(doc: DriveDiscBuffDoc, previousId?: string | null) {
     const payload: DriveDiscBuffDoc = {
       ...doc,
       twoPieceMods: normalizeTwoPieceMods(doc.twoPieceMods),
     }
-    const saved = await saveDriveDiscBuff(payload)
-    applyLocalDriveDisc(normalizeDriveDisc(saved as unknown as Record<string, unknown>))
+    const saved = await saveDriveDiscBuff(payload, previousId)
+    applyLocalDriveDisc(normalizeDriveDisc(saved as unknown as Record<string, unknown>), previousId ?? saved.id)
     return saved
   }
 
@@ -722,40 +701,14 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     invalidateBuffCatalogCache()
   }
 
-  const skillDirectory = computed(() => {
-    const presetById = new Map(presetSkills.value.map(skill => [skill.id, skill]))
-    const records = new Map<string, Skill>()
-    const available = new Map<string, Skill>()
-    const relation = new Map<string, 'none' | 'following' | 'current' | 'changed' | 'missing'>()
-    for (const item of [...presetSkills.value, ...customSkills.value]) {
-      if (records.has(item.id)) continue
-      if (!item.clonedFromSkillId || item.cloneRelationMode === 'none') {
-        records.set(item.id, item)
-        available.set(item.id, item)
-        continue
-      }
-      const source = presetById.get(item.clonedFromSkillId)
-      const eligible = source && isSkillCloneSource(source) ? source : null
-      if (item.cloneRelationMode === 'follow') {
-        if (!eligible) {
-          relation.set(item.id, 'missing')
-          records.set(item.id, item)
-          continue
-        }
-        const effective = inheritSkillDefinition(eligible, item) as Skill
-        relation.set(item.id, 'following')
-        records.set(item.id, effective)
-        available.set(item.id, effective)
-      } else {
-        relation.set(item.id, !eligible
-          ? 'missing'
-          : eligible.definitionRevision === item.cloneSourceRevision ? 'current' : 'changed')
-        records.set(item.id, item)
-        available.set(item.id, item)
-      }
-    }
-    return { records, available, relation }
-  })
+  const skillDirectory = computed(() =>
+    buildSkillDirectory(presetSkills.value, customSkills.value, conflicts.value.skills))
+  const detachSkillCatalog = getDefaultCalculatorStorage().attachSkillCatalog(() => ({
+    ready: skillTargetCatalogReady.value && localArchiveReady.value,
+    presetSkills: presetSkills.value,
+    customRevision: appliedCustomCatalogRevision,
+  }))
+  onScopeDispose(detachSkillCatalog)
   const skills = computed<Skill[]>(() => [...skillDirectory.value.records.values()])
   /**
    * 角色增益行里的「指定招式」标签用：招式库加载/变化时注入 id → 名称查询。
@@ -778,7 +731,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     return skillDirectory.value.records.get(id) ?? null
   }
 
-  function skillRelationState(id: string) {
+  function skillRelationState(id: string): 'none' | 'following' | 'current' | 'changed' | 'missing' {
     return skillDirectory.value.relation.get(id) ?? 'none'
   }
 
@@ -804,13 +757,6 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     return skillsForAgent(agentId, elementHint)
   }
 
-  function skillGroupsForAgent(agentId: string): SkillGroup[] {
-    return skillGroups.value
-      .filter((item) => !item.agentId || item.agentId === agentId)
-      .slice()
-      .sort((a, b) => a.name.localeCompare(b.name, 'zh') || a.id.localeCompare(b.id))
-  }
-
   function findSkillGroup(id: string): SkillGroup | null {
     return skillGroups.value.find((item) => item.id === id) ?? null
   }
@@ -822,7 +768,8 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
    */
   function skillsSelectableForGroup(agentId: string, groupId: string): Skill[] {
     const element = (agents.value.find((item) => item.id === agentId)?.element || '').trim()
-    return availableSkills.value.filter((item) => {
+    return skills.value.filter((item) => {
+      if (!item.ownerGroupId && !skillDirectory.value.available.has(item.id)) return false
       if (item.source === 'custom') return false
       if (item.agentId && item.agentId !== agentId) return false
       if (item.ownerGroupId && item.ownerGroupId !== groupId) return false
@@ -916,22 +863,59 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     )
   }
 
+  type CatalogSnapshot = Awaited<ReturnType<typeof readCustomCatalogFromIndexedDb>>
+  type CatalogChange = Pick<CalculatorStorageChanges, 'customSkills' | 'customGroups' | 'quarantine'>
+
+  function validateCatalogChange(previous: CatalogSnapshot, changes: CatalogChange) {
+    function updated<T extends { id: string }>(rows: T[], edits?: { put?: T[]; delete?: string[] }) {
+      const next = new Map(rows.map(row => [row.id, row]))
+      for (const id of edits?.delete ?? []) next.delete(id)
+      for (const item of edits?.put ?? []) next.set(item.id, item)
+      return [...next.values()]
+    }
+    const skills = updated(previous.customSkills, changes.customSkills)
+    const groups = updated(previous.customGroups, changes.customGroups)
+    const before = privateSkillOwnerConflicts(previous.customSkills, previous.customGroups, presets.value.groups)
+    const after = privateSkillOwnerConflicts(skills, groups, presets.value.groups)
+    for (const skill of skills) {
+      const prior = before.skills.get(skill.id)
+      const current = after.skills.get(skill.id)
+      if (prior !== current || (prior && changes.customSkills?.put?.some(item => item.id === skill.id))) {
+        throw new Error(current || prior)
+      }
+    }
+    for (const [id, reason] of after.groups) {
+      if (!before.groups.has(id) || changes.customGroups?.put?.some(item => item.id === id)) throw new Error(reason)
+    }
+  }
+
   async function commitCustomCatalog(
-    changes: CalculatorStorageChanges,
-    expectedCustomCatalogRevision: number,
+    changes: CatalogChange,
+    previous: CatalogSnapshot,
+    committedDeletion?: { customSkills: Skill[]; customGroups: SkillGroup[] },
   ): Promise<void> {
-    // 先让进行中的只读刷新失效，避免其旧结果覆盖本次已提交的数据。
-    const generation = ++customCatalogReloadGeneration
-    await getDefaultCalculatorStorage().commitChanges({
-      changes,
-      expected: { customCatalogRevision: expectedCustomCatalogRevision },
+    const storage = getDefaultCalculatorStorage()
+    validateCatalogChange(previous, changes)
+    const expectedCustomCatalogRevision = previous.customCatalogRevision
+    const expected = { customCatalogRevision: expectedCustomCatalogRevision }
+    await storage.commitCustomCatalogV4({ ...changes, expected })
+    // 事务成功后才让进行中的只读刷新失效；失败的并发尝试不能使已提交删除的读回失效。
+    customCatalogReloadGeneration += 1
+    // 提交后按数据库实际内容刷新同一目录；版本比较保证旧回读不会覆盖新目录。
+    const catalog = await readCustomCatalogFromIndexedDb().catch((error: unknown) => {
+      // 版本核对及删除事务已提交；读取失败不等于删除失败，也不应再次删除。
+      if (committedDeletion) {
+        return {
+          ...committedDeletion,
+          customCatalogRevision: expectedCustomCatalogRevision + 1,
+        }
+      }
+      throw error
     })
-    // 提交后按数据库实际内容刷新同一目录；保留 generation 检查，防止中途发起的刷新竞态。
-    const catalog = await readCustomCatalogFromIndexedDb()
-    if (generation !== customCatalogReloadGeneration) return
     applyCustomCatalog({
       customSkills: catalog.customSkills,
       customGroups: sortCustomGroups(catalog.customGroups),
+      customCatalogRevision: catalog.customCatalogRevision,
     })
   }
 
@@ -944,7 +928,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     }
     await commitCustomCatalog(
       { customGroups: { put: [toPlainStorageRecord(normalized)] } },
-      latest.customCatalogRevision,
+      latest,
     )
     return normalized
   }
@@ -959,7 +943,11 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
         customSkills: removedSkillIds.length ? { delete: removedSkillIds } : undefined,
         customGroups: { delete: [id] },
       },
-      latest.customCatalogRevision,
+      latest,
+      {
+        customSkills: latest.customSkills.filter(item => item.ownerGroupId !== id),
+        customGroups: latest.customGroups.filter(item => item.id !== id),
+      },
     )
     return removedSkillIds
   }
@@ -975,7 +963,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     )
     await commitCustomCatalog(
       { customSkills: { put: [toPlainStorageRecord(normalized)] } },
-      latest.customCatalogRevision,
+      latest,
     )
     return normalized
   }
@@ -984,7 +972,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     const latest = await readCustomCatalogFromIndexedDb()
     await commitCustomCatalog(
       { customSkills: { delete: [id] } },
-      latest.customCatalogRevision,
+      latest,
     )
   }
 
@@ -1022,7 +1010,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
           ? { customGroups: { put: [toPlainStorageRecord(committedGroup)] } }
           : {}),
       },
-      latest.customCatalogRevision,
+      latest,
     )
     return normalized
   }
@@ -1048,7 +1036,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
           ? { customGroups: { put: [toPlainStorageRecord(committedGroup)] } }
           : {}),
       },
-      latest.customCatalogRevision,
+      latest,
     )
   }
   async function reloadCustomSkillsFromStorage(): Promise<void> {
@@ -1082,10 +1070,12 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     driveDiscs,
     damageEventModes,
     presetSkills,
+    presetSkillGroups,
     skillTargetCatalogReady,
     skillGroups,
     customSkills,
     skills,
+    skillDirectory,
     availableSkills,
     findSkill,
     findSkillRecord,
@@ -1093,7 +1083,6 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     findSkillGroup,
     skillsForAgent,
     librarySkillsForAgent,
-    skillGroupsForAgent,
     skillsSelectableForGroup,
     upsertPresetSkillDoc,
     removePresetSkillDoc,
@@ -1107,14 +1096,14 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     removeCustomSkillWithGroupMembership,
     reloadCustomSkillsFromStorage,
     localArchiveStatus,
+    localArchiveUpgradeBlocked,
     localArchiveReady,
+    localArchiveConflict,
     localArchiveError,
-    localArchiveRenames,
-    localArchiveNeedsSchemeSelection,
-    localArchiveLegacyKeys,
+    localArchiveNotice,
+    legacyArchiveSource,
     initializeLocalArchive,
     retryLocalArchive,
-    confirmLocalArchiveMigration,
     loading,
     loaded,
     error,

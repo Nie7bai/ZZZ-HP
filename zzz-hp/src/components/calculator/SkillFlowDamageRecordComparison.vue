@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import InfoTip from '@/components/common/InfoTip.vue'
+import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 import { computed, ref, watch } from 'vue'
 import type { SkillFlowDamageRecord } from '@/utils/skillFlowDamageRecords'
 import { skillFlowDamageRecordLabel } from '@/utils/skillFlowDamageRecords'
@@ -21,6 +22,8 @@ const props = defineProps<{
   currentRecord?: SkillFlowDamageRecord | null
   /** 记录列表里被展开的那条：自动成为对照 */
   preferredComparisonId?: string
+  preferredBaselineId?: string
+  arcade?: boolean
 }>()
 const baselineId = ref('')
 const comparisonId = ref('')
@@ -34,7 +37,11 @@ const allRecords = computed(() =>
 const currentId = computed(() => props.currentRecord?.id ?? '')
 
 watch(
-  () => [allRecords.value.map((record) => record.id).join('|'), props.preferredComparisonId ?? ''],
+  () => [
+    allRecords.value.map((record) => record.id).join('|'),
+    props.preferredComparisonId ?? '',
+    props.preferredBaselineId ?? '',
+  ],
   ([joined], before) => {
     const ids = joined ? joined.split('|') : []
     if (ids.length < 2) {
@@ -53,6 +60,12 @@ watch(
           : ([...ids].reverse().find((id) => id !== preferred) ?? '')
       return
     }
+    const pinned = props.preferredBaselineId
+    if (pinned && ids.includes(pinned) && currentId.value) {
+      baselineId.value = pinned
+      comparisonId.value = currentId.value
+      return
+    }
     if (!previous || ids.length > previous.length) {
       baselineId.value = ids[ids.length - 2]!
       comparisonId.value = ids[ids.length - 1]!
@@ -64,6 +77,12 @@ watch(
   },
   { immediate: true },
 )
+
+function swapRecords() {
+  const before = baselineId.value
+  baselineId.value = comparisonId.value
+  comparisonId.value = before
+}
 
 const baseline = computed(() => allRecords.value.find((record) => record.id === baselineId.value))
 const comparison = computed(() =>
@@ -174,7 +193,9 @@ function optionLabel(record: SkillFlowDamageRecord, index: number) {
   if (record.id === currentId.value) return '当前流程（未保存）'
   const savedIndex = props.records.findIndex((item) => item.id === record.id)
   const number = (savedIndex >= 0 ? savedIndex : index) + 1
-  const scheme = record.name ? `（${record.schemeName}）` : ''
+  const scheme = record.name && !record.name.startsWith(`${record.schemeName} · `)
+    ? `（${record.schemeName}）`
+    : ''
   return `#${number} ${skillFlowDamageRecordLabel(record)}${scheme} · ${new Date(record.savedAt).toLocaleTimeString('zh-CN', { hour12: false })}${record.snapshot ? '' : '（仅总伤）'}`
 }
 </script>
@@ -182,13 +203,26 @@ function optionLabel(record: SkillFlowDamageRecord, index: number) {
 <template>
   <section class="sf-record-compare" aria-label="伤害记录结构对比">
     <h4>
+      <ArcadeIcon v-if="arcade" name="swap" />
       记录结构对比
-      <InfoTip
+      <InfoTip v-if="arcade" label="记录结构对比说明" title="记录结构对比">
+        <dl class="arc-tip-guide">
+          <dt>差值</dt><dd>比较两份完整快照。队伍、流程和配置的变化都会影响结果。</dd>
+          <dt>角色</dt><dd>同一角色换到其他位置，仍按同一人对比。</dd>
+        </dl>
+      </InfoTip>
+      <InfoTip v-else
         label="记录结构对比说明"
         text="比较记录时的完整伤害快照；队伍、流程或配置变化均会影响差值。角色按身份对齐，换槽不会被视为换人。"
       />
     </h4>
-    <p v-if="allRecords.length < 2" class="sf-record-hint">
+    <div v-if="arcade && allRecords.length < 2" class="arc-empty">
+      <ArcadeIcon name="history" :size="42" />
+      <h4>先留一份基准记录</h4>
+      <p>记录当前伤害，再切换流程或方案，就能看到各角色、伤害类型和招式的变化。</p>
+      <slot name="record" />
+    </div>
+    <p v-else-if="allRecords.length < 2" class="sf-record-hint">
       需要两条可比较的伤害快照（当前流程算一条），可再记录一次。
     </p>
     <template v-else>
@@ -204,7 +238,10 @@ function optionLabel(record: SkillFlowDamageRecord, index: number) {
             </option>
           </select></label
         >
-        <span aria-hidden="true">→</span>
+        <button v-if="arcade" type="button" class="arc-btn arc-primary" title="交换基准和对照" @click="swapRecords">
+          <ArcadeIcon name="swap" />
+        </button>
+        <span v-else aria-hidden="true">→</span>
         <label
           >对照记录<select v-model="comparisonId" aria-label="对照伤害记录">
             <option
@@ -259,6 +296,7 @@ function optionLabel(record: SkillFlowDamageRecord, index: number) {
             </div>
             <label><input v-model="onlyChanges" type="checkbox" />只看变化</label>
           </div>
+          <div class="arc-differences">
           <div
             v-if="dimension === 'skill'"
             class="sf-record-view-tabs"
@@ -278,6 +316,13 @@ function optionLabel(record: SkillFlowDamageRecord, index: number) {
             >
               {{ view.label }}
             </button>
+            <InfoTip v-if="arcade" label="招式对比说明" title="招式对比">
+              <dl class="arc-tip-guide">
+                <dt>单次伤害</dt><dd>按使用次数计算加权平均值。即使平均值相同，各段也可能有变化。没有有效次数时显示「—」。</dd>
+                <dt>使用次数</dt><dd>只统计已计入伤害的招式。同一角色的同一招式合并统计，使用次数按各行累加。</dd>
+                <dt>累计贡献</dt><dd>查看每个招式的总伤害及其在两次记录之间的变化。</dd>
+              </dl>
+            </InfoTip>
           </div>
           <dl
             v-if="countView && result.skillSummary"
@@ -307,13 +352,13 @@ function optionLabel(record: SkillFlowDamageRecord, index: number) {
           </dl>
 
           <InfoTip
-            v-if="countView"
+            v-if="!arcade && countView"
             label="数量统计说明"
-            text="数量按已计入伤害的招式统计；同角色的同一招式合并为一种，技能组按展开的子招式累计次数。"
+            text="数量按已计入伤害的招式统计。同角色的同一招式合并为一种，使用次数按各行累加。"
           />
           <template v-if="dimension === 'skill' && skillView === 'single'">
 
-            <InfoTip
+            <InfoTip v-if="!arcade"
               label="平均单次说明"
               text="平均单次按次数加权；以下直接列出各流程段的单次变化。平均值不变时，段内涨跌仍会显示。无有效次数时显示「—」。"
             />
@@ -477,6 +522,7 @@ function optionLabel(record: SkillFlowDamageRecord, index: number) {
                 : '这两条记录在此维度均没有伤害条目。'
             }}
           </p>
+          </div>
         </template>
       </template>
     </template>
@@ -484,6 +530,7 @@ function optionLabel(record: SkillFlowDamageRecord, index: number) {
 </template>
 
 <style scoped>
+.arc-differences { display: contents }
 .sf-record-compare {
   margin-top: 1rem;
   padding-top: 0.8rem;

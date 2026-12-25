@@ -3,6 +3,7 @@ import type { PanelStats } from '@/types/calculatorPanel'
 import type { BuffModSource } from '@/utils/panelBuffCalc'
 import { BUFF_STAT_FIELDS, buffStatFieldLabel } from '@/utils/calculatorUi'
 import { buffStatLabelOf } from '@/utils/buffStatZones'
+import { CALC_NUMBER_PRECISION, roundCalc } from '@/utils/calcNumberFormat'
 
 export interface StatSourceGroup {
   label: string
@@ -16,11 +17,10 @@ function formatSigned(value: number) {
   return String(value)
 }
 
-function formatProcessNumber(value: number, precision = 4) {
+function formatProcessNumber(value: number, precision = CALC_NUMBER_PRECISION) {
   if (!Number.isFinite(value)) return String(value)
   if (Number.isInteger(value)) return String(value)
-  const text = Math.round(value * 10 ** precision) / 10 ** precision
-  return text.toFixed(precision)
+  return roundCalc(value, precision).toFixed(precision)
 }
 
 function fieldLabel(key: BuffStatKey) {
@@ -70,6 +70,7 @@ export function buildAdditiveProcessItems(options: {
 
   const unit = valueUnitSuffix(options.key)
   const base = options.externalPanel[mapped]
+  if (base == null) return ['局外基数未知']
   const steps: string[] = []
   const terms: string[] = []
 
@@ -248,6 +249,8 @@ export function buildStatSourceGroups(options: {
   finalValues?: Partial<Record<BuffStatKey, number>>
   /** 是否附加加减过程，默认 true */
   showAdditiveProcess?: boolean
+  /** 已按来源拆分的局外值，取代汇总行。加减过程仍以完整局外面板为基数。 */
+  externalSources?: BuffModSource[]
   /** 局外面板组的标题，默认「局外面板」；需要写明是谁的面板时覆盖 */
   externalLabel?: string
   /** 追加到局外面板组的额外条目（如穿透值这类不来自 Buff 字段的局外面板输入） */
@@ -267,7 +270,12 @@ export function buildStatSourceGroups(options: {
   }
 
   const extraItems = options.externalExtraItems ?? []
-  if (externalItems.length || extraItems.length) {
+  if (options.externalSources) {
+    for (const source of options.externalSources) {
+      const items = collectItemsFromMods(source.mods, options.keys)
+      if (items.length) groups.push({ label: source.label, items })
+    }
+  } else if (externalItems.length || extraItems.length) {
     groups.push({
       label: options.externalLabel ?? '局外面板',
       items: [...externalItems, ...extraItems],

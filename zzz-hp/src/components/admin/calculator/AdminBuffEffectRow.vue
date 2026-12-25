@@ -1,6 +1,17 @@
+<script lang="ts">
+import { attributeName, groupAttributes } from '@/utils/attributeCategories'
+import { BUFF_STAT_ZONES } from '@/utils/buffStatZones'
+import { CONVERT_FROM_OPTIONS } from '@/types/calculator'
+
+const zoneGroups = groupAttributes(BUFF_STAT_ZONES)
+const convertGroups = groupAttributes(CONVERT_FROM_OPTIONS)
+</script>
+
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
+import { useMaskClose } from '@/composables/useMaskClose'
+import AttributePicker from '@/components/calculator/AttributePicker.vue'
 import NumberStepper from '@/components/common/NumberStepper.vue'
 import AdminBuffSkillTargets from '@/components/admin/calculator/AdminBuffSkillTargets.vue'
 import type {
@@ -12,8 +23,7 @@ import type {
 } from '@/types/calculator'
 import {
   BUFF_APPLY_TARGET_LABELS,
-  CONVERT_FROM_OPTIONS,
-  CONVERT_PANEL_SOURCE_OPTIONS,
+  type ConvertPanelSource,
   SKILL_LEVEL_CONVERT_OPTIONS,
 } from '@/types/calculator'
 import { AGENT_ELEMENTS, AGENT_ROLES } from '@/utils/calculatorUi'
@@ -25,12 +35,10 @@ import {
   formatTeamProfessionGateLabel,
   getEffectSkillTargets,
   normalizeTeamProfessionValues,
-  resolveConvertValue,
   setEffectSkillTargets,
 } from '@/utils/buffEffect'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import {
-  BUFF_STAT_ZONES,
   allowedDamageTypesOf,
   buffStatLabelOf,
   buffStatUnitOf,
@@ -43,6 +51,8 @@ import type { ExtraBuffApplySlot, ExtraBuffSlotIndex } from '@/types/extraBuff'
 
 const props = defineProps<{
   row: EffectRow
+  singleDetail?: boolean
+  blockNote?: string | null
   agentId?: string
   lockApplyTarget?: 'self' | 'team' | null
   allowTeammatesTarget?: boolean
@@ -75,6 +85,10 @@ const calculatorBuffStore = useCalculatorBuffStore()
 const { skills } = storeToRefs(calculatorBuffStore)
 
 const first = computed(() => props.row.effects[0]!)
+const rowNote = computed(() => {
+  const note = first.value.note
+  return note?.trim() && note.trim() !== props.blockNote?.trim() ? note : ''
+})
 /** 额外 Buff 卡片模式：一卡一行，卡片级操作在卡片头部，不在这里 */
 const isExtraMode = computed(() => props.contextMode === 'extra')
 const applySlotModel = computed(() => String(props.applySlot ?? 0))
@@ -90,7 +104,7 @@ const allowedTypes = computed(() =>
   zone.value ? allowedDamageTypesOf(zone.value) : undefined,
 )
 const memberCount = computed(() => props.row.effects.length)
-const rowTitle = computed(() => zone.value?.label ?? statLabel(first.value?.stat))
+const rowTitle = computed(() => zone.value ? attributeName(zone.value) : statLabel(first.value?.stat))
 const memberLabels = computed(() =>
   props.row.effects.map((effect) => {
     const type = props.row.damageTypes.find(
@@ -102,7 +116,7 @@ const memberLabels = computed(() =>
 
 function statLabel(stat: BuffStatKey | CustomBuffStatKey | undefined) {
   if (!stat) return '未知属性'
-  return buffStatLabelOf(stat)
+  return attributeName({ id: 'gain:' + stat, label: buffStatLabelOf(stat) })
 }
 
 /** 组内联动：所有可编辑字段都写到整组 */
@@ -256,12 +270,10 @@ function ensureConvert(effect: BuffEffect) {
       panelSource: 'external',
       ratioPercent: 0,
       cap: null,
-      defaultBase: null,
       initialBase: 0,
     }
   }
   if (!effect.convert.panelSource) effect.convert.panelSource = 'external'
-  if (effect.convert.defaultBase === undefined) effect.convert.defaultBase = null
   if (effect.convert.initialBase == null || !Number.isFinite(effect.convert.initialBase)) {
     effect.convert.initialBase = 0
   }
@@ -280,40 +292,35 @@ function patchConvert<K extends keyof NonNullable<BuffEffect['convert']>>(
   })
 }
 
+function selectConvertSource(id: string, source: ConvertPanelSource) {
+  const option = CONVERT_FROM_OPTIONS.find(item => item.id === id)
+  if (!option) return
+  patchAll(effect => {
+    ensureConvert(effect)
+    Object.assign(effect.convert!, { from: option.id, panelSource: source })
+  })
+}
+
 function convertPreviewText() {
   const cv = convert.value
   const attrLabel =
-    CONVERT_FROM_OPTIONS.find((item) => item.id === cv.from)?.label ?? cv.from
+    convertGroups.flatMap(group => group.options).find((item) => item.id === cv.from)?.label ?? cv.from
   const statLabelText =
     first.value?.stat === 'anomalyControl' || first.value?.stat === 'anomalyControlPercent'
-      ? (zone.value?.label ?? statLabel(first.value.stat))
+      ? rowTitle.value
       : statLabel(first.value.stat)
   const initial = cv.initialBase ?? 0
   const initialHint =
     initial > 0 ? `，超出初始值 ${formatCalcDecimal(initial)} 的部分参与折算` : ''
-  if (cv.panelSource === 'manual') {
-    const base = cv.defaultBase ?? 0
-    const amount = resolveConvertValue(first.value, {})
-    const uncapped = resolveConvertValue(
-      { ...first.value, convert: { ...cv, cap: null } },
-      {},
-    )
-    const baseExpr =
-      initial > 0
-        ? `max(0, ${formatCalcDecimal(base)} − ${formatCalcDecimal(initial)})`
-        : formatCalcDecimal(base)
-    return `${attrLabel} ${baseExpr} × ${formatCalcDecimal(cv.ratioPercent ?? 0)}% = ${statLabelText} ${amount < 0 ? '' : '+'}${formatCalcDecimal(amount)}${amount !== uncapped ? '（已达上限）' : ''}${initialHint}`
-  }
   const sourceLabel = cv.panelSource === 'final' ? '局内' : '局外'
   const levelHint =
     cv.ratioLevelSource != null
       ? `（L1 ${formatCalcDecimal(cv.ratioPercent ?? 0)}%，每级 +${formatCalcDecimal(cv.ratioPercentPerLevel ?? 0)}%/上限 +${formatCalcDecimal(cv.capPerLevel ?? 0)}）`
       : ''
-  return `${sourceLabel}${attrLabel} × ${formatCalcDecimal(cv.ratioPercent ?? 0)}%${levelHint} → ${statLabelText}，超出初始值部分实时折算${initialHint}`
+  return `${sourceLabel}${attrLabel} × ${formatCalcDecimal(cv.ratioPercent ?? 0)}%${levelHint} → ${statLabelText}${initialHint}`
 }
 
-function onZoneChange(event: Event) {
-  const zoneId = (event.target as HTMLSelectElement).value
+function onZoneChange(zoneId: string) {
   emit('change-zone', zoneId, props.row.damageTypes)
 }
 
@@ -472,6 +479,26 @@ const skillText = computed(() => {
   }).join('')
 })
 const teamGateText = computed(() => formatTeamProfessionGateLabel(first.value))
+const moreConditions = ref<HTMLDialogElement>()
+const { onMaskPointerDown, onMaskClick } = useMaskClose(() => moreConditions.value?.close())
+const conditionView = ref<'属性限定' | '伤害类型' | '更多生效条件'>('更多生效条件')
+async function openConditions(view: typeof conditionView.value) {
+  conditionView.value = view
+  await nextTick()
+  moreConditions.value?.showModal()
+}
+const damageSelection = computed(() => {
+  if (tierLocked.value) return lockedTypeLabel.value + ' · 固定'
+  if (!props.row.damageTypes.length) return '不限'
+  if (tier.value === 2 && props.row.damageTypes.length === chipTypes.value.length) return '全部'
+  return props.row.damageTypes.map(type => damageTypeLabel(type)).join('、')
+})
+const extraConditions = computed(() => [
+  applySituation.value === 'global' ? '' : situationText.value,
+  applyProfession.value ? '受益职业 · ' + applyProfession.value : '',
+  teamGateText.value,
+  enabledDefault.value ? '' : '默认关闭',
+].filter(Boolean).join(' · '))
 
 /** 伤害类型摘要：类1 固定不列；类2 全选 = 默认不列；类3 有值才列 */
 const damageText = computed(() => {
@@ -503,6 +530,7 @@ const summaryText = computed(() => {
 const statUnit = computed(() => buffStatUnitOf(first.value?.stat))
 const unitSuffix = computed(() => (statUnit.value === 'percent' ? '%' : ''))
 const unitLabel = computed(() => {
+  if (props.singleDetail && first.value.stat === 'anomalyDuration') return '秒'
   if (statUnit.value === 'percent') return '%'
   if (statUnit.value === 'factor') return '×'
   return '固定'
@@ -575,23 +603,24 @@ onBeforeUnmount(() => {
 
 <template>
   <article class="effect-row" :class="{ 'effect-row--warn': row.issues.length }">
-    <header class="effect-row-head">
+    <header v-if="!singleDetail || memberCount > 1 || row.groupId || row.heuristic || row.damageTypes.length > 1 || row.issues.length" class="effect-row-head">
       <label v-if="mergeMode" class="merge-check">
         <input type="checkbox" :checked="selected" @change="emit('toggle-select')" />
         <span>选择</span>
       </label>
 
       <div class="effect-title">
-        <strong>{{ rowTitle }}</strong>
+        <strong v-if="!singleDetail">{{ rowTitle }}</strong>
         <span v-if="!isExtraMode && memberCount > 1" class="badge">{{ memberCount }} 条</span>
         <span v-if="!isExtraMode && row.groupId" class="badge badge-group">组</span>
         <span v-else-if="!isExtraMode && row.heuristic" class="badge badge-ungrouped">未分组</span>
         <span v-if="row.issues.length" class="badge badge-warn">⚠ 不一致</span>
       </div>
 
-      <span v-if="summaryText" class="summary-text" :title="summaryText">· {{ summaryText }}</span>
+      <span v-if="!singleDetail && summaryText" class="summary-text" :title="summaryText">· {{ summaryText }}</span>
 
-      <span class="summary-value">{{ amountText }}</span>
+      <span v-if="!singleDetail" class="summary-value">{{ amountText }}</span>
+      <span v-else-if="memberCount > 1" class="buff-members">{{ memberLabels.join(' · ') }}</span>
 
       <div v-if="!isExtraMode" class="effect-actions">
         <button
@@ -610,7 +639,7 @@ onBeforeUnmount(() => {
         >
           拆开
         </button>
-        <button type="button" class="danger-btn" @click="emit('remove')">删除</button>
+        <button v-if="!singleDetail" type="button" class="danger-btn" @click="emit('remove')">删除</button>
       </div>
     </header>
 
@@ -620,7 +649,7 @@ onBeforeUnmount(() => {
     </p>
 
     <div class="row-body">
-      <div class="body-main">
+      <div v-if="!singleDetail" class="body-main">
         <p v-if="!isExtraMode && memberCount > 1" class="member-line">
           <span class="muted">组内：</span>
           <span v-for="(label, index) in memberLabels" :key="index" class="member-chip">{{ label }}</span>
@@ -865,15 +894,18 @@ onBeforeUnmount(() => {
 
       <!-- 右侧数值列：常显 -->
       <aside class="value-col">
-        <div class="value-row">
-          <label class="inline-field grow">
-            <span>属性</span>
-            <select :value="zone?.id ?? ''" @change="onZoneChange">
-              <option v-if="!zone" value="" disabled>未找到当前属性</option>
-              <option v-for="item in BUFF_STAT_ZONES" :key="item.id" :value="item.id">
-                {{ item.label }}
-              </option>
+        <div class="value-row zone-row">
+          <div class="buff-zone">
+            <span v-if="singleDetail">增益属性</span>
+            <AttributePicker class="zone-picker" title="选择增益属性"
+              :model-value="zone?.id ?? ''" :groups="zoneGroups" @pick="onZoneChange" />
+          </div>
+          <label v-if="singleDetail" class="inline-field">
+            <span>作用目标</span>
+            <select v-if="!lockApplyTarget" v-model="applyTarget">
+              <option v-for="[target, text] in applyTargetOptions" :key="target" :value="target">{{ text }}</option>
             </select>
+            <strong v-else class="buff-locked">{{ BUFF_APPLY_TARGET_LABELS[lockApplyTarget] }} · 固定</strong>
           </label>
           <label class="inline-field">
             <span>类型</span>
@@ -881,12 +913,12 @@ onBeforeUnmount(() => {
               <option value="fixed">固定</option>
               <option value="stacked">叠层</option>
               <option value="convert">转模</option>
-                </select>
+            </select>
           </label>
         </div>
 
-        <div class="value-row">
-          <span class="line-sub">{{ kind === 'stacked' ? '每层' : '数值' }}</span>
+        <div v-if="!singleDetail || kind !== 'convert'" class="value-row buff-amount">
+          <span class="line-sub">{{ kind === 'stacked' ? '每层' : '数值' }}<template v-if="singleDetail">（{{ unitLabel }}）</template></span>
           <NumberStepper
             v-if="kind === 'stacked'"
             v-model="valuePerStack"
@@ -902,7 +934,7 @@ onBeforeUnmount(() => {
             :step="0.0001"
           />
           <span v-else class="value-fallback">{{ convertSummaryLabel(first.convert) }}</span>
-          <span v-if="kind !== 'convert'" class="unit">{{ unitLabel }}</span>
+          <span v-if="!singleDetail && kind !== 'convert'" class="unit">{{ unitLabel }}</span>
         </div>
 
         <!-- 紊乱失衡易伤下限是倍率口径：填 1.4 会变成 1.4%，等于没有，直接在控件旁提示 -->
@@ -911,33 +943,22 @@ onBeforeUnmount(() => {
           只对紊乱 / 极性紊乱生效，目标选「全队」才对队友生效。
         </p>
 
-        <div v-if="kind === 'stacked'" class="value-row">
-          <span class="line-sub">最大</span>
-          <!-- 层数允许 2 位小数（2026-10-22 用户口径：填了就是真值）；± 按钮仍按 1 层 -->
-          <NumberStepper v-model="maxStacks" :min="1" :max="99" :step="0.01" :button-step="1" />
-          <span class="line-sub">默认</span>
-          <NumberStepper v-model="defaultStacks" :min="0" :max="99" :step="0.01" :button-step="1" />
+        <p v-if="singleDetail && kind === 'fixed' && rowNote" class="buff-row-note">{{ rowNote }}</p>
+        <div v-if="kind === 'stacked'" class="value-row buff-stacks">
+          <label>
+            <span class="line-sub">{{ singleDetail ? '最大层数' : '最大' }}</span>
+            <!-- 层数允许 2 位小数，± 按钮仍按 1 层 -->
+            <NumberStepper v-model="maxStacks" :min="1" :max="99" :step="0.01" :button-step="1" />
+          </label>
+          <label>
+            <span class="line-sub">{{ singleDetail ? '默认层数' : '默认' }}</span>
+            <NumberStepper v-model="defaultStacks" :min="0" :max="99" :step="0.01" :button-step="1" />
+          </label>
         </div>
 
         <div v-else-if="kind === 'convert'" class="convert-block">
-          <label class="inline-field">
-            <span>来源</span>
-            <select
-              :value="convert.panelSource"
-              @change="
-                patchConvert(
-                  'panelSource',
-                  ($event.target as HTMLSelectElement).value as 'external' | 'final' | 'manual',
-                )
-              "
-            >
-              <option v-for="opt in CONVERT_PANEL_SOURCE_OPTIONS" :key="opt.id" :value="opt.id">
-                {{ opt.label }}
-              </option>
-            </select>
-          </label>
           <label
-            v-if="isExtraMode && (convert.panelSource ?? 'external') !== 'manual'"
+            v-if="isExtraMode"
             class="inline-field"
           >
             <span>来源槽位</span>
@@ -951,34 +972,14 @@ onBeforeUnmount(() => {
               </option>
             </select>
           </label>
-          <label class="inline-field">
-            <span>属性</span>
-            <select
-              :value="convert.from"
-              @change="
-                patchConvert(
-                  'from',
-                  ($event.target as HTMLSelectElement).value as typeof convert.from,
-                )
-              "
-            >
-              <option v-for="opt in CONVERT_FROM_OPTIONS" :key="opt.id" :value="opt.id">
-                {{ opt.label }}
-              </option>
-            </select>
-          </label>
-          <label v-if="convert.panelSource === 'manual'" class="inline-field convert-number-field">
-            <span>基础</span>
-            <NumberStepper
-              :model-value="convert.defaultBase ?? 0"
-              :min="0"
-              :max="999999"
-              :step="0.0001"
-              @update:model-value="patchConvert('defaultBase', $event)"
-            />
-          </label>
-          <label class="inline-field convert-number-field">
-            <span>比例%</span>
+          <div class="conversion-source">
+            <span>来源属性</span>
+            <AttributePicker title="选择转模来源属性" :model-value="convert.from" :groups="convertGroups"
+              :convert-source="convert.panelSource ?? 'external'"
+              @convert="selectConvertSource" />
+          </div>
+          <label class="inline-field convert-number-field buff-ratio">
+            <span>{{ singleDetail ? '转化比例（%）' : '比例%' }}</span>
             <NumberStepper
               :model-value="convert.ratioPercent"
               :min="-9999"
@@ -987,7 +988,7 @@ onBeforeUnmount(() => {
               @update:model-value="patchConvert('ratioPercent', $event)"
             />
           </label>
-          <label class="inline-field">
+          <label class="inline-field buff-level">
             <span>比例等级</span>
             <select
               :value="convert.ratioLevelSource ?? ''"
@@ -1006,28 +1007,31 @@ onBeforeUnmount(() => {
               </option>
             </select>
           </label>
-          <label v-if="convert.ratioLevelSource" class="inline-field convert-number-field">
-            <span>每级比例+%</span>
-            <NumberStepper
-              :model-value="convert.ratioPercentPerLevel ?? 0"
-              :min="-9999"
-              :max="9999"
-              :step="0.0001"
-              @update:model-value="patchConvert('ratioPercentPerLevel', $event)"
-            />
-          </label>
-          <label v-if="convert.ratioLevelSource" class="inline-field convert-number-field">
-            <span>每级上限+</span>
-            <NumberStepper
-              :model-value="convert.capPerLevel ?? 0"
-              :min="-999999"
-              :max="999999"
-              :step="0.0001"
-              @update:model-value="patchConvert('capPerLevel', $event)"
-            />
-          </label>
+          <div class="buff-growth">
+            <label v-if="convert.ratioLevelSource" class="inline-field convert-number-field buff-per-level">
+              <span>每级比例+%</span>
+              <NumberStepper
+                :model-value="convert.ratioPercentPerLevel ?? 0"
+                :min="-9999"
+                :max="9999"
+                :step="0.0001"
+                @update:model-value="patchConvert('ratioPercentPerLevel', $event)"
+              />
+            </label>
+            <label v-if="convert.ratioLevelSource" class="inline-field convert-number-field buff-per-level">
+              <span>每级上限+</span>
+              <NumberStepper
+                :model-value="convert.capPerLevel ?? 0"
+                :min="-999999"
+                :max="999999"
+                :step="0.0001"
+                @update:model-value="patchConvert('capPerLevel', $event)"
+              />
+            </label>
+            <p v-if="singleDetail" class="convert-preview" :title="convertPreviewText()">{{ convertPreviewText() }}</p>
+          </div>
           <label class="inline-field convert-number-field">
-            <span>初始</span>
+            <span>{{ singleDetail ? '初始基数' : '初始' }}</span>
             <NumberStepper
               :model-value="convert.initialBase ?? 0"
               :min="0"
@@ -1037,7 +1041,7 @@ onBeforeUnmount(() => {
             />
           </label>
           <label class="inline-field convert-number-field">
-            <span>上限</span>
+            <span>{{ singleDetail ? '增益上限' : '上限' }}</span>
             <NumberStepper
               :model-value="convert.cap ?? 0"
               :min="0"
@@ -1046,9 +1050,103 @@ onBeforeUnmount(() => {
               @update:model-value="patchConvert('cap', $event > 0 ? $event : null)"
             />
           </label>
-          <p class="convert-preview">{{ convertPreviewText() }}</p>
+          <p v-if="!singleDetail" class="convert-preview">{{ convertPreviewText() }}</p>
         </div>
       </aside>
+
+      <section v-if="singleDetail" class="buff-rules">
+        <header>
+          <h4>生效条件</h4>
+          <span :title="extraConditions">{{ extraConditions }}</span>
+          <button type="button" class="secondary-btn" aria-haspopup="dialog" @click="openConditions('更多生效条件')">
+            更多条件{{ extraConditions ? ' · 已设' : '' }}
+          </button>
+        </header>
+        <div class="buff-quick">
+          <div>
+            <h5>属性限定</h5>
+            <button type="button" class="buff-choice" aria-haspopup="dialog" aria-label="属性限定"
+              :title="elementNames.join('、') || '不限'" @click="openConditions('属性限定')">
+              <span>{{ elementNames.join('、') || '不限' }}</span>
+            </button>
+          </div>
+          <div>
+            <h5>伤害类型</h5>
+            <button type="button" class="buff-choice" aria-haspopup="dialog" aria-label="伤害类型"
+              :disabled="tierLocked" :title="damageSelection" @click="openConditions('伤害类型')">
+              <span>{{ damageSelection }}</span>
+            </button>
+          </div>
+          <div>
+            <h5>限定招式</h5>
+            <AdminBuffSkillTargets compact :targets="skillTargetsOf" :agent-id="agentId" :pending-review="skillTargetsPendingReview"
+              @add="addSkillTargets" @remove="removeSkillTarget" @clear="resetCondition('skill')" />
+          </div>
+        </div>
+        <dialog ref="moreConditions" class="admin-work-dialog buff-edit-dialog" :aria-label="conditionView"
+          @pointerdown="onMaskPointerDown" @click="onMaskClick">
+          <section>
+            <header class="admin-card-title">{{ conditionView }} · {{ rowTitle }}
+              <button type="button" aria-label="关闭" @click="moreConditions?.close()">×</button>
+            </header>
+            <div class="admin-dialog-body">
+              <div v-if="conditionView === '属性限定'" class="buff-chips buff-choices">
+                <button type="button" :aria-pressed="isAllElements" @click="setAllElements">不限</button>
+                <button v-for="element in AGENT_ELEMENTS" :key="element" type="button"
+                  :aria-pressed="isElementChecked(element)" @click="toggleElement(element)">{{ element }}</button>
+              </div>
+              <div v-else-if="conditionView === '伤害类型'" class="buff-chips buff-choices">
+                <button v-if="tier === 3" type="button" :aria-pressed="!row.damageTypes.length"
+                  @click="resetCondition('damageType')">不限</button>
+                <button v-for="type in chipTypes" :key="type" type="button" :aria-pressed="isDamageTypeChecked(type)"
+                  @click="emit('toggle-type', type, !isDamageTypeChecked(type))">{{ damageTypeLabel(type) }}</button>
+              </div>
+              <div v-else class="buff-rule-fields">
+                <label>作用情况
+                  <select v-model="applySituation">
+                    <option value="global">全局</option><option value="stagger">失衡期</option><option value="non_stagger">非失衡期</option>
+                  </select>
+                </label>
+                <label>受益职业
+                  <select v-model="applyProfession">
+                    <option value="">不限</option>
+                    <option v-for="role in AGENT_ROLES" :key="role" :value="role">{{ role }}</option>
+                  </select>
+                </label>
+                <div class="buff-damage">
+                  <h5>队友职业（满足任一）</h5>
+                  <div class="buff-chips">
+                    <button type="button" :aria-pressed="!teammateProfessions.length" @click="resetCondition('teammateProfessions')">不限</button>
+                    <button v-for="role in AGENT_ROLES" :key="role" type="button"
+                      :aria-pressed="teammateProfessions.includes(role)"
+                      @click="setTeammateProfession(role, !teammateProfessions.includes(role))">{{ role }}</button>
+                  </div>
+                </div>
+                <label>队内职业
+                  <select :value="teamProfession" @change="setTeamProfession(($event.target as HTMLSelectElement).value)">
+                    <option value="">不限</option>
+                    <option v-for="role in AGENT_ROLES" :key="role" :value="role">{{ role }}</option>
+                  </select>
+                </label>
+                <div>
+                  <h5>队内人数</h5>
+                  <div class="buff-chips">
+                    <button v-for="n in 3" :key="n" type="button" :disabled="!teamProfession"
+                      :aria-pressed="teamProfessionTier[n - 1] != null"
+                      @click="setTeamProfessionTierOn(n - 1, teamProfessionTier[n - 1] == null)">{{ n }}人</button>
+                  </div>
+                </div>
+              </div>
+              <footer>
+                <label v-if="conditionView === '更多生效条件'" class="buff-enabled"><input v-model="enabledDefault" type="checkbox" />默认启用</label>
+                <span v-else class="buff-enabled">可多选</span>
+                <button type="button" class="primary-btn" @click="moreConditions?.close()">完成</button>
+              </footer>
+            </div>
+          </section>
+        </dialog>
+      </section>
+      <p v-if="singleDetail && kind !== 'fixed' && rowNote" class="buff-row-note">{{ rowNote }}</p>
     </div>
 
   </article>
@@ -1484,6 +1582,8 @@ onBeforeUnmount(() => {
   width: 100%;
 }
 
+.buff-growth { display: contents }
+
 .convert-preview {
   margin: 0;
   width: 100%;
@@ -1595,4 +1695,8 @@ onBeforeUnmount(() => {
   line-height: 1.35;
   color: var(--color-text-muted, #9aa3b0);
 }
+.zone-row { flex-wrap: wrap; }
+.buff-zone, .buff-stacks label { display: contents; }
+.zone-picker { flex: 1 0 min(100%, 16rem); }
+.conversion-source { flex: 1 0 100%; min-width: 0; display: grid; gap: .3rem; }
 </style>

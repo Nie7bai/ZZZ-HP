@@ -10,7 +10,7 @@ defineProps<{
   hint?: string
 }>()
 
-const model = defineModel<Record<string, number>>({ required: true })
+const model = defineModel<Record<string, number | null>>({ required: true })
 </script>
 
 <template>

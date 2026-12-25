@@ -1,3 +1,4 @@
+import { anomalyKinds, requiredBuffDamageTypes } from '@shared/damageZoneRegistry.js'
 /**
  * 伤害类型条件（BuffEffect.conditions）—— 前端唯一口径。
  *
@@ -25,13 +26,7 @@ export const BUFF_DAMAGE_TYPE_IDS: BuffDamageType[] = BUFF_DAMAGE_TYPE_OPTIONS.m
 const DAMAGE_TYPE_SET = new Set<string>(BUFF_DAMAGE_TYPE_IDS)
 
 /** 异常类 5 项（旧 mutation scope / 异化系数用） */
-export const ANOMALY_DAMAGE_TYPES: BuffDamageType[] = [
-  'attributeAnomaly',
-  'turbulence',
-  'disorder',
-  'radiance',
-  'anomalyRelease',
-]
+export const ANOMALY_DAMAGE_TYPES = anomalyKinds as BuffDamageType[]
 
 export const DIRECT_DAMAGE_TYPES: BuffDamageType[] = ['normal', 'pierce', 'sharpen']
 
@@ -128,10 +123,12 @@ export function normalizeEffectConditions(
   return damageTypes.length ? { damageTypes } : undefined
 }
 
-/** 取一条效果当前生效的伤害类型（conditions 优先，旧 scope 回退） */
-export function damageTypesOf(
-  effect: Pick<BuffEffect, 'conditions' | 'scope'> | null | undefined,
-): BuffDamageType[] {
+type DamageTypeEffect = Pick<BuffEffect, 'conditions' | 'scope'> & Partial<Pick<BuffEffect, 'stat'>>
+
+/** 字段强制类型优先，其次为 conditions，旧 scope 兜底。 */
+export function damageTypesOf(effect: DamageTypeEffect | null | undefined): BuffDamageType[] {
+  const required = requiredBuffDamageTypes(effect?.stat)
+  if (required) return [...required]
   const fromConditions = normalizeDamageTypes(effect?.conditions?.damageTypes)
   if (fromConditions.length) return fromConditions
   return legacyScopeToDamageTypes(effect?.scope)
@@ -146,12 +143,14 @@ export function normalizeEffectConditionsForStat(
   legacyScope: unknown,
   stat: string | null | undefined,
 ): BuffEffectConditions | undefined {
+  const required = requiredBuffDamageTypes(stat)
+  if (required) return { damageTypes: [...required] }
   if (isAnomalySubtypeStat(stat)) return undefined
   return normalizeEffectConditions(value, legacyScope)
 }
 
 /** 是否有伤害类型条件（= 不是「全部」） */
-export function hasDamageTypeCondition(effect: Pick<BuffEffect, 'conditions' | 'scope'>): boolean {
+export function hasDamageTypeCondition(effect: DamageTypeEffect): boolean {
   return damageTypesOf(effect).length > 0
 }
 
@@ -214,7 +213,7 @@ export function normalizeTeammateProfessions(value: unknown): string[] | undefin
  * 用于派生 selfMods / teamMods（兼容旧扁平结构），与旧 `scope=['general']` 等价。
  */
 export function effectHasGenericConditions(
-  effect: Pick<BuffEffect, 'conditions' | 'scope' | 'skillTargets' | 'skillTargetsPendingReview' | 'teammateProfessions'>,
+  effect: DamageTypeEffect & Pick<BuffEffect, 'skillTargets' | 'skillTargetsPendingReview' | 'teammateProfessions'>,
 ): boolean {
   if (effect.teammateProfessions?.length) return false
   if (damageTypesOf(effect).length) return false

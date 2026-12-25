@@ -9,6 +9,7 @@
  *
  * 运行：npx vite-node scripts/test-mask-close.mjs
  */
+import { parse } from '@vue/compiler-sfc'
 import fs from 'node:fs'
 import path from 'node:path'
 import { shouldCloseOnMaskClick, useMaskClose } from '../src/composables/useMaskClose.ts'
@@ -103,6 +104,37 @@ console.log('\nuseMaskClose 手势（按下 + 松开两个落点）：')
   check('按下在遮罩 + 释放在弹窗内 → 不关', counter.closed === 0, `closed=${counter.closed}`)
 }
 
+{
+  // 真实浏览器中从遮罩拖进内容区时，两端的公共祖先仍是 click.target。
+  const { counter, handlers } = makeInstance()
+  const mask = { ownerDocument: { elementFromPoint: (x, y) => x === 40 && y === 50 ? cardEl : mask } }
+  const down = { target: mask, currentTarget: mask, clientX: 5, clientY: 5 }
+  handlers.onMaskPointerDown(down)
+  handlers.onMaskClick({ ...down, clientX: 40, clientY: 50 })
+  check('click 归到遮罩但实际松手在弹窗内 → 不关', counter.closed === 0)
+  handlers.onMaskClick(down)
+  check('拖入后没有重新按下 → 不关', counter.closed === 0)
+  handlers.onMaskPointerDown(down)
+  handlers.onMaskClick(down)
+  check('拖入后正常点击遮罩 → 只关一次', counter.closed === 1)
+}
+
+{
+  // 原生 dialog 的背景和内边距都可能将事件派发到 dialog 本身。
+  let closed = 0
+  const handlers = useMaskClose(() => { closed++ }, event => event.clientX < 10)
+  const outside = { ...fakeEvent(maskEl), clientX: 5 }
+  const inside = { ...fakeEvent(maskEl), clientX: 20 }
+  for (const [down, up] of [[inside, outside], [outside, inside], [inside, inside]]) {
+    handlers.onMaskPointerDown(down)
+    handlers.onMaskClick(up)
+  }
+  check('原生弹窗双向拖拽及点击内部都不关', closed === 0)
+  handlers.onMaskPointerDown(outside)
+  handlers.onMaskClick(outside)
+  check('原生弹窗背景点击只关一次', closed === 1)
+}
+
 console.log('\n连续两次：不关之后状态必须复位：')
 
 {
@@ -124,7 +156,7 @@ console.log('\n连续两次：不关之后状态必须复位：')
   // 误判成「按下在遮罩」而误关。
   const { counter, handlers } = makeInstance()
   gesture(handlers, maskEl, cardEl)
-  handlers.onMaskClick(fakeEvent(cardEl))
+  handlers.onMaskClick(fakeEvent(maskEl))
   check(
     '一次手势后按下态复位：后续只有 click（无 pointerdown）不会误关',
     counter.closed === 0,
@@ -146,7 +178,7 @@ console.log('\n连续两次：不关之后状态必须复位：')
   }
   let secondClosed = false
   try {
-    handlers.onMaskClick(fakeEvent(cardEl))
+    handlers.onMaskClick(fakeEvent(maskEl))
   } catch {
     secondClosed = true
   }
@@ -174,14 +206,59 @@ function collectVueFiles(dir, out = []) {
 
 const vueFiles = collectVueFiles(path.resolve('src'))
 const offenders = []
-let pointerDownSites = 0
-let clickSites = 0
+const mismatches = []
+const flowClosers = new Set()
+const flowMasks = new Set()
+let layerMask = false
+// 按弹窗逐项核对，避免删掉一处、在别处加一处，合计数量不变就通过。
+const requiredMasks = new Set([
+  'AdminBuffEditModal', 'AdminConfirmDialog', 'AdminDeductionVisualPanel', 'AdminMonsterEditModal',
+  'AdminBuffSkillTargets', 'AdminNanokaBuffPanel', 'AdminSkillLibraryPanel',
+  'AdminDeductionVisualPanel:NewPeriod', 'AdminDeductionVisualPanel:RenamePeriod',
+  'AdminNanokaBuffPanel:Rules', 'AdminNanokaBuffPanel:Empty', 'AdminSkillLibraryPanel:PrivateSkillForm',
+  'DeductionDetailPanel', 'DefenseDetailPanel', 'BannerDetailModal', 'BossPickerModal', 'PhasePickerModal',
+  'AffixLibraryModal', 'AttributePicker', 'BuffEffectPickerModal', 'DamageCalcHistorySection',
+  'EnemyBossPickerModal', 'EquipPickerModal', 'ExtraBuffGainModal', 'FlowBuffTableModal',
+  'SkillBuffOverrideModal', 'UnifiedPresetPicker',
+])
+
+function inspect(node, file, bindings) {
+  const handlers = (node.props ?? []).filter(prop => prop.name === 'on')
+  if (node.tag === 'SkillFlowDialog' && file.endsWith('SkillFlowSection.vue')) {
+    const close = handlers.find(prop => prop.arg?.content === 'close')?.exp?.content
+    if (close) flowClosers.add(close)
+    else mismatches.push(path.relative('.', file) + ':' + node.loc.start.line)
+  }
+  const down = handlers.find(prop => prop.arg?.content === 'pointerdown')?.exp?.content
+  const click = handlers.find(prop => prop.arg?.content === 'click')?.exp?.content
+  if (/^on\w*MaskPointerDown$/.test(down) || /^on\w*MaskClick$/.test(click)) {
+    if (!down || !click || down.replace(/PointerDown$/, 'Click') !== click) {
+      mismatches.push(path.relative('.', file) + ':' + node.loc.start.line)
+    } else {
+      bindings.add(down)
+      const alias = down.slice(2, -'MaskPointerDown'.length)
+      requiredMasks.delete(path.basename(file, '.vue') + (alias ? ':' + alias : ''))
+      if (file.endsWith('SkillFlowDialog.vue')) flowMasks.add(node.tag)
+      if (file.endsWith('ArcadeLayer.vue') && node.tag === 'dialog') layerMask = true
+    }
+  }
+  for (const child of node.children ?? []) inspect(child, file, bindings)
+}
 
 for (const file of vueFiles) {
   const source = fs.readFileSync(file, 'utf8')
   if (source.includes('@click.self')) offenders.push(file)
-  pointerDownSites += source.match(/@pointerdown="on\w*MaskPointerDown"/g)?.length ?? 0
-  clickSites += source.match(/@click="on\w*MaskClick"/g)?.length ?? 0
+  if (!/useMaskClose|MaskPointerDown|MaskClick|<SkillFlowDialog\b/.test(source)) continue
+  const { descriptor, errors } = parse(source, { filename: file })
+  if (errors.length) throw errors[0]
+  const bindings = new Set()
+  inspect(descriptor.template.ast, file, bindings)
+  // 同一文件可能有多个弹窗，逐个核对解构出的处理器，防止整对绑定被一起删掉。
+  const setup = descriptor.scriptSetup?.content ?? ''
+  for (const match of setup.matchAll(/\bonMaskPointerDown\b(?:\s*:\s*(\w+))?/g)) {
+    const name = match[1] ?? 'onMaskPointerDown'
+    if (!bindings.has(name)) mismatches.push(path.relative('.', file) + ' 未绑定 ' + name)
+  }
 }
 
 check(
@@ -189,11 +266,16 @@ check(
   offenders.length === 0,
   offenders.length ? `仍在用：${offenders.map((f) => path.relative('.', f)).join('、')}` : '',
 )
-check(
-  '遮罩 pointerdown 与 click 成对（各 30 处）',
-  pointerDownSites === 30 && clickSites === 30,
-  `pointerdown=${pointerDownSites}，click=${clickSites}`,
-)
+check('每处遮罩在同一个元素上绑定同一组按下与点击处理器', !mismatches.length, mismatches.join('、'))
+check('已接入的弹窗均保留双落点判断', !requiredMasks.size, [...requiredMasks].join('、'))
+for (const close of ['closeDetail', 'closeCustomForm', 'closeConfirm']) {
+  check(`招式流程的弹窗接入关闭事件 ${close}`, flowClosers.has(close))
+}
+for (const close of ['closeFlowGroupTune', 'closeCustomGroupForm']) {
+  check(`计算页已移除旧组弹窗 ${close}`, !flowClosers.has(close))
+}
+check('流程弹窗的经典遮罩与原生对话框均有双落点判断', flowMasks.has('div') && flowMasks.has('dialog'))
+check('ArcadeLayer 原生弹窗接入双落点判断', layerMask)
 
 console.log(`\n结果：${passed} PASS / ${failed} FAIL`)
 if (failed > 0) process.exitCode = 1

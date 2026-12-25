@@ -1,16 +1,3 @@
-/**
- * 新乘区 ± 增益键：自定义 Buff 属性（`custom:<key>`）全链路纯函数用例。
- *
- * 覆盖：
- * - `isCustomBuffStatKey` 格式校验；
- * - `addStat` 写 `mods.custom[key]`（缺失初始化、按值累加），内置键不受影响；
- * - `registerCustomBuffStatZones` 把乘区定义登记的键追加为「属性」下拉项（幂等）；
- * - 带 custom stat 的 `BuffEffect` 走一次效果应用，产出 `mods.custom.eliteDmgBonus = 30`；
- * - 读写 `BuffEffect` 时 custom stat 不被重置为 `dmgBonus`；
- * - 运行时乘区定义的 `stats` 经 `setRuntimeZoneDefinitions` 注册为「属性」下拉项。
- *
- * 运行：ZZZ_DEV_ROOT=E:/zzz_HP npx vite-node scripts/test-custom-buff-stat-keys.mjs
- */
 import assert from 'node:assert/strict'
 
 import {
@@ -27,13 +14,8 @@ import {
   buffStatUnitOf,
   buffStatZoneOf,
   findBuffStatZoneById,
-  registerCustomBuffStatZones,
 } from '../src/utils/buffStatZones.ts'
 import { createEmptyBuffStatModifiers } from '../src/utils/calculatorUi.ts'
-import {
-  getRuntimeZoneDefinitions,
-  setRuntimeZoneDefinitions,
-} from '../src/zones/schemeSource.ts'
 
 let passed = 0
 let failed = 0
@@ -51,7 +33,7 @@ function check(name, run) {
 console.log('[1] 自定义键格式')
 
 check('合法 slug 通过', () => {
-  assert.equal(isCustomBuffStatKey('custom:eliteDmgBonus'), true)
+  assert.equal(isCustomBuffStatKey('custom:finalDamageRatio'), true)
   assert.equal(isCustomBuffStatKey('custom:elite_dmg-bonus.1'), true)
 })
 
@@ -71,27 +53,27 @@ check('内置键不是 custom', () => {
 console.log('[2] addStat')
 
 check('custom 缺失时初始化并写入', () => {
-  const mods = addStat(createEmptyBuffStatModifiers(), 'custom:eliteDmgBonus', 30)
-  assert.equal(mods.custom.eliteDmgBonus, 30)
+  const mods = addStat(createEmptyBuffStatModifiers(), 'custom:finalDamageRatio', 30)
+  assert.equal(mods.custom.finalDamageRatio, 30)
 })
 
 check('custom 同键累加', () => {
-  let mods = addStat(createEmptyBuffStatModifiers(), 'custom:eliteDmgBonus', 30)
-  mods = addStat(mods, 'custom:eliteDmgBonus', -12.5)
-  assert.equal(mods.custom.eliteDmgBonus, 17.5)
+  let mods = addStat(createEmptyBuffStatModifiers(), 'custom:finalDamageRatio', 30)
+  mods = addStat(mods, 'custom:finalDamageRatio', -12.5)
+  assert.equal(mods.custom.finalDamageRatio, 17.5)
 })
 
 check('内置键写入不受 custom 影响', () => {
   let mods = addStat(createEmptyBuffStatModifiers(), 'dmgBonus', 40)
-  mods = addStat(mods, 'custom:eliteDmgBonus', 30)
+  mods = addStat(mods, 'custom:finalDamageRatio', 30)
   assert.equal(mods.dmgBonus, 40)
-  assert.equal(mods.custom.eliteDmgBonus, 30)
+  assert.equal(mods.custom.finalDamageRatio, 30)
   assert.equal(mods.critRate, 0)
 })
 
 check('custom 键不影响内部内置键计数', () => {
   assert.equal(
-    BUFF_STAT_KEYS.every((key) => key !== 'eliteDmgBonus'),
+    BUFF_STAT_KEYS.every((key) => key !== 'finalDamageRatio'),
     true,
     '自定义键不应出现在内置键列表里',
   )
@@ -99,54 +81,40 @@ check('custom 键不影响内部内置键计数', () => {
 
 console.log('[3] 自定义乘区注册')
 
-const builtinZoneCount = BUFF_STAT_ZONES.length
 
 check('注册后 BUFF_STAT_ZONES 包含自定义乘区', () => {
-  registerCustomBuffStatZones([{ key: 'eliteDmgBonus', label: '对精英增伤' }])
-  assert.equal(BUFF_STAT_ZONES.length, builtinZoneCount + 1)
-  const zone = findBuffStatZoneById('zone:custom:eliteDmgBonus')
+  const zone = findBuffStatZoneById('zone:custom:finalDamageRatio')
   assert.ok(zone, '未找到自定义乘区')
+  assert.deepEqual(BUFF_STAT_ZONES.filter(item => item.id === zone.id), [zone], '乘区列表只登记一次且与查询结果一致')
   assert.deepEqual(
     { label: zone.label, tier: zone.tier, stat: zone.stat },
-    { label: '对精英增伤', tier: 3, stat: 'custom:eliteDmgBonus' },
+    { label: '最终伤害比例', tier: 3, stat: 'custom:finalDamageRatio' },
   )
 })
 
 check('buffStatZoneOf 命中 custom 前缀反查', () => {
-  const zone = buffStatZoneOf('custom:eliteDmgBonus')
-  assert.equal(zone?.id, 'zone:custom:eliteDmgBonus')
-})
-
-check('重复注册幂等（含带前缀写法）', () => {
-  registerCustomBuffStatZones([{ key: 'eliteDmgBonus', label: '重复' }])
-  registerCustomBuffStatZones([{ key: 'custom:eliteDmgBonus', label: '重复' }])
-  assert.equal(BUFF_STAT_ZONES.length, builtinZoneCount + 1)
-  assert.equal(buffStatZoneOf('custom:eliteDmgBonus')?.label, '对精英增伤')
-})
-
-check('非法 slug 不注册', () => {
-  registerCustomBuffStatZones([{ key: '中文' }, { key: '' }])
-  assert.equal(BUFF_STAT_ZONES.length, builtinZoneCount + 1)
+  const zone = buffStatZoneOf('custom:finalDamageRatio')
+  assert.equal(zone?.id, 'zone:custom:finalDamageRatio')
 })
 
 check('custom 键的 label / unit 回落注册表与 %', () => {
-  assert.equal(buffStatLabelOf('custom:eliteDmgBonus'), '对精英增伤')
-  assert.equal(buffStatUnitOf('custom:eliteDmgBonus'), 'percent')
+  assert.equal(buffStatLabelOf('custom:finalDamageRatio'), '最终伤害比例')
+  assert.equal(buffStatUnitOf('custom:finalDamageRatio'), 'percent')
   assert.equal(buffStatLabelOf('dmgBonus'), '增伤')
 })
 
 console.log('[4] 效果应用')
 
-check('custom stat 的效果写入 mods.custom.eliteDmgBonus = 30', () => {
+check('custom stat 的效果写入 mods.custom.finalDamageRatio = 30', () => {
   const effect = createEmptyBuffEffect({
     id: 'eff-custom-1',
     applyTarget: 'self',
     kind: 'fixed',
-    stat: 'custom:eliteDmgBonus',
+    stat: 'custom:finalDamageRatio',
     value: 30,
   })
   const mods = resolveEffectsToMods([effect], { applyTarget: 'self' })
-  assert.equal(mods.custom.eliteDmgBonus, 30)
+  assert.equal(mods.custom.finalDamageRatio, 30)
   assert.equal(mods.dmgBonus, 0)
 })
 
@@ -155,7 +123,7 @@ check('内置效果与 custom 效果并行加总', () => {
     id: 'eff-custom-2',
     applyTarget: 'team',
     kind: 'fixed',
-    stat: 'custom:eliteDmgBonus',
+    stat: 'custom:finalDamageRatio',
     value: 15,
   })
   const builtin = createEmptyBuffEffect({
@@ -166,7 +134,7 @@ check('内置效果与 custom 效果并行加总', () => {
     value: 20,
   })
   const mods = resolveEffectsToMods([custom, builtin], { applyTarget: 'team' })
-  assert.equal(mods.custom.eliteDmgBonus, 15)
+  assert.equal(mods.custom.finalDamageRatio, 15)
   assert.equal(mods.dmgBonus, 20)
 })
 
@@ -177,10 +145,10 @@ check('normalizeBuffEffect 保留 custom stat', () => {
     id: 'eff-custom-3',
     applyTarget: 'self',
     kind: 'fixed',
-    stat: 'custom:eliteDmgBonus',
+    stat: 'custom:finalDamageRatio',
     value: 30,
   })
-  assert.equal(effect?.stat, 'custom:eliteDmgBonus')
+  assert.equal(effect?.stat, 'custom:finalDamageRatio')
   assert.equal(effect?.value, 30)
 })
 
@@ -195,42 +163,6 @@ check('非法 custom 前缀回落 dmgBonus（旧兼容口径）', () => {
   assert.equal(effect?.stat, 'dmgBonus')
 })
 
-console.log('[6] 运行时乘区定义 → 属性注册')
-
-check('定义表 stats 登记后进入「属性」下拉，getRuntimeZoneDefinitions 保留定义', () => {
-  const before = BUFF_STAT_ZONES.length
-  const definition = {
-    zoneKey: 'custom:eliteBonus',
-    label: '对精英增伤区',
-    sortOrder: 10,
-    primitive: 'percentSum',
-    params: { statKeys: ['eliteDmgBonus'] },
-    stats: [{ key: 'eliteDmgBonus', label: '对精英增伤', valueType: 'percent', sign: 'both' }],
-    version: 1,
-  }
-  setRuntimeZoneDefinitions([definition])
-  assert.equal(getRuntimeZoneDefinitions().length, 1)
-  assert.equal(BUFF_STAT_ZONES.length, before, '同一增益键已注册，保持幂等')
-  const zone = buffStatZoneOf('custom:eliteDmgBonus')
-  assert.equal(zone?.id, 'zone:custom:eliteDmgBonus')
-  assert.equal(zone?.label, '对精英增伤')
-})
-
-check('定义表 stats 为空 / 脏数据不影响内置目录', () => {
-  const builtinCount = BUFF_STAT_ZONES.length
-  setRuntimeZoneDefinitions([
-    { zoneKey: 'custom:empty', label: '无增益键', sortOrder: 0, primitive: 'percentSum', stats: null, version: 1 },
-    {
-      zoneKey: 'custom:dirty',
-      label: '脏数据',
-      sortOrder: 0,
-      primitive: 'percentSum',
-      stats: [{ label: '缺 key' }, { key: '中文' }],
-      version: 1,
-    },
-  ])
-  assert.equal(BUFF_STAT_ZONES.length, builtinCount)
-})
 
 console.log(`\n${failed === 0 ? '✅ all passed' : '❌ failed'}（${passed} passed / ${failed} failed）`)
 if (failed) process.exit(1)

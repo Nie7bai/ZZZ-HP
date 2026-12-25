@@ -5,30 +5,21 @@
  * 根因是过滤只挂在"带明细"路径，而页面显示走 numbers-only 路径。
  * 这个脚本从**真实方案**出发，直接盯"伤害数字有没有变"，把那条 bug 钉住。
  *
- * 四个断言：
- * 1. 整行禁用全部效果块 → 该行伤害**必须变**（证明例外真的走到数字）
+ * 基础断言：
+ * 1. 整行禁用全部效果 → 该行伤害**必须变**（证明例外真的走到数字）
  * 2. 恢复全局（override = null）→ 伤害**回到原值**（证明无污染）
- * 3. 单块禁用 → 存在能改变伤害的块（证明粒度生效，不是"一刀切全禁"）
+ * 3. 单条禁用 → 存在能改变伤害的效果（证明粒度生效，不是"一刀切全禁"）
  * 4. 跨行隔离：给 A 行设例外，B 行伤害**不变**（证明目录缓存没串味）
  *
  * 用法：npx vite-node scripts/test-buff-row-e2e.mjs [方案JSON]
  */
-import fs from 'node:fs'
-import path from 'node:path'
+import { rowBuffFixture } from './_rowBuffFixture.mjs'
 
+import { convertEffect } from './_effectPipelineHarness.mjs'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 import { buildOptimalEvalContext, evaluateOptimalEventDetail } from '../src/utils/optimalAffixAlloc.ts'
-import { blockKeyOfCollected, collectAllBuffEffects } from '../src/utils/panelBuffCalc.ts'
+import { collectAllBuffEffects } from '../src/utils/panelBuffCalc.ts'
 import { setFlowBuffEffectDisabled } from '../src/utils/flowBuffTable.ts'
-import { schemeActivePanels, schemeAffixInputs } from '../src/utils/agentPanelSources.ts'
-import { BUFFS_JSON, FRONTEND_ROOT } from './_paths.mjs'
-
-const SCHEME =
-  process.argv[2] || path.join(FRONTEND_ROOT, 'fixtures/pen-rate-alloc/ye-shiyuan-pen-rate.json')
-if (!fs.existsSync(SCHEME)) {
-  console.error(`方案 JSON 不存在：${SCHEME}`)
-  process.exit(1)
-}
 
 let passed = 0
 let failed = 0
@@ -42,66 +33,8 @@ function check(label, condition, detail) {
   }
 }
 
-const buffs = JSON.parse(fs.readFileSync(BUFFS_JSON, 'utf8'))
-const schemePack = JSON.parse(fs.readFileSync(SCHEME, 'utf8'))
-const scheme = Object.values(schemePack.schemes)[0]
-const skillById = new Map(
-  [...(buffs.skills ?? []), ...(schemePack.customSkills ?? [])].map((s) => [s.id, s]),
-)
-
-const flowResult = resolveFlow({
-  slots: scheme.slots,
-  teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId, rank: s.rank })),
-  findSkill: (id) => skillById.get(id) ?? null,
-  skillSubcategories: buffs.skillSubcategories,
-})
-
-const mainSlotIndex = Number(scheme.activeSlot ?? 0)
-const mainSlot = scheme.teamSlots[mainSlotIndex]
-const mainAgent = buffs.agents.find((a) => a.id === mainSlot.agentId)
-
-const ctx = buildOptimalEvalContext({
-  isMb: mainAgent?.profession === '命破',
-  isFengYu: mainAgent?.profession === '锋御',
-  teamSlots: scheme.teamSlots,
-  agents: buffs.agents,
-  wengines: buffs.wengines,
-  bangboo: {
-    id: 'none',
-    name: 'none',
-    avatar_image: null,
-    effects: [],
-    refinementEffects: [],
-    fixedMods: {},
-    refinementMods: {},
-  },
-  bangbooRefine: 1,
-  driveDiscs: buffs.driveDiscs,
-  mainSlotIndex,
-  driveDiscMainStats: schemeAffixInputs(scheme, mainSlot.agentId).affixDriveDiscMainStats ?? {
-    slot4MainStat: 'mastery',
-    slot5MainStat: 'dmgBonus',
-    slot6MainStat: 'energyRegen',
-  },
-  enemyInput: {
-    level: 60,
-    defense: 953,
-    resistanceType: 'normal',
-    vulnerableMultiplier: 1,
-    staggerMultiplier: 1.5,
-    specialMultiplier: 1,
-  },
-  baseDamageSource:
-    mainAgent?.profession === '命破' ? 'pierce' : mainAgent?.profession === '锋御' ? 'def' : 'atk',
-  buffSelection: null,
-  slotBuffSelections: scheme.multiSlotBuffSelection ?? null,
-  activeSlotPanels: schemeActivePanels(scheme),
-  convertSlotPanels: scheme.convertSlotPanels ?? undefined,
-  hits: flowResult.hits,
-  resolveSubcategory: (id) => buffs.skillSubcategories.find((x) => x.id === id) ?? null,
-  skillSubcategories: buffs.skillSubcategories,
-  followUpSkillRules: buffs.followUpSkillRules,
-})
+const { buffs, scheme, skillById, flowResult, mainAgent, contextInput } = rowBuffFixture(process.argv[2])
+const ctx = buildOptimalEvalContext(contextInput)
 
 function evalPerHit(hit) {
   const detail = evaluateOptimalEventDetail(ctx, null, hit, {})
@@ -118,8 +51,8 @@ console.log(`  方案：${scheme.name ?? '(无名)'}`)
 console.log(`  流程命中数：${flowResult.hits.length}`)
 console.log(`  全队勾选表：true ${enabledTrue} 条 / false ${enabledFalse} 条`)
 const allEffects = collectAllBuffEffects(ctx.panelContext)
-const blockKeys = [...new Set(allEffects.map((item) => blockKeyOfCollected(item)))]
-console.log(`  效果条目：${allEffects.length} 条 / 效果块：${blockKeys.length} 个`)
+const effectIds = [...new Set(allEffects.map(item => item.effect.id))]
+console.log(`  效果条目：${allEffects.length} 条 / 效果编号：${effectIds.length} 个`)
 
 // 挑一条能出伤害的命中作为 A 行
 let hitA = null
@@ -139,33 +72,33 @@ if (!hitA) {
 }
 console.log(`  A 行：${hitA.id}（perHit = ${dA0.toFixed(4)}）`)
 
-console.log('=== 1. 整行禁用全部效果块 → 伤害必须变 ===')
-hitA.buffOverride = { disabledBlockIds: blockKeys }
+console.log('=== 1. 整行禁用全部效果 → 伤害必须变 ===')
+hitA.buffOverride = { disabledEffectIds: effectIds }
 const dAAll = evalPerHit(hitA)
 console.log(`  禁用后 perHit = ${dAAll == null ? 'null' : dAAll.toFixed(4)}`)
-check('整行禁用后伤害发生变化', dAAll !== dA0, `原 ${dA0} / 现 ${dAAll}`)
-check('整行禁用后伤害不增加（符合"只做减法"）', dAAll == null || dAAll <= dA0)
+check('整行禁用后仍有有效的伤害数字', Number.isFinite(dAAll) && dAAll >= 0)
+check('整行禁用后伤害降低', dAAll < dA0, `原 ${dA0} / 现 ${dAAll}`)
 
 console.log('=== 2. 恢复全局 → 回到原值 ===')
 hitA.buffOverride = null
 const dARestore = evalPerHit(hitA)
 check('恢复后与基准逐位相同', dARestore === dA0, `基准 ${dA0} / 恢复 ${dARestore}`)
 
-console.log('=== 3. 单块禁用 → 存在能改变伤害的块 ===')
-let foundKey = null
+console.log('=== 3. 单条禁用 → 存在能改变伤害的效果 ===')
+let foundEffectId = null
 let foundValue = null
-for (const key of blockKeys) {
-  hitA.buffOverride = { disabledBlockIds: [key] }
+for (const key of effectIds) {
+  hitA.buffOverride = { disabledEffectIds: [key] }
   const value = evalPerHit(hitA)
-  if (value !== dA0) {
-    foundKey = key
+  if (Number.isFinite(value) && value !== dA0) {
+    foundEffectId = key
     foundValue = value
     break
   }
 }
 hitA.buffOverride = null
-console.log(`  命中块：${foundKey ?? '(无)'}${foundValue == null ? '' : ` → perHit = ${foundValue.toFixed(4)}`}`)
-check('存在单块禁用即可改变伤害的块', foundKey != null)
+console.log(`  命中效果：${foundEffectId ?? '(无)'}${foundValue == null ? '' : ` → perHit = ${foundValue.toFixed(4)}`}`)
+check('存在单条禁用即可改变伤害的效果', foundEffectId != null)
 
 console.log('=== 4. 跨行隔离：给 A 行设例外，B 行不变 ===')
 let hitB = null
@@ -181,7 +114,7 @@ for (const hit of flowResult.hits) {
 }
 if (hitB) {
   console.log(`  B 行：${hitB.id}（perHit = ${dB0.toFixed(4)}）`)
-  hitA.buffOverride = { disabledBlockIds: [foundKey ?? blockKeys[0]] }
+  hitA.buffOverride = { disabledEffectIds: [foundEffectId ?? effectIds[0]] }
   const dBAfter = evalPerHit(hitB)
   hitA.buffOverride = null
   check('B 行伤害不受 A 行例外影响', dBAfter === dB0, `基准 ${dB0} / 现在 ${dBAfter}`)
@@ -197,7 +130,7 @@ function evalPerHitNumbers(hit) {
 // 先跑一次"无例外"把目录缓存喂上 —— 旧实现正是在这一步之后失效（缓存命中 → 用没过滤的清单）
 hitA.buffOverride = null
 const numbersNone = evalPerHitNumbers(hitA)
-hitA.buffOverride = { disabledBlockIds: [foundKey ?? blockKeys[0]] }
+hitA.buffOverride = { disabledEffectIds: [foundEffectId ?? effectIds[0]] }
 const numbersSome = evalPerHitNumbers(hitA)
 hitA.buffOverride = null
 console.log(`  numbers-only：无例外 ${numbersNone} / 有例外 ${numbersSome}`)
@@ -206,32 +139,13 @@ check('numbers-only 路径：与明细路径的数值一致', numbersSome === fo
 const numbersRestore = evalPerHitNumbers(hitA)
 check('numbers-only 路径：恢复后逐位回到基准（缓存未被污染）', numbersRestore === numbersNone)
 
-console.log('=== 6. 单次评估耗时（有例外 vs 无例外） ===')
-const PERF_N = 100
-const PERF_ROUNDS = 5
-function timeEvals(override, times) {
-  hitA.buffOverride = override
-  const t0 = performance.now()
-  for (let i = 0; i < times; i += 1) evalPerHit(hitA)
-  return (performance.now() - t0) / times
+console.log('=== 6. 切换行级例外时，反复命中缓存也不能串值 ===')
+for (const disabled of [true, true, false, false, true, false]) {
+  hitA.buffOverride = disabled ? { disabledEffectIds: [foundEffectId] } : null
+  const expected = disabled ? foundValue : dA0
+  check(`重复求值（${disabled ? '单条禁用' : '全局'}）明细与数字一致`,
+    evalPerHit(hitA) === expected && evalPerHitNumbers(hitA) === expected)
 }
-const overrideSample = { disabledBlockIds: [foundKey ?? blockKeys[0]] }
-timeEvals(null, 10)
-timeEvals(overrideSample, 10)
-const noneSamples = []
-const someSamples = []
-for (let round = 0; round < PERF_ROUNDS; round += 1) {
-  noneSamples.push(timeEvals(null, PERF_N))
-  someSamples.push(timeEvals(overrideSample, PERF_N))
-}
-hitA.buffOverride = null
-const medianOf = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]
-const msNone = medianOf(noneSamples)
-const msSome = medianOf(someSamples)
-console.log(`  无例外：${msNone.toFixed(3)} ms/次（走目录缓存）`)
-console.log(`  有例外：${msSome.toFixed(3)} ms/次（例外已并入缓存键，同一例外命中缓存）`)
-console.log(`  倍率：${(msSome / msNone).toFixed(2)}×`)
-console.log('  说明：例外进了缓存键 —— 同一例外重复求值命中缓存，不同例外各自成键；不再有"绕开缓存重算本行"的开销')
 
 console.log('=== 7. 行级层数覆盖要走到伤害数字（并且点格不会把它清掉） ===')
 
@@ -259,7 +173,7 @@ for (const id of stackedIds) {
 }
 hitA.buffOverride = null
 console.log(`  叠层候选 ${stackedIds.length} 条；命中的：${stackId ?? '(无)'}`)
-if (stackedIds.length) {
+if (stackedIds.length || !process.argv[2]) {
   check('存在「层数清零即改变伤害」的叠层增益', stackId != null)
 } else {
   console.log('  （该 fixture 里没有叠层效果，跳过）')
@@ -272,8 +186,6 @@ if (stackId) {
   setFlowBuffEffectDisabled({
     entry: flowRow,
     effectId: 'e2e-effect',
-    blockKey: 'e2e-block',
-    siblingEffectIds: [],
     disabled: true,
   })
   check(
@@ -287,104 +199,68 @@ if (stackId) {
   check('点格后仍按行级层数结算（覆盖确实生效）', afterToggle === stackZeroValue, `${stackZeroValue} / ${afterToggle}`)
 }
 
-console.log('=== 8. 行级自行转模输入要走到伤害数字 ===')
+console.log('=== 8. 旧行级转模输入不能影响实际伤害 ===')
 
-const manualConvertIds = [
-  ...new Set(
-    allEffects
-      .filter(
-        (item) => item.effect.kind === 'convert' && item.effect.convert?.panelSource === 'manual',
-      )
-      .map((item) => item.effect.id),
-  ),
-]
-let convertId = null
-let convertValue = null
-for (const id of manualConvertIds) {
-  hitA.buffOverride = { convertInputsByEffectId: { [id]: 9999 } }
-  const value = evalPerHit(hitA)
-  if (value != null && value !== dA0) {
-    convertId = id
-    convertValue = value
-    break
-  }
+// 用隔离的副本补一条手动转模，确保原方案里没有这类效果时也能覆盖真实结算。
+const agent = structuredClone(mainAgent)
+const rank = agent.mindscapeBuffs[0]
+const manual = convertEffect('row-manual', 'dmgBonus', {
+  from: 'atk', panelSource: 'manual', defaultBase: 0, initialBase: 0, ratioPercent: 10, cap: null,
+})
+rank.effectBlocks = [...rank.effectBlocks, { id: 'manual-test', name: '行级转模', effects: [manual] }]
+rank.effects = [...rank.effects, manual]
+const manualCtx = buildOptimalEvalContext({
+  ...contextInput,
+  agents: buffs.agents.map(item => item === mainAgent ? agent : item),
+})
+const manualId = collectAllBuffEffects(manualCtx.panelContext)
+  .find(item => item.effect.id.endsWith('::' + manual.id))?.effect.id
+check('新增的手动转模效果进入结算目录', Boolean(manualId))
+function manualDamage(input, includeDetails) {
+  const buffOverride = input == null ? null : { convertInputsByEffectId: { [manualId]: input } }
+  return evaluateOptimalEventDetail(manualCtx, null, { ...hitA, buffOverride }, { includeDetails })?.perHit
 }
-hitA.buffOverride = null
-console.log(`  自行转模候选 ${manualConvertIds.length} 条；命中的：${convertId ?? '(无)'}`)
-if (manualConvertIds.length) {
-  check('存在「改自行转模输入即改变伤害」的效果', convertId != null)
-} else {
-  console.log('  （该 fixture 里没有自行设置（manual）转模效果，跳过）')
-}
-if (convertId) {
-  console.log(`  perHit = ${convertValue.toFixed(4)}（基准 ${dA0.toFixed(4)}）`)
-}
+const base = manualDamage(null, true)
+const increased = manualDamage(500, true)
+check('旧默认 0 和行级 500 都被忽略，转模按真实面板产生增益', base > dA0 && increased === base)
+check('页面数字、明细和零值残留都取同一面板', manualDamage(500, false) === base && manualDamage(0, true) === base)
+check('清除旧输入前后伤害相同', manualDamage(null, false) === base && manualDamage(null, true) === base)
 
-console.log('=== 9. 组成员：整组关掉的增益 + 这一段改层数 → 这一段同样不吃（合并语义） ===')
-
-// fixture 里没有技能组流程行 → 用真实招式现造一行（owner 与 A 行同槽，ctx 直接可用）
+console.log('=== 9. 同组普通出招保留各自的禁用效果与层数 ===')
 const slot0 = scheme.slots[0]
 const srcEntry = (slot0.flow ?? []).find((item) => item.id === hitA.id)
 const srcPrepared = (slot0.prepared ?? []).find((item) => item.id === srcEntry?.preparedId)
-const groupMemberSkills = [...new Set(flowResult.hits.map((h) => h.skill.id))].slice(0, 2)
-const e2eGroupId = 'e2e-skill-group'
-const e2eGroupEntryId = 'e2e-group-row'
-const e2eGroupPreparedId = 'e2e-group-prepared'
-
-if (!srcPrepared || groupMemberSkills.length < 2) {
-  console.log('  （fixture 缺少可用招式，跳过）')
-} else {
-  const groupDef = {
-    id: e2eGroupId,
-    name: 'e2e 技能组',
-    members: groupMemberSkills.map((skillId, order) => ({ order, skillId, count: 1 })),
-  }
-  const groupPrepared = {
-    ...srcPrepared,
-    id: e2eGroupPreparedId,
-    skillId: '',
-    skillGroupId: e2eGroupId,
-  }
-  const groupEntry = {
-    ...srcEntry,
-    id: e2eGroupEntryId,
-    preparedId: e2eGroupPreparedId,
-    count: 1,
-    buffOverrides: { disabledBlockIds: [foundKey ?? blockKeys[0]] },
-    memberOverrides: [
-      {
-        memberKey: `0:${groupMemberSkills[0]}`,
-        skillId: groupMemberSkills[0],
-        buffOverrides: stackId ? { stacksByEffectId: { [stackId]: 0 } } : { disabledEffectIds: [] },
-      },
-    ],
-  }
+const disabledId = foundEffectId ?? effectIds[0]
+check('同组样本可以复用原行准备项', Boolean(srcPrepared))
+{
+  const rows = ['first', 'second'].map((id, index) => ({
+    ...srcEntry, id, count: 1, editorGroupId: 'g',
+    buffOverrides: { disabledEffectIds: [disabledId],
+      ...(index === 0 && stackId ? { stacksByEffectId: { [stackId]: 0 } } : {}) },
+  }))
   const groupResult = resolveFlow({
-    slots: [{ prepared: [...(slot0.prepared ?? []), groupPrepared], flow: [groupEntry] }, ...scheme.slots.slice(1)],
+    slots: [{ prepared: [srcPrepared], flow: rows }],
     teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId, rank: s.rank })),
     findSkill: (id) => skillById.get(id) ?? null,
-    findSkillGroup: (id) => (id === e2eGroupId ? groupDef : null),
     skillSubcategories: buffs.skillSubcategories,
   })
-  const seg0 = groupResult.hits.find((h) => h.id.startsWith(`${e2eGroupEntryId}#0:`))
-  const seg1 = groupResult.hits.find((h) => h.id.startsWith(`${e2eGroupEntryId}#1:`))
-  const disabledKey = foundKey ?? blockKeys[0]
-  check('组行展开出两段命中', Boolean(seg0 && seg1), groupResult.hits.map((h) => h.id).join(' | '))
+  const [seg0, seg1] = groupResult.hits
+  check('同组两行按原编号结算', seg0?.id === 'first' && seg1?.id === 'second')
   check(
-    '改过渡数的那一段：整组关掉的块仍在禁用名单里（没有被"整体替换"放回来）',
-    Boolean(seg0?.buffOverride?.disabledBlockIds?.includes(disabledKey)),
+    '第一行禁用和层数同时生效',
+    Boolean(seg0?.buffOverride?.disabledEffectIds?.includes(disabledId)),
     JSON.stringify(seg0?.buffOverride),
   )
   if (stackId) {
     check(
-      '改过渡数的那一段：本段的层数覆盖也带上了',
+      '改过层数的那一段：本段的层数覆盖也带上了',
       seg0?.buffOverride?.stacksByEffectId?.[stackId] === 0,
       JSON.stringify(seg0?.buffOverride),
     )
   }
   check(
-    '没改的那一段：只继承整组（同样关着）',
-    Boolean(seg1?.buffOverride?.disabledBlockIds?.includes(disabledKey)),
+    '第二行保留自身禁用效果，不受第一行层数影响',
+    Boolean(seg1?.buffOverride?.disabledEffectIds?.includes(disabledId) && !seg1.buffOverride.stacksByEffectId),
     JSON.stringify(seg1?.buffOverride),
   )
   if (seg0) {
@@ -396,7 +272,7 @@ if (!srcPrepared || groupMemberSkills.length < 2) {
         : null,
     })
     check(
-      '数字层面：这一段改过层数，整组关掉的那块依然在减伤',
+      '数字层面：修改层数后同一行禁用的效果依然在减伤',
       withDisable != null && withoutDisable != null && withDisable < withoutDisable,
       `关着 ${withDisable} / 放开 ${withoutDisable}`,
     )

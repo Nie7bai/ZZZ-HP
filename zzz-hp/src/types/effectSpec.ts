@@ -31,6 +31,8 @@ export type EffectSourceFamily = 'buff' | 'affix-stat' | 'affix-panel' | 'affix-
 export type EffectBeneficiary = BuffApplyTarget | { slot: number }
 
 export interface EffectConditions {
+  singleGroup?: string
+  singleTeammateOnly?: boolean
   applySituation?: BuffApplySituation
   /** BuffEffect 的伤害类型条件（第二级；空 = 全部） */
   damageTypes?: BuffDamageType[]
@@ -82,6 +84,7 @@ export interface EffectInstance extends EffectSpec {
    * 它只表示"无需选择器启用"（Spec §5.1 第 8 项），不是持久化真值。
    */
   extraGain?: boolean
+  sharedApplicationId?: string
   /** 旧 Buff 执行器回退；生产切换后删除 */
   legacyBuffEffect?: BuffEffect
   /** 迁移期回读旧词条 target */

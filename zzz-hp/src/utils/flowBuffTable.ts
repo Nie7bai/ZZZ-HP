@@ -10,19 +10,17 @@
  * - **同名标记**：同一分组内第几次出现（只在重名时给）；招式行按全表编号
  * - **灰（不可点）的判据 = 受益者**：这条增益的受益者不在"这一行的受益者集合"里 → 灰
  * - **不参与的角色，其个人增益列不出现**（由页面传入的 items 保证，见 DamageCalcPage）
- * - 行级以**减法**为主（勾选）：与全局一致的不写；叠层 / 自行转模另可按行改数值
- *   （`stacksByEffectId` / `convertInputsByEffectId`，见 `dev-docs/row-buff-override-stacks-convert.md`）；
- *   四个键全空 = `null`（全部继承）
- * - 技能组：组行 = `entry.buffOverrides`，成员行 = `memberOverrides[].buffOverrides`（缺省继承整组）
+ * - 行级以**减法**为主（勾选）：与全局一致的不写；叠层可按行改层数
+ *   没有禁用项和层数例外时全部继承
  */
-import type { SkillGroup } from '@/types/calculator'
+import { recipientSlot, type RecipientSelection } from '@/utils/singleBuffRecipient'
 import type { FlowBuffOverride, FlowEntry } from '@/types/damageCalcHistory'
-import { isEffectEnabled, formatBuffEffectResultText } from '@/utils/buffEffect'
+import type { ResolvedHit } from '@/utils/resolvedHit'
+import { formatBuffEffectResultText, isEffectEnabled } from '@/utils/buffEffect'
 import {
-  blockKeyOfCollected,
   getBuffEffectStacks,
+  resolveLoadoutSelection,
   resolveCollectedEffectSourceSlot,
-  type BuffSelectionState,
   type CollectedEffect,
 } from '@/utils/panelBuffCalc'
 import { BUFF_STAT_FIELDS, buffStatFieldLabel } from '@/utils/calculatorUi'
@@ -32,15 +30,12 @@ import { formatCalcSigned } from '@/utils/calcNumberFormat'
 import { buffStatDisplayLabel } from '@/utils/buffStatZones'
 
 export interface FlowBuffTableRow {
-  /** 唯一键：普通行 = 流程行 id；组成员 = `${行id}#${序号}:${skillId}` */
+  /** 与实际出招 id 相同。 */
   key: string
   entryId: string
   label: string
-  kind: 'skill' | 'group' | 'member'
   /** 同名招式第几次出现（圆圈数字用；不重名时为 null） */
   badge?: string | null
-  memberKey?: string | null
-  skillId?: string | null
 }
 
 export interface FlowBuffTableColumn {
@@ -54,8 +49,6 @@ export interface FlowBuffTableColumn {
   groupKey: string
   /** 提供者分组名（角色名 / 其它 / 额外 Buff） */
   groupLabel: string
-  /** 效果块键（判"整组关"的老数据用） */
-  blockKey: string
   /** 提供者槽位（其它 / 额外 Buff = null） */
   providerSlotIndex: number | null
   /** 受益者槽位；null = 全队（所有行都吃） */
@@ -154,11 +147,6 @@ export interface FlowBuffEffectTextOptions {
   attrDefaults?: EffectParameterInputs['attrValues']
   panelSourceValues?: EffectParameterInputs['panelSourceValues']
   panelSourceValuesBySlot?: Record<number, EffectParameterInputs['panelSourceValues']>
-  /**
-   * 全局（「选择局内 Buff」）手填的转模基数，按效果 id 取；缺省/返回 undefined = 按面板或默认值。
-   * 与结算同一份输入：结算把 `BuffSelectionState.convertInputs` 作为覆盖值传给共同参数解析。
-   */
-  convertInputFor?: (effect: CollectedEffect['effect']) => number | undefined
   skillTalentLevelsByAgent?: Record<string, EffectParameterInputs['skillTalentLevels']>
 }
 
@@ -209,10 +197,14 @@ export function effectRecipientNote(
     if (candidates.some((item) => item.status === 'applied' || item.status === 'zero')) {
       return '未被本事件采用'
     }
+    if (candidates.some(item => item.status === 'already-applied')) return '已命中，同一增益只计一次'
     return '未命中生效条件'
   }
   const sameSlotMultipleViews =
     new Set(recipients.map((item) => item.slotIndex)).size < recipients.length
+  if (recipients.every(item => item.status === 'zero')) {
+    return '已命中，贡献为零 · ' + recipients.map(item => recipientLabel(summary, item, sameSlotMultipleViews)).join('、')
+  }
   if (summary.state === 'single') {
     const only = recipients[0]
     if (!only) return ''
@@ -231,7 +223,7 @@ export function effectRecipientNote(
 /**
  * 单条效果的显示文本。
  *
- * `rowOverride` = **这一行**合并后的行级例外（组 + 成员）：叠层取它的层数、转模取它的基数，
+ * `rowOverride` = 本次出招的行级例外：叠层取它的层数，转模读取对应面板，
  * 优先于全局选择器与默认值；传 null = 只看全局/面板（列级说明用）。
  */
 export function buildFlowBuffEffectText(
@@ -242,10 +234,10 @@ export function buildFlowBuffEffectText(
   const effect = item.effect
   void rowOverride
   const kind = options.contextKind
-  if (kind === 'group') return summaryStatLabelFn(effect.stat) + '（整组配置；数值见成员）'
   if (kind === 'unavailable') return summaryStatLabelFn(effect.stat) + '（配置参数；当前事件不可结算）'
   const summary = options.effectSummaries?.[effect.id]
   if (summary?.state === 'multiple') return summaryStatLabel(summary) + '（多受益角色，见来源）'
+  if (options.configurationParameters?.[effect.id]?.convertBase?.source === 'unknown') return summaryStatLabelFn(effect.stat) + '（基数未知，未生效）'
   const amount = kind === 'global' ? options.configurationParameters?.[effect.id]?.amount
     : summary ? summary.amount ?? 0 : options.effectAmounts?.[effect.id]
   if (amount == null) return summaryStatLabelFn(effect.stat) + ' —'
@@ -281,23 +273,6 @@ export function buildFlowBuffEffectTexts(
 }
 
 /**
- * 从「适用槽位集合」里取唯一的受益槽位。
- * 恰好一个槽位 → 就是它；多个槽位（全队性质）→ null；缺字段（老调用）→ 退回按来源标记解析的那个。
- */
-function pickSingleSlot(
-  applicableSlots: number[] | undefined,
-  parsedSlot: number | null,
-  slotCount: number,
-): number | null {
-  if (Array.isArray(applicableSlots)) {
-    if (applicableSlots.length !== 1) return null
-    const only = applicableSlots[0]
-    return only != null && only >= 0 && only < slotCount ? only : null
-  }
-  return parsedSlot != null && parsedSlot < slotCount ? parsedSlot : null
-}
-
-/**
  * 列 = **一条增益一列**，按提供者分组。
  *
  * `items` 由页面给出，已经是「所有人的 team 增益 + 参与角色的 self 增益」并集
@@ -305,6 +280,8 @@ function pickSingleSlot(
  */
 export function buildFlowBuffTableColumns(input: {
   items: CollectedEffect[] | null | undefined
+  recipientSelection?: RecipientSelection
+  teamSlots?: readonly { agentId?: string | null }[]
   slotLabels: string[]
   /**
    * 每条效果在悬停卡片里显示成什么（`+123 攻击力（数值）` 这种）。
@@ -335,14 +312,15 @@ export function buildFlowBuffTableColumns(input: {
     const fullLabel = blockName || sourceLabel || '未命名增益'
     // 列头名字按类型给（音擎要带名字、能力块去前缀、其余原样），全名进悬停卡片
     const label = columnLabelOf(item.sourceKey, fullLabel, blockName, providerName)
-    // 受益槽位（2026-09-24，施工规格 §2.1）：优先用收集器填好的「适用槽位集合」——
-    // 恰好一个槽位 = 有明确受益者；多个槽位 = 全队性质；缺字段（老调用）退回按来源标记解析。
-    const beneficiarySlot = pickSingleSlot(item.applicableSlots, slotIndex, slotCount)
+    const single = item.effect.applyTarget === 'single'
+    const beneficiarySlot = single
+      ? recipientSlot(item.effect, input.recipientSelection, input.teamSlots ?? [], item.providerSlot)
+      : item.applicableSlots.length === 1 ? item.applicableSlots[0] : null
     const teammatesOnly = item.effect.applyTarget === 'teammates'
-    const beneficiarySlots = teammatesOnly
-      ? item.applicableSlots ?? []
+    const beneficiarySlots = single && beneficiarySlot == null ? [] : teammatesOnly
+      ? item.applicableSlots
       : item.effect.applyTarget === 'team' || beneficiarySlot == null ? null : [beneficiarySlot]
-    const beneficiaryLabel = teammatesOnly
+    const beneficiaryLabel = single && beneficiarySlot == null ? '未指定' : teammatesOnly
       ? '仅队友'
       : beneficiarySlot == null || beneficiarySlots == null
         ? '全队'
@@ -362,7 +340,6 @@ export function buildFlowBuffTableColumns(input: {
       badge: null,
       groupKey,
       groupLabel,
-      blockKey: blockKeyOfCollected(item),
       providerSlotIndex: isExtra ? null : slotIndex,
       beneficiarySlots,
       beneficiaryLabel,
@@ -397,14 +374,10 @@ export function buildFlowBuffTableColumns(input: {
   return out
 }
 
-/** 行 = 流程招式（与流程列表同源同序）；技能组展开为「组行 + 成员行」 */
+/** 行与流程出招同源同序，重复招式各保留自己的编号。 */
 export function buildFlowBuffTableRows(input: {
   flow: FlowEntry[]
   preparedName: (entry: FlowEntry) => string
-  groupOf: (entry: FlowEntry) => SkillGroup | null
-  memberKeyOf: (member: SkillGroup['members'][number]) => string
-  sortMembers: (members: SkillGroup['members']) => SkillGroup['members']
-  skillName: (skillId: string) => string | undefined
 }): FlowBuffTableRow[] {
   const rows: FlowBuffTableRow[] = []
   const total = new Map<string, number>()
@@ -419,134 +392,31 @@ export function buildFlowBuffTableRows(input: {
     seen.set(name, nth)
     // 重名才给标记：圆圈数字（2026-09-22 定稿，取代原来的「第 x 次」文字）
     const badge = (total.get(name) ?? 0) > 1 ? String(nth) : null
-    const group = input.groupOf(entry)
-    if (group) {
-      rows.push({
-        key: entry.id,
-        entryId: entry.id,
-        label: group.name?.trim() || '技能组',
-        kind: 'group',
-        badge,
-      })
-      input.sortMembers(group.members).forEach((member, memberIndex) => {
-        rows.push({
-          key: `${entry.id}#${memberIndex}:${member.skillId}`,
-          entryId: entry.id,
-          label: input.skillName(member.skillId) ?? '招式已删除',
-          kind: 'member',
-          memberKey: input.memberKeyOf(member),
-          skillId: member.skillId,
-        })
-      })
-      continue
-    }
-    rows.push({ key: entry.id, entryId: entry.id, label: name, kind: 'skill', badge })
+    rows.push({ key: entry.id, entryId: entry.id, label: name, badge })
   }
   return rows
 }
 
-/**
- * 这一段**自己写下**的例外（不含继承来的部分）。
- *
- * 写回时必须以它为基准：把继承来的内容实体化进这一段的存档，整组之后再改就传不到这一段了。
- */
-export function ownRowOverride(
-  entry: FlowEntry | null | undefined,
-  memberKey: string | null | undefined,
-): FlowBuffOverride | null {
-  if (!entry) return null
-  if (memberKey) {
-    const found = (entry.memberOverrides ?? []).find((item) => item.memberKey === memberKey)
-    return found?.buffOverrides ?? null
-  }
-  return entry.buffOverrides ?? null
-}
-
-/** 一份例外里什么都没写（四个键全空）= 全部继承（**空态判据只此一份**） */
 export function isFlowBuffOverrideEmpty(
   override: FlowBuffOverride | null | undefined,
 ): boolean {
-  if (!override) return true
-  return (
-    !override.disabledBlockIds?.length &&
-    !override.disabledEffectIds?.length &&
-    !Object.keys(override.stacksByEffectId ?? {}).length &&
-    !Object.keys(override.convertInputsByEffectId ?? {}).length
-  )
+  return flowBuffOverrideExceptionCount(override) === 0
 }
 
 /**
- * 整组的例外 + 这一段的例外 → **合并**（2026-10-09 用户口径，取代原来的"整体替换"）。
- *
- * - 关闭项取**并集**：整组关的 + 这一段关的 —— 这一段不能把整组关掉的单独开回来
- * - 层数 / 自行转模**逐效果覆盖**：这一段写了的用这一段的，没写的继续继承整组
- * - 两边都空 → `null`
- *
- * 为什么要合并：原来"这一段有自己任何一条例外 → 整组那份全部失效"，
- * 于是"整组关了某条 + 这一段只是改了层数"会把那条增益**放回来**（用户 2026-10-09 反馈）。
- */
-export function mergeFlowBuffOverride(
-  group: FlowBuffOverride | null | undefined,
-  member: FlowBuffOverride | null | undefined,
-): FlowBuffOverride | null {
-  if (!group) return isFlowBuffOverrideEmpty(member) ? null : (member ?? null)
-  if (!member) return isFlowBuffOverrideEmpty(group) ? null : group
-  const stacks = { ...(group.stacksByEffectId ?? {}), ...(member.stacksByEffectId ?? {}) }
-  const converts = {
-    ...(group.convertInputsByEffectId ?? {}),
-    ...(member.convertInputsByEffectId ?? {}),
-  }
-  const merged: FlowBuffOverride = {
-    disabledBlockIds: [
-      ...new Set([...(group.disabledBlockIds ?? []), ...(member.disabledBlockIds ?? [])]),
-    ],
-    disabledEffectIds: [
-      ...new Set([...(group.disabledEffectIds ?? []), ...(member.disabledEffectIds ?? [])]),
-    ],
-    stacksByEffectId: Object.keys(stacks).length ? stacks : null,
-    convertInputsByEffectId: Object.keys(converts).length ? converts : null,
-  }
-  return isFlowBuffOverrideEmpty(merged) ? null : merged
-}
-
-/**
- * 这一段**真正生效**的例外 = 整组 + 自己（合并）——**读**的地方用它：
- * 结算（`resolvedHit`）与表格状态；**写**的地方用 `ownRowOverride`，两边别用混。
- */
-export function effectiveRowOverride(
-  entry: FlowEntry | null | undefined,
-  memberKey: string | null | undefined,
-): FlowBuffOverride | null {
-  if (!entry) return null
-  const own = ownRowOverride(entry, memberKey)
-  if (!memberKey) return own
-  return mergeFlowBuffOverride(entry.buffOverrides, own)
-}
-
-/**
- * 一份行级例外里有几条「与本行不同」的内容：禁用的块 / 单条 + 层数、转模的行级覆盖。
+ * 行级例外数等于禁用效果数加上层数覆盖数。
  *
  * **界面上的「例外 N」「增益 N」都用它** —— 各数各的最容易数漏，
- * 漏了用户就看不到"这一行/这一段改过"（层数、转模这类新版覆盖尤其容易漏）。
+ * 漏了用户就看不到"这一行/这一段改过"（层数这类新版覆盖尤其容易漏）。
  */
 export function flowBuffOverrideExceptionCount(
   override: FlowBuffOverride | null | undefined,
 ): number {
   if (!override) return 0
   return (
-    (override.disabledBlockIds?.length ?? 0) +
     (override.disabledEffectIds?.length ?? 0) +
-    Object.keys(override.stacksByEffectId ?? {}).length +
-    Object.keys(override.convertInputsByEffectId ?? {}).length
+    Object.keys(override.stacksByEffectId ?? {}).length
   )
-}
-
-/** 行受益者计算的输入（结构性类型：传真实 hit 即可，utils 不依赖组件类型） */
-export interface RowBeneficiaryHitInput {
-  id: string
-  ownerAgentId?: string | null
-  anomalyPowerAgentId?: string | null
-  triggerAgentId?: string | null
 }
 
 /**
@@ -556,7 +426,7 @@ export interface RowBeneficiaryHitInput {
  * 那个是**条目**的属性；判灰取两者交集。此前只在页面里算，2026-09-24 下沉到 utils（页面与 utils 共用、可单测）。
  */
 export function resolveRowBeneficiarySlots(input: {
-  hits: readonly RowBeneficiaryHitInput[]
+  hits: readonly Pick<ResolvedHit, 'id' | 'damageKind' | 'ownerAgentId' | 'anomalyPowerAgentId' | 'triggerAgentId'>[]
   teamSlots: readonly { agentId?: string | null }[]
 }): Map<string, number[]> {
   const indexOfAgent = (agentId?: string | null) =>
@@ -566,129 +436,82 @@ export function resolveRowBeneficiarySlots(input: {
     const owner = indexOfAgent(hit.ownerAgentId)
     if (owner < 0) continue
     const slots = new Set<number>([owner])
-    for (const agentId of [hit.anomalyPowerAgentId, hit.triggerAgentId]) {
-      const index = indexOfAgent(agentId)
-      if (index >= 0) slots.add(index)
+    if (hit.damageKind === 'anomaly') {
+      for (const agentId of [hit.anomalyPowerAgentId, hit.triggerAgentId]) {
+        const index = indexOfAgent(agentId)
+        if (index >= 0) slots.add(index)
+      }
     }
     map.set(hit.id, [...slots])
   }
   return map
 }
 
+export function enabledFlowEffectsBySlot(
+  items: readonly CollectedEffect[],
+  context: Parameters<typeof resolveLoadoutSelection>[0],
+) {
+  const enabled = new Map<number, Set<string>>()
+  context.teamSlots.forEach((slot, index) => {
+    if (!slot.agentId) return
+    const options = resolveLoadoutSelection(context, index, items)
+    const ids = new Set<string>()
+    for (const { effect, applicableSlots } of items) {
+      if (applicableSlots.includes(index) && isEffectEnabled(effect, options)) ids.add(effect.id)
+    }
+    enabled.set(index, ids)
+  })
+  return enabled
+}
+
 /**
  * 单元格状态表：`${rowKey}|${columnKey}` → on / off / na
  *
- * `na`（不可点）三种来源：
+ * `na`（不可点）两种来源：
  * ① 全局未启用（行级不能单独打开）
  * ② **这一行不吃这条**：受益者对不上（2026-09-22 定稿的灰法）
- * ③ 成员行：**整组已关**（合并语义下这一段同样不吃，也开不回来）
  */
 export function buildFlowBuffTableStates(input: {
   rows: FlowBuffTableRow[]
   columns: FlowBuffTableColumn[]
-  items: CollectedEffect[] | null | undefined
   flow: FlowEntry[]
-  selection: BuffSelectionState | null | undefined
+  enabledBySlot: ReadonlyMap<number, ReadonlySet<string>>
   /** 每一行的受益者槽位集合（持有者 / 强度提供者 / 触发者），按**行键**取 */
   beneficiarySlotsOf: (rowKey: string) => number[]
 }): Record<string, FlowBuffCellState> {
-  const itemByEffectId = new Map<string, CollectedEffect>()
-  for (const item of input.items ?? []) itemByEffectId.set(item.effect.id, item)
-
   const entryById = new Map(input.flow.map((entry) => [entry.id, entry]))
   const out: Record<string, FlowBuffCellState> = {}
   for (const row of input.rows) {
     const entry = entryById.get(row.entryId) ?? null
-    // 读：这一段真正生效的例外（整组 + 本段合并）
-    const rowOverride = effectiveRowOverride(entry, row.memberKey ?? null)
-    const groupOverride = row.kind === 'member' ? effectiveRowOverride(entry, null) : null
+    const rowOverride = entry?.buffOverrides
     const beneficiaries = input.beneficiarySlotsOf(row.key)
     for (const column of input.columns) {
       const cellKey = `${row.key}|${column.key}`
-      const item = itemByEffectId.get(column.key)
-      if (!item || !isEffectEnabled(item.effect, input.selection ?? null)) {
-        out[cellKey] = 'na'
-        continue
-      }
-      if (
-        column.beneficiarySlots &&
-        !column.beneficiarySlots.some((slot) => beneficiaries.includes(slot))
-      ) {
-        out[cellKey] = 'na'
-        continue
-      }
-      // ③ 成员行「整组已关」：**整组关掉的这一段同样不吃**（合并语义，2026-10-09），
-      //    表里灰、不能从这一段单独开回来 —— 与结算一致（`resolvedHit` 里合并整组 + 本段）。
-      const groupOff =
-        row.kind === 'member' &&
-        (groupOverride?.disabledEffectIds?.includes(column.key) ||
-          groupOverride?.disabledBlockIds?.includes(column.blockKey))
-      if (groupOff) {
-        out[cellKey] = 'na'
-        continue
-      }
-      const off =
-        rowOverride?.disabledEffectIds?.includes(column.key) ||
-        rowOverride?.disabledBlockIds?.includes(column.blockKey)
-      out[cellKey] = off ? 'off' : 'on'
+      const allowed = beneficiaries.some(slot =>
+        (!column.beneficiarySlots || column.beneficiarySlots.includes(slot)) &&
+        input.enabledBySlot.get(slot)?.has(column.key))
+      out[cellKey] = !allowed ? 'na' : rowOverride?.disabledEffectIds?.includes(column.key) ? 'off' : 'on'
     }
   }
   return out
 }
 
-/**
- * 写回一个单元格（就地改对象；由调用方换数组引用以触发上层重算）。
- *
- * 写**单条**（`disabledEffectIds`）。两处基准要说清：
- *
- * - 基准取**这一段自己写下的**例外（`ownRowOverride`）—— 继承来的部分不实体化进来，
- *   否则整组之后再改就传不到这一段了（合并语义下"继承"必须保持是继承）。
- * - 成员行只能**加**：整组关掉的这条，从这里点不出"开"（表格把它标成 `na`，根本点不到）；
- *   老数据里可能有"整组关"（`disabledBlockIds`）：这时把某一条**开回来** = 只留这一条。
- */
+/** 开关保留本行已有的层数例外。 */
 export function setFlowBuffEffectDisabled(input: {
-  entry: FlowEntry
+  entry: Pick<FlowEntry, 'buffOverrides'>
   effectId: string
-  blockKey: string
-  /** 同块其它效果 id（"只留这一条"的归一化用） */
-  siblingEffectIds: string[]
   disabled: boolean
-  memberKey?: string | null
-  skillId?: string | null
 }): void {
-  const { entry, effectId, blockKey, siblingEffectIds, disabled, memberKey, skillId } = input
-  const current = ownRowOverride(entry, memberKey ?? null)
-  const blocks = new Set(current?.disabledBlockIds ?? [])
+  const { entry, effectId, disabled } = input
+  const current = entry.buffOverrides
   const effects = new Set(current?.disabledEffectIds ?? [])
-
-  if (disabled) {
-    effects.add(effectId)
-  } else {
-    effects.delete(effectId)
-    if (blocks.delete(blockKey)) {
-      for (const id of siblingEffectIds) if (id !== effectId) effects.add(id)
-    }
-  }
-
-  // 层数 / 转模的行级覆盖原样保留：这里是「勾选」那条线，不该顺手把数值覆盖清掉
+  if (disabled) effects.add(effectId)
+  else effects.delete(effectId)
   const merged: FlowBuffOverride = {
-    disabledBlockIds: [...blocks],
     disabledEffectIds: [...effects],
     stacksByEffectId: current?.stacksByEffectId ?? null,
-    convertInputsByEffectId: current?.convertInputsByEffectId ?? null,
   }
-  const value: FlowBuffOverride | null = isFlowBuffOverrideEmpty(merged) ? null : merged
-
-  if (memberKey) {
-    const list = [...(entry.memberOverrides ?? [])]
-    const index = list.findIndex((item) => item.memberKey === memberKey)
-    const existing = index >= 0 ? list[index] : undefined
-    if (existing) list[index] = { ...existing, buffOverrides: value }
-    else list.push({ memberKey, skillId: skillId ?? '', buffOverrides: value })
-    entry.memberOverrides = list
-    return
-  }
-  entry.buffOverrides = value
+  entry.buffOverrides = isFlowBuffOverrideEmpty(merged) ? null : merged
 }
 
 /**

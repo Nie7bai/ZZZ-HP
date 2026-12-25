@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="silver" x1=".25" y1="0" x2=".7" y2="1">
+      <stop stop-color="#f9fafb"/>
+      <stop offset=".55" stop-color="#cdd0d5"/>
+      <stop offset="1" stop-color="#a6aab1"/>
+    </linearGradient>
+    <path id="turn" d="M33 69C20 60 20 50 28 42L40 30 35 25 60 21 56 46 51 41 38 54C35 57 34 61 33 69Z"/>
+  </defs>
+  <circle cx="50" cy="50" r="50" fill="#101012"/>
+  <circle cx="50" cy="50" r="39.5" fill="url(#silver)"/>
+  <g fill="#101012" stroke="#101012" stroke-width="1.8" stroke-linejoin="round">
+    <use href="#turn"/>
+    <use href="#turn" transform="rotate(180 50 50)"/>
+  </g>
+</svg>

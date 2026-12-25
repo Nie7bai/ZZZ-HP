@@ -4,23 +4,13 @@
  * 运行：npm run test:history-stats
  */
 
-const storage = new Map()
-Object.defineProperty(globalThis, 'localStorage', {
-  configurable: true,
-  value: {
-    get length() {
-      return storage.size
-    },
-    clear: () => storage.clear(),
-    getItem: (key) => storage.get(String(key)) ?? null,
-    key: (index) => [...storage.keys()][index] ?? null,
-    removeItem: (key) => storage.delete(String(key)),
-    setItem: (key, value) => storage.set(String(key), String(value)),
-  },
-})
+import { IDBFactory } from 'fake-indexeddb'
+import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
+import { importDamageCalcHistoryIntoStorage, schemeStats } from '../src/utils/damageCalcHistory.ts'
 
-const { importDamageCalcHistory, listDamageCalcHistory, schemeStats } =
-  await import('../src/utils/damageCalcHistory.ts')
+const storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'history-stats-old-pack' })
+const importPack = (file) => importDamageCalcHistoryIntoStorage(file, { storage, mode: 'replace' })
+const listSchemes = async () => Object.values((await storage.readFullSnapshot()).store.schemes)
 
 let failed = 0
 const check = (name, actual, expected) => {
@@ -36,12 +26,18 @@ check(
   schemeStats({
     teamSlots: [{ agentId: 'alice' }, { agentId: '' }, { agentId: 'carol' }],
     slots: [
-      { prepared: [], flow: [{}, {}] },
+      { prepared: [], flow: [{ id: 'a', count: 1 }, { id: 'b', count: 1 }] },
       { prepared: [], flow: [] },
-      { prepared: [], flow: [{}] },
+      { prepared: [], flow: [{ id: 'c', count: 1 }] },
     ],
   }),
   { charN: 2, skillN: 3 },
+)
+
+check(
+  '编号无法追溯的旧流程不混入可用出招统计',
+  schemeStats({ teamSlots: [{ agentId: 'alice' }], slots: [{ prepared: [], flow: [{ id: 'a' }, {}] }] }),
+  { charN: 1, skillN: 0 },
 )
 
 check(
@@ -65,11 +61,11 @@ check(
   { charN: 1, skillN: 3 },
 )
 
-const importAndReadStats = (entry) => {
-  const importResult = importDamageCalcHistory(
+const importAndReadStats = async (entry) => {
+  const importResult = await importPack(
     JSON.stringify({
       type: 'zzz-hp-schemes',
-      version: 3,
+      version: 6,
       exportedAt: Date.now(),
       dirs: {},
       schemes: { [entry.id]: entry },
@@ -77,7 +73,7 @@ const importAndReadStats = (entry) => {
       customSkills: [],
     }),
   )
-  const importedEntries = listDamageCalcHistory()
+  const importedEntries = await listSchemes()
   return {
     added: importResult.added,
     skipped: importResult.skipped,
@@ -104,7 +100,7 @@ const acceptedPartialStats = {
 
 check(
   '导入缺少 flow 的槽位后仍能统计摘要',
-  importAndReadStats({
+  await importAndReadStats({
     ...partialEntryBase,
     id: 's:/partial',
     name: 'partial',
@@ -117,12 +113,12 @@ check(
 
 check(
   '导入含空角色槽的方案后仍能统计摘要',
-  importAndReadStats({
+  await importAndReadStats({
     ...partialEntryBase,
     id: 's:/partial-team',
     name: 'partial-team',
     savedAt: 2,
-    teamSlots: [null, { agentId: 'alice' }],
+    teamSlots: [{agentId:''}, { agentId: 'alice' }],
     slots: [],
   }),
   acceptedPartialStats,
@@ -134,11 +130,11 @@ check(
  * 回归意图：它是新增字段，若清洗环节按字段白名单过滤就会**静默丢掉** ——
  * 用户填了冲击力、青衣转模却还是 0，而且看不出哪儿错了。
  */
-const readBackPanel = (entry) => {
-  importDamageCalcHistory(
+const readBackPanel = async (entry) => {
+  await importPack(
     JSON.stringify({
       type: 'zzz-hp-schemes',
-      version: 3,
+      version: 6,
       exportedAt: Date.now(),
       dirs: {},
       schemes: { [entry.id]: entry },
@@ -146,14 +142,14 @@ const readBackPanel = (entry) => {
       customSkills: [],
     }),
   )
-  const listed = listDamageCalcHistory()
+  const listed = await listSchemes()
   // 导入会重写 id（`s:/impact` → `s:/impact-panel`），按名字找回来
   return listed.find((item) => item.name === entry.name) ?? null
 }
 
 check(
   '面板的冲击力随方案存盘后读回仍在',
-  readBackPanel({
+  (await readBackPanel({
     ...partialEntryBase,
     id: 's:/impact',
     name: 'impact-panel',
@@ -166,7 +162,7 @@ check(
         importedPanel: { hp: 12000, atk: 3000, impact: 170 },
       },
     },
-  })?.slotPanels?.alice?.importedPanel?.impact,
+  }))?.slotPanels?.alice?.importedPanel?.impact,
   170,
 )
 

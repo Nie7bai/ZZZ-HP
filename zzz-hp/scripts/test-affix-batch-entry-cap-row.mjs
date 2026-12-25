@@ -1,16 +1,4 @@
-/**
- * 「本组单词条上限统一改成」批量入口：用户侧 / 管理侧**两边都要在**的守卫。
- *
- * 背景（2026-09-17 用户要求）：
- * - 用户侧 `AffixLibraryModal.vue` 先有这一行（标签 + 输入 + 「应用到本组 N 条」+「本组当前：…」）；
- * - 用户随后要求**管理端也增加同样的** —— 官方预设词条库在管理侧维护，逐条改上限太慢。
- *
- * 为什么是源码级守卫：两侧是**各写一份**（手册 §10.4 明确「用户侧不许动、管理侧照另写一份」，
- * 一次「抽公共组件共用」的尝试被用户当场叫停），没有共享模块可以在运行时断言，
- * 只能钉住「两边都还留着这三段文案 + 管理侧接到草稿上、用户侧没被改坏」。
- *
- * 运行：npx vite-node scripts/test-affix-batch-entry-cap-row.mjs
- */
+/** 管理侧预设仍支持批量上限，计算页固定分组不提供此功能。 */
 import fs from 'node:fs'
 import path from 'node:path'
 import {
@@ -62,7 +50,6 @@ check('全部 30（2 条）', summarizeEntryCaps([30, 30]) === '全部 30（2 �
 check('只要一条不同 → 上限不一致', summarizeEntryCaps([0, 1]) === '上限不一致')
 check('没有条目 → —', summarizeEntryCaps([]) === '—')
 
-/** 三段文案 + 一个动态条数，两侧都必须一字不差（用户口径） */
 const COPY = {
   label: '本组单词条上限统一改成',
   apply: '应用到本组 ',
@@ -70,15 +57,12 @@ const COPY = {
   summaryUnlimited: '全部不限（',
   summaryMismatch: '上限不一致',
 }
+check('计算页不再提供批量上限', !modalSource.includes(COPY.label))
 
-check('用户侧：标签文案在', modalSource.includes(COPY.label))
-check('用户侧：按钮文案在', modalSource.includes(COPY.apply))
-check('用户侧：当前值文案在', modalSource.includes(COPY.now))
-check('用户侧：两种汇总口径都在', modalSource.includes(COPY.summaryUnlimited) && modalSource.includes(COPY.summaryMismatch))
 
-check('管理侧：标签文案在（与用户侧同一句）', adminSource.includes(COPY.label))
-check('管理侧：按钮文案在（与用户侧同一句）', adminSource.includes(COPY.apply))
-check('管理侧：当前值文案在（与用户侧同一句）', adminSource.includes(COPY.now))
+check('管理侧：标签文案在', adminSource.includes(COPY.label))
+check('管理侧：按钮文案在', adminSource.includes(COPY.apply))
+check('管理侧：当前值文案在', adminSource.includes(COPY.now))
 check(
   '管理侧：两种汇总口径都在',
   adminSource.includes(COPY.summaryUnlimited) && adminSource.includes(COPY.summaryMismatch),
@@ -105,7 +89,7 @@ check(
  *（用户的原话判断：「应该是把默认值去掉的缘故」—— 对：不预填 → 值初始为空 → 按钮禁用 → 死锁）。
  * 真因 = 输入框用了 `v-model.lazy`（失焦/回车才提交）+ 按钮以该值为禁用条件：
  * 值没提交 → 按钮禁用 → 禁用按钮不接收点击、也不会让输入框失焦 → 死锁。
- * 这条守卫钉住「两侧都别再写回 .lazy」——它是**唯一**能防住这个死锁的静态约束。
+ * 这条守卫钉住「管理侧别再写回 .lazy」——它是**唯一**能防住这个死锁的静态约束。
  */
 const lazyBind = /v-model\.lazy="batchEntryCapInput"/
 check(
@@ -114,42 +98,32 @@ check(
   'lazy + 「值为空则禁用」= 死锁：禁用按钮不接收点击、也不会让输入框失焦',
 )
 check(
-  '用户侧：输入框同样是实时绑定（同款死锁，2026-09-17 用户要求两侧一起修）',
-  !lazyBind.test(modalSource),
-  '两侧是各写一份，必须各查一遍',
-)
-check(
-  '两侧都走同一个解析函数（不是各写一份 .trim()）',
-  /parseBatchEntryCapInput\(batchEntryCapInput\.value\)/.test(adminSource) &&
-    /parseBatchEntryCapInput\(batchEntryCapInput\.value\)/.test(modalSource),
+  '管理侧走同一个解析函数（不是各写一份 .trim()）',
+  /parseBatchEntryCapInput\(batchEntryCapInput\.value\)/.test(adminSource),
 )
 /**
  * 事故的形状守卫：只要谁把 `.trim()` 直接写在那个 ref 上，就说明又回到了「假设它是字符串」的老路
  *（`<input type="number">` 给的是 number → 一调用就抛 → 渲染崩 → 按钮永远禁用）。
  */
 check(
-  '两侧都没有对输入 ref 直接调 .trim()（type=number 给的是 number，调用即崩）',
-  !/batchEntryCapInput\.value\.trim\(\)/.test(adminSource) &&
-    !/batchEntryCapInput\.value\.trim\(\)/.test(modalSource),
+  '管理侧没有对输入 ref 直接调 .trim()（type=number 给的是 number，调用即崩）',
+  !/batchEntryCapInput\.value\.trim\(\)/.test(adminSource),
 )
 check(
-  '两侧都声明成 string | number（不写死 string，免得下次又假设错）',
-  /const batchEntryCapInput = ref<string \| number>\(''\)/.test(adminSource) &&
-    /const batchEntryCapInput = ref<string \| number>\(''\)/.test(modalSource),
+  '管理侧声明成 string | number（不写死 string，免得下次又假设错）',
+  /const batchEntryCapInput = ref<string \| number>\(''\)/.test(adminSource),
 )
 check(
-  '两侧一致：都没有把「不预填」改回预填（用户口径：当前状态由「本组当前」说）',
-  /const batchEntryCapInput = ref<string \| number>\(''\)/.test(adminSource) &&
-    /const batchEntryCapInput = ref<string \| number>\(''\)/.test(modalSource),
+  '管理侧：都没有把「不预填」改回预填（用户口径：当前状态由「本组当前」说）',
+  /const batchEntryCapInput = ref<string \| number>\(''\)/.test(adminSource),
 )
 check(
   '管理侧：按钮仍按「有没有填有效值」置灰（口径没被改掉）',
   /:disabled="busy \|\| !visibleEntries\.length \|\| batchEntryCapValue == null"/.test(adminSource),
 )
 check(
-  '两侧一致：汇总都调同一个 summarizeEntryCaps（不是各写一份拼接）',
-  /summarizeEntryCaps\(visibleEntries\.value\.map\(\(entry\) => entry\.cap\)\)/.test(adminSource) &&
-    /summarizeEntryCaps\(visibleEntries\.value\.map\(\(entry\) => entry\.cap\)\)/.test(modalSource),
+  '管理侧：汇总都调同一个 summarizeEntryCaps（不是各写一份拼接）',
+  /summarizeEntryCaps\(visibleEntries\.value\.map\(\(entry\) => entry\.cap\)\)/.test(adminSource),
 )
 const derivedSummary = /first === 0 \? `全部不限（\$\{list\.length\} 条）` : `全部 \$\{first\}（\$\{list\.length\} 条）`/
 check(

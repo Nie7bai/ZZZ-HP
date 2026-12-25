@@ -14,7 +14,7 @@
  */
 import { eventFixture } from './_eventElementHarness.mjs'
 import { testAgent, makePanel, fixedEffect } from './_effectPipelineHarness.mjs'
-import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
+import { createEmptyBuffEffect, effectInstanceId as instanceId } from '../src/utils/buffEffect.ts'
 import { isProxy } from 'vue'
 import {
   affixEventIdentityDebugStats,
@@ -111,7 +111,7 @@ function twoHitFlow() {
  * 于是「同内容」= 用同一组 options 再建一次；「事件内容变化」由用例显式就地修改。
  */
 const ENV_BUFF_SELECTION = {
-  enabledIds: { 'crisis-buff-crisis-1::b1::e1': true },
+  enabledIds: { [instanceId('crisis-buff-crisis-1', 'b1', envBuff(30).effectBlocks[0].effects[0])]: true },
   stacksByEffectId: {},
   convertInputs: {},
   manualTouchedIds: {},
@@ -120,7 +120,7 @@ const ENV_BUFF_SELECTION = {
 function buildCtx(options = {}) {
   const fixture = eventFixture({
     mode: options.mode ?? 'ordinary',
-    damageType: options.damageType ?? 'direct',
+    damageType: options.damageType ?? 'normal',
     effects: options.effects ?? [],
     agents: options.agents,
     sourceSlot: options.sourceSlot ?? 0,
@@ -130,7 +130,7 @@ function buildCtx(options = {}) {
   })
   const ctx = fixture.context
   if (options.skillLevels) ctx.panelContext.skillTalentLevelsByAgent = options.skillLevels
-  if (options.convertSlotPanels) ctx.panelContext.convertSlotPanels = options.convertSlotPanels
+  if (options.level) ctx.enemyInput.level = options.level
   if (options.valuePerCount) ctx.valuePerCount = options.valuePerCount
   if (options.environmentBuffs) {
     ctx.panelContext.environmentBuffs = options.environmentBuffs
@@ -575,15 +575,15 @@ console.log('== A6 空事件与配置轴：不跨配置串值 ==')
       values: [false, true],
     },
     {
-      name: '转模面板',
+      name: '角色实际等级',
       options: (level) => ({
         effects: [levelConvertEffect()],
         sourceSlot: 1,
         panels: { owner: makePanel({ atk: 1000 }), power: makePanel({ atk: 2000 }) },
-        convertSlotPanels: { power: { level } },
+        level,
         flow: singleFlow(1),
       }),
-      values: [60, 80],
+      values: [40, 60],
     },
     {
       name: '每档值',

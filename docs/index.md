@@ -73,11 +73,20 @@
 
 ## 使用说明（面向使用者）
 
-- [词条最优分配 · 使用说明](./guides/词条分析使用说明.md)：怎么用、怎么读结果、名词讲人话、什么情况下会错。
+- [从旧版升级计算器](./guides/calculator-upgrade.md) · 本地方案、历史 JSON、数据库升级和回退。
+- [角色计算器功能介绍](./guides/角色计算器功能介绍.md) 从队伍、战斗条件和招式流程讲到伤害对比、配装求解、增益检索与方案分享。
+- [配装分析 · 使用说明](./guides/词条分析使用说明.md)：怎么用、怎么读结果、名词讲人话、什么情况下会错。
 
 ## 开发指南
 
-- [新建乘区与增益属性的开发规范](./guides/damage-zone-development.md)：新增前的确认项、配置、专用规则和验收。
+- [跨机器开发与业务数据库同步](./guides/database-sync.md) · 拉取、推送、差异确认和回退。
+
+- [招式参数采集与保护](./guides/skill-parameters.md)
+
+- [方案库目录身份、并发操作和恢复](./specs/scheme-pack.md#目录身份与并发操作)
+
+- [旧存档兼容与取舍方针](./guides/saved-data-lifecycle.md) · 变更前评估哪些数据迁移、导出或重建。
+- [新建乘区与增益属性的开发规范](./guides/damage-zone-development.md)：乘区与属性的统一接入步骤和验收清单。
 
 ## 规格文档
 
@@ -87,8 +96,8 @@
 ## 规划与维护
 
 - [文档落点决策表](../../../ZZZ-HP/dev-docs/workflow/document-placement.md)（本机双仓库主检出入口，DEV 仓库内路径为 `dev-docs/workflow/document-placement.md`）。
-- [未来规划](../future-roadmap.md)：尚未落地的功能方向和后续设计。
-- [Doro 待办：可选云存储与技能分享](./doro-cloud-storage-sharing-todo.md)：成熟案例、推荐路线和待评审的产品决策。
+- [待办清单](../../../ZZZ-HP/dev-docs/index/TODO.md)（本机 DEV 仓库）收录尚未立项的想法。
+- [早期招式库与流程讨论](../future-roadmap.md)仅供追溯。
 - [维护清单](../TODO-FOR-OWNER.md)：需要所有者确认的事项、遗留验证和长期结构债。
 
 ## 参考资料

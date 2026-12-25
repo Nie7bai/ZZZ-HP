@@ -258,7 +258,7 @@ check('空行集不报错', affixRelativeWeights([]).length === 0)
 // ---------- 4. panelField 条目确实改变伤害 ----------
 console.log('\n[4] 自定义条目（panelField）')
 /** 条目贡献的折算基础（异常掌控 94 / 能量恢复 120，取自角色快照） */
-const DELTA_BASES = { anomalyControl: 94, energyRegen: 120 }
+const DELTA_BASES = { impact: 120, anomalyControl: 94, energyRegen: 120 }
 const withDmgBonus = applyPanelDeltas(createDefaultExternalPanel(), { dmgBonus: 30 }, DELTA_BASES)
 const baseEvalPanel = evaluateAffixCounts({ ...ctx, hits: undefined }, baseCounts)
 const bumpedCtx = { ...ctx }
@@ -279,8 +279,8 @@ console.log('\n[4.1] 条目贡献的折算口径')
 {
   // 平铺字段：直接加面板值
   const flat = applyPanelDeltas(createDefaultExternalPanel(), { dmgBonus: 30, penRate: 24, impact: 18 }, DELTA_BASES)
-  check('平铺字段直接加：增伤 +30 / 穿透率 +24 / 冲击力 +18',
-    flat.dmgBonus === 40 && flat.penRate === 24 && flat.impact === 18,
+  check('增伤 +30 / 穿透率 +24 / 冲击力按基础值 +18%',
+    flat.dmgBonus === 40 && flat.penRate === 24 && flat.impact === 21.6,
     `增伤=${flat.dmgBonus} 穿透率=${flat.penRate} 冲击力=${flat.impact}`)
 
   // 按基础值乘算的字段：与主属性同一套口径（面板取角色基础值，模拟真实角色）
@@ -328,21 +328,19 @@ console.log('\n[4.1] 条目贡献的折算口径')
 // ---------- 5. 词条库启用状态 ----------
 console.log('\n[5] 词条库启用/禁用')
 const state = createDefaultAffixLibraryState()
-const resolved = resolveAffixLibrary(state)
-const presetEnabled = createPresetAffixLibraryEntries().filter((e) => e.enabledByDefault)
-check(
-  `默认参与 = 预设里默认启用的条数（${presetEnabled.length}）`,
-  resolved.length === presetEnabled.length,
-  `实际 ${resolved.length}`,
-)
-const disabled = setAffixLibraryEntryEnabled(state, 'substat:critRate', false)
-check('禁用暴击率后少 1 条', resolveAffixLibrary(disabled).length === resolved.length - 1,
-  `实际 ${resolveAffixLibrary(disabled).length}`)
+const enabledIds = state => resolveAffixLibrary(state).map(entry => entry.id).sort()
+const presetIds = createPresetAffixLibraryEntries().filter(entry => entry.enabledByDefault).map(entry => entry.id).sort()
+const resolved = enabledIds(state)
+check('默认启用的词条数量和 ID 与预设逐项一致', JSON.stringify(resolved) === JSON.stringify(presetIds))
+const disabled = enabledIds(setAffixLibraryEntryEnabled(state, 'substat:critRate', false))
+check('禁用暴击率只移除对应词条，其余 ID 保持一致',
+  disabled.length === resolved.length - 1 &&
+    JSON.stringify(disabled) === JSON.stringify(resolved.filter(id => id !== 'substat:critRate')))
 
 // ---------- 6. 词条库整改验收（每档可覆盖 / 单位 / 类型合并 / 迁移 / 柱图不变） ----------
 console.log('\n[6] 词条库整改验收')
 {
-  const { updateAffixLibraryEntry, isAffixLibraryEntryEnabled } = await import(
+  const { updateAffixLibraryEntry } = await import(
     '../src/utils/affixLibrary.ts'
   )
   const state0 = createDefaultAffixLibraryState()

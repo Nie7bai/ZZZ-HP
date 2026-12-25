@@ -1,21 +1,21 @@
 import assert from 'node:assert/strict'
+import { ref } from 'vue'
+import { editFlowField } from '../src/composables/useFlowSequence.ts'
 import { evaluateSkillFlowHit, resolveSkillFlowCalculationDetail } from '../src/utils/skillFlowCalculation.ts'
 import { resolveAnomalyReleaseSkillConvertMods } from '../src/utils/panelBuffCalc.ts'
 import { eventFixture, r3Fixture, r5Fixture, eventResultValues } from './_eventElementHarness.mjs'
 import { createEmptyBuffEffect, effectMatchesElement } from '../src/utils/buffEffect.ts'
-import { resolveEventElement, resolveFlow, resolveSkillPreviews, buildGenericPanelSkillContext, normalizeFlowEventElements } from '../src/utils/resolvedHit.ts'
+import { resolveEventElement, resolveFlow, resolveSkillPreviews, buildGenericPanelSkillContext } from '../src/utils/resolvedHit.ts'
+import { normalizeStoredFlows } from '../src/utils/skillFlowVariants.ts'
 import { resolveEventBuffPreviewInputs, buildEventPanelContext, withAffixLibraryExtraGains } from '../src/utils/optimalAffixAlloc.ts'
 import { resolveSkillFlowPanelSource } from '../src/utils/skillFlowPanelSource.ts'
-import { computeFinalPanel, blockKeyOfCollected } from '../src/utils/panelBuffCalc.ts'
+import { computeFinalPanel } from '../src/utils/panelBuffCalc.ts'
 import { makePanel, testAgent } from './_effectPipelineHarness.mjs'
 import { evaluateAffixCounts, clearAffixEvalCache } from '../src/utils/optimalAffixAlloc.ts'
 import { AFFIX_VALUE_PER_COUNT } from '../src/utils/affixPanelCalc.ts'
 import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
 import { buildHitEvalFingerprint, hitEvalCacheKey, readHitEvalCache, writeHitEvalCache, clearHitEvalCache, hitEvalCacheDebugStats } from '../src/utils/hitEvalCache.ts'
 import { bindVueFunctions } from './_vueSetupHarness.mjs'
-import { skillGroupMemberKey } from '../src/utils/skillGroup.ts'
-import { isFlowBuffOverrideEmpty } from '../src/utils/flowBuffTable.ts'
-import { normalizeEventElement } from '../src/utils/resolvedHit.ts'
 import { evaluateAffixCountsWithCacheInfo } from '../src/utils/optimalAffixAlloc.ts'
 
 let passed = 0
@@ -35,20 +35,24 @@ for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
   check(`R3 ${mode} real event total`, evaluateSkillFlowHit(fixture.context, null, hit, true)?.defenseTriggerFinalPanel?.anomalyReleaseMult, 51.2)
   check(`R3 ${mode} independent detail`, resolveSkillFlowCalculationDetail(fixture.context, null, hit)?.evaluation?.defenseTriggerFinalPanel?.anomalyReleaseMult, 51.2)
 }
-for (const mode of ['ordinary', 'extra-slot']) for (const damageType of ['direct', 'anomalyRelease']) {
+for (const mode of ['ordinary', 'extra-slot']) for (const damageType of ['normal', 'anomalyRelease']) {
   const fixture = r5Fixture(mode, damageType)
   for (const hit of fixture.hits) {
-    const expected = (hit.id === 'A' ? 100 : 150) + (damageType === 'direct' ? 0 : 50)
-    const value = evaluation => damageType === 'direct' ? evaluation?.finalPanel?.dmgBonus : evaluation?.defenseTriggerFinalPanel?.anomalyReleaseMult
+    const expected = (hit.id === 'A' ? 100 : 150) + (damageType === 'normal' ? 0 : 50)
+    const value = evaluation => damageType === 'normal' ? evaluation?.finalPanel?.dmgBonus : evaluation?.defenseTriggerFinalPanel?.anomalyReleaseMult
     check(`R5 ${mode} ${damageType} ${hit.id} real event`, value(evaluateSkillFlowHit(fixture.context, null, hit, true)), expected)
     check(`R5 ${mode} ${damageType} ${hit.id} independent detail`, value(resolveSkillFlowCalculationDetail(fixture.context, null, hit)?.evaluation), expected)
   }
 }
-for (const damageType of ['direct', 'sharpen', 'attributeAnomaly', 'anomalyRelease', 'disorder', 'turbulence', 'radiance']) {
+for (const damageType of ['normal', 'pierce', 'sharpen', 'attributeAnomaly', 'anomalyRelease', 'disorder', 'turbulence', 'radiance', 'additionalDamage']) {
   const hit = { skill: { damageType, element: '物理' }, ownerAgentId: 'owner', anomalyPowerAgentId: 'power', elementOverride: null }
   const agents = [testAgent('owner', { element: '冰' }), testAgent('power', { element: '电' })]
-  const expected = ['direct', 'sharpen'].includes(damageType) ? '冰' : '电'
-  check(`E1 ${damageType} auto ignores Skill.element`, resolveEventElement(hit, agents), expected)
+  const direct = ['normal', 'pierce', 'sharpen'].includes(damageType)
+  check(`E1 ${damageType} auto resolves skill or power`, resolveEventElement(hit, agents), direct ? '物理' : '电')
+  for (const element of ['', undefined, null, '非法', '  ']) {
+    check(`E1 ${damageType} missing or invalid skill element ${element}`,
+      resolveEventElement({ ...hit, skill: { damageType, element } }, agents), direct ? '冰' : '电')
+  }
   check(`E2 ${damageType} manual wins`, resolveEventElement({ ...hit, elementOverride: '火' }, agents), '火')
   check(`E1 ${damageType} missing role has no fallback`, resolveEventElement(hit, []), undefined)
 }
@@ -81,38 +85,58 @@ for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
     }
   }
 }
-// A and B are expanded independently. Group/member settings never store the resolved default.
+// 共享同一招式的两条普通行各自设置元素，准备预览始终不受影响。
 {
-  const f = r5Fixture('ordinary', 'direct')
-  const members = [{ skillId: f.skill.id, order: 0, count: 1 }, { skillId: f.skill.id, order: 1, count: 1 }]
-  const entry = { id: 'group', preparedId: 'group-prep', count: 1, staggerPhase: 'normal', critMode: 'expected', elementOverride: '火',
-    memberOverrides: [{ memberKey: `1:${f.skill.id}`, skillId: f.skill.id, elementOverride: '冰' }] }
-  const options = { teamSlots: f.teamSlots, slots: [{ prepared: [{ id: 'group-prep', skillGroupId: 'g' }], flow: [entry] }],
-    findSkill: () => f.skill, findSkillGroup: () => ({ id: 'g', members }) }
+  const f = r5Fixture('ordinary', 'normal')
+  const flow = ['火', '冰'].map((elementOverride, i) => ({
+    id: 'row-' + i, preparedId: 'p' + i, count: 1, staggerPhase: 'normal', critMode: 'expected', elementOverride, editorGroupId: 'g',
+  }))
+  const options = { teamSlots: f.teamSlots, slots: [{
+    prepared: flow.map(row => ({ id: row.preparedId, skillId: f.skill.id, skillSource: f.skill.source })), flow,
+  }], findSkill: () => f.skill }
   check('E3 group/member own values', resolveFlow(options).hits.map(hit => hit.elementOverride), ['火', '冰'])
-  delete entry.memberOverrides[0].elementOverride
-  check('E3 clear member inherits group', resolveFlow(options).hits.map(hit => hit.elementOverride), ['火', '火'])
-  delete entry.elementOverride
+  delete flow[1].elementOverride
+  check('E3 clear member returns auto', resolveFlow(options).hits.map(hit => hit.elementOverride), ['火', null])
+  delete flow[0].elementOverride
   check('E3 clear group returns auto', resolveFlow(options).hits.map(hit => hit.elementOverride), [null, null])
   check('E3 prepared preview is auto', resolveSkillPreviews(options).map(hit => hit.elementOverride), [null, null])
-  for (const invalid of [null, '', ' ', 'invalid']) {
-    const normalized = normalizeFlowEventElements({ ...entry, elementOverride: invalid, memberOverrides: [{ skillId: 'x', elementOverride: invalid }] })
-    check(`E7 invalid ${JSON.stringify(invalid)} removes own field`, Object.hasOwn(normalized, 'elementOverride'), false)
-    check(`E7 invalid ${JSON.stringify(invalid)} keeps event/member`, [normalized.id, Object.hasOwn(normalized.memberOverrides[0], 'elementOverride')], ['group', false])
+}
+{
+  for (const value of [null, '', ' ', 'invalid']) {
+    for (const member of [true, false]) {
+      const flow = [member ? null : value, member ? value : null].map((elementOverride, i) =>
+        ({ id: 'e' + i, preparedId: 'p', count: 1, editorGroupId: 'g', elementOverride }))
+      const slots = [{ prepared: [{ id: 'p', skillId: 'x', skillSource: 'custom' }], flow }]
+      const result = normalizeStoredFlows({ slots })
+      if (value === null) {
+        check('E7 automatic grouped rows', result.slots[0].flow.map(row => Object.hasOwn(row, 'elementOverride')), [false, false])
+      } else {
+        const [bad] = result.flowVariants.variants
+        check('E7 invalid element isolated before cleanup', bad.kind, 'isolated')
+        assert.deepEqual(JSON.parse(bad.rawJson).slots, slots)
+      }
+      const old = [{ ...slots[0], flow: [{ ...flow[0], memberOverrides: [
+        { memberKey: '1:x', skillId: 'x', elementOverride: flow[1].elementOverride },
+      ] }] }]
+      const [retired] = normalizeStoredFlows({ slots: old }).flowVariants.variants
+      assert.match(retired.reason, /旧技能组.*自行重建/)
+      assert.deepEqual(JSON.parse(retired.rawJson).slots, old)
+    }
   }
 }
-for (const mode of ['ordinary', 'extra-slot']) for (const damageType of ['direct', 'anomalyRelease']) {
+for (const mode of ['ordinary', 'extra-slot']) for (const damageType of ['normal', 'anomalyRelease']) {
   const f = r5Fixture(mode, damageType)
   const fixed = f.items.find(item => item.effect.id.endsWith('fixed'))
   const convert = f.items.find(item => item.effect.id.endsWith('convert'))
   const a = f.hits[0], b = f.hits[1]
-  for (const override of [{ disabledEffectIds: [fixed.effect.id] }, { disabledBlockIds: [blockKeyOfCollected(fixed)] }]) {
+  {
+    const override = { disabledEffectIds: [fixed.effect.id] }
     const hit = { ...a, buffOverride: override }
     const preview = resolveEventBuffPreviewInputs(f.context, null, hit, 0)
     check(`E5 ${mode} ${damageType} ${Object.keys(override)[0]} contribution`, preview.effectAmounts[convert.effect.id], 100)
     check(`E5 ${mode} ${damageType} disabled contribution`, preview.effectAmounts[fixed.effect.id], 0)
     const full = resolveSkillFlowCalculationDetail(f.context, null, hit)?.evaluation
-    check(`E5 ${mode} ${damageType} real total`, damageType === 'direct' ? full?.finalPanel.dmgBonus : full?.defenseTriggerFinalPanel.anomalyReleaseMult, damageType === 'direct' ? 100 : 150)
+    check(`E5 ${mode} ${damageType} real total`, damageType === 'normal' ? full?.finalPanel.dmgBonus : full?.defenseTriggerFinalPanel.anomalyReleaseMult, damageType === 'normal' ? 100 : 150)
     check(`E5 ${mode} ${damageType} sources reflect row`, full?.breakdown.sources.reduce((sum, source) => sum + (source.mods[convert.effect.stat] ?? 0), 0), 100)
   }
   const global = computeFinalPanel(f.panels.owner, { ...f.panelContext, skillContext: buildGenericPanelSkillContext({ element: '电' }) })
@@ -137,14 +161,14 @@ for (const mode of ['ordinary', 'extra-slot']) for (const damageType of ['direct
       const detailed = resolveSkillFlowCalculationDetail(context, resolved.mainExternal, hit)?.evaluation
       check(`E9 ${mode} ${damageType} ${source} ${hit.id} source`, buildEventPanelContext(context, resolved.mainExternal, hit, 0).panelSourceValues.external.atk, atk)
       check(`E9 ${mode} ${damageType} ${source} ${hit.id} preview`, preview.effectAmounts[convert.effect.id], expected)
-      check(`E9 ${mode} ${damageType} ${source} ${hit.id} total`, damageType === 'direct' ? detailed?.finalPanel.dmgBonus : detailed?.defenseTriggerFinalPanel.anomalyReleaseMult, expected + (damageType === 'direct' ? 0 : 50))
+      check(`E9 ${mode} ${damageType} ${source} ${hit.id} total`, damageType === 'normal' ? detailed?.finalPanel.dmgBonus : detailed?.defenseTriggerFinalPanel.anomalyReleaseMult, expected + (damageType === 'normal' ? 0 : 50))
       check(`E9 ${mode} ${damageType} ${source} ${hit.id} numeric/detail`, eventResultValues(numeric?.result), eventResultValues(detailed?.result))
     }
   }
 }
 // Element filters use event element for both targets; a foreign source/beneficiary element cannot replace it.
 for (const mode of ['ordinary', 'extra-slot', 'extra-team']) for (const applyTarget of ['self', 'team']) {
-  const f = eventFixture({ mode, damageType: 'direct', effects: [createEmptyBuffEffect({ id: 'fire', stat: 'atk', value: 5050, enabledDefault: true, elementFilter: ['火'], applyTarget })],
+  const f = eventFixture({ mode, damageType: 'normal', effects: [createEmptyBuffEffect({ id: 'fire', stat: 'atk', value: 5050, enabledDefault: true, elementFilter: ['火'], applyTarget })],
     agents: [testAgent('owner', { element: '冰' }), testAgent('power', { element: '电' })] })
   f.skill.element = '物理'
   check(`E2 ${mode}/${applyTarget} default ice ignores fire buff`, evaluateSkillFlowHit(f.context, null, f.hits[0])?.finalPanel.atk, 1000)
@@ -163,7 +187,7 @@ for (const mode of ['ordinary', 'extra-slot', 'extra-team']) for (const applyTar
     check(`E9 E2 ${mode}/${applyTarget}/${source} detail element`, resolveSkillFlowCalculationDetail(f.context, selected.mainExternal, f.hits[0]).evaluation.eventElement, '火')
   }
 }
-for (const damageType of ['direct', 'anomalyRelease']) {
+for (const damageType of ['normal', 'anomalyRelease']) {
   const f = eventFixture({ damageType, effects: [], enemyInput: { elementResistance: { 火: 'normal', 冰: 'res40' } },
     panels: { owner: makePanel({ atk: 1000, directDmgMult: 100, critRate: 0, anomalyReleaseMult: 50 }), power: makePanel({ atk: 2000, critRate: 0 }) } })
   const hit = f.hits[0]
@@ -213,45 +237,54 @@ check('E6 luminous keeps existing filter semantics', effectMatchesElement(create
     convert: { from: 'atk', panelSource: 'manual', defaultBase: 1000, ratioPercent: 10, initialBase: 0, cap: null } })
   const f = eventFixture({ damageType: 'radiance', effects: [effect],
     agents: [testAgent('owner', { element: '流明', name: '蕾米埃尔' }), testAgent('power', { element: '冰' })],
-    prepared: [{ id: 'prepared', skillId: 'event-skill', anomalyPowerAgentId: 'owner', triggerAgentId: 'owner' }],
+    prepared: [{ id: 'prepared', skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'owner', triggerAgentId: 'owner' }],
     panels: { owner: makePanel({ atk: 1000, mastery: 100, radianceMult: 360, mutationCoeff: 100 }), power: makePanel({ atk: 2000 }) },
   })
   const eid = f.items.find(item => item.effect.id.endsWith('self-atk')).effect.id
   const hit = { ...f.hits[0], elementOverride: '火', buffOverride: { convertInputsByEffectId: { [eid]: 3000 } } }
   const actual = evaluateSkillFlowHit(f.context, null, hit, true)
-  check('E5 self radiance real row convert input', actual.result.remielSelfInCombatAtk, 1300)
-  check('E5 self radiance row detail explains same contribution', actual.remielSelfAtkSourceItems.some(text => text.includes('+300')), true)
+  check('E5 self radiance ignores legacy input', actual.result.remielSelfInCombatAtk, 1100)
+  check('E5 self radiance row detail explains same contribution', actual.remielSelfAtkSourceItems.some(text => text.includes('+100')), true)
 }
-// Real SFC model writers preserve other overrides; clearing only removes the current element field.
+// 详情选择框直接调用单行编辑函数。每次重新解析流程，核对实际结算采用的元素。
 {
-  const entry = { id: 'ui-group', preparedId: 'p', count: 1, memberOverrides: [{ memberKey: '0:event-skill', skillId: 'event-skill', buffOverrides: { convertInputsByEffectId: { example: 0 } } }] }
-  const member = { order: 0, skillId: 'event-skill', count: 1 }
+  const entry = { id: 'first', preparedId: 'prepared', count: 1, editorGroupId: 'g' }
+  const member = { ...entry, id: 'second', buffOverrides: { stacksByEffectId: { example: 0 } } }
+  const outside = { id: 'outside', preparedId: 'prepared', count: 1, elementOverride: '冰' }
+  const flow = [entry, member, outside]
+  function evaluatedElements() {
+    const { hits, context } = eventFixture({ damageType: 'normal', effects: [], flow, skillDefinition: { element: '电' } })
+    return hits.map(hit => evaluateSkillFlowHit(context, null, hit)?.eventElement)
+  }
   const ui = bindVueFunctions(new URL('../src/components/calculator/SkillFlowSection.vue', import.meta.url),
-    ['setFlowElement', 'setMemberElement', 'setMemberOverride'], {
-      getActiveSlot: () => ({ flow: [entry] }), normalizeEventElement, skillGroupMemberKey, isFlowBuffOverrideEmpty,
+    ['updateFlow'], {
+      getActiveSlot: () => ({ flow }), groupNotice: ref(''),
     })
-  ui.setFlowElement(entry.id, '火')
-  ui.setMemberElement(entry.id, member, '冰')
-  check('E3 real UI stores only own settings', [entry.elementOverride, entry.memberOverrides[0].elementOverride], ['火', '冰'])
-  ui.setMemberOverride(entry.id, member, { count: 2 })
-  check('E3 real UI count edit preserves element/buff', [entry.memberOverrides[0].elementOverride, entry.memberOverrides[0].buffOverrides.convertInputsByEffectId.example], ['冰', 0])
-  ui.setMemberElement(entry.id, member, '')
-  check('E3 real UI clear member does not store inherited fire', Object.hasOwn(entry.memberOverrides[0], 'elementOverride'), false)
-  check('E3 real UI clear member preserves group/other fields', [entry.elementOverride, entry.memberOverrides[0].count], ['火', 2])
-  ui.setFlowElement(entry.id, '')
-  check('E3 real UI clear group removes field', Object.hasOwn(entry, 'elementOverride'), false)
+  editFlowField(entry, 'elementOverride', '火')
+  editFlowField(member, 'elementOverride', '冰')
+  check('E3 real UI stores only own settings', [entry.elementOverride, member.elementOverride], ['火', '冰'])
+  check('E3 each row evaluates its own element', evaluatedElements(), ['火', '冰', '冰'])
+  ui.updateFlow(outside.id, { count: 2 })
+  check('E3 real UI count edit preserves element/buff', [outside.elementOverride, outside.count, member.buffOverrides.stacksByEffectId.example], ['冰', 2, 0])
+  editFlowField(member, 'elementOverride', '')
+  check('E3 real UI clear member does not store inherited fire', Object.hasOwn(member, 'elementOverride'), false)
+  check('E3 real UI clear member preserves group/other fields', [entry.elementOverride, member.count, member.editorGroupId, member.buffOverrides.stacksByEffectId.example], ['火', 1, 'g', 0])
+  check('E3 only the cleared member evaluates the skill default', evaluatedElements(), ['火', '电', '冰'])
+  editFlowField(entry, 'elementOverride', '')
+  check('E3 clearing the first row removes its override', Object.hasOwn(entry, 'elementOverride'), false)
+  check('E3 both members use auto and outside keeps ice', evaluatedElements(), ['电', '电', '冰'])
 }
-for (const mode of ['ordinary', 'extra-slot']) for (const disabledBy of ['parent-effect', 'parent-block', 'member-effect', 'member-block']) {
+for (const mode of ['ordinary', 'extra-slot']) for (const disabledBy of ['both-effect', 'single-effect']) {
   const f = r5Fixture(mode)
   const fixed = f.items.find(item => item.effect.id.endsWith('fixed'))
-  const own = disabledBy.endsWith('effect') ? { disabledEffectIds: [fixed.effect.id] } : { disabledBlockIds: [blockKeyOfCollected(fixed)] }
-  const entry = { id: 'group', preparedId: 'gp', count: 1, staggerPhase: 'stagger',
-    ...(disabledBy.startsWith('parent') ? { buffOverrides: own } : {}),
-    memberOverrides: disabledBy.startsWith('member') ? [{ memberKey: `0:${f.skill.id}`, skillId: f.skill.id, buffOverrides: own }] : null }
-  const hits = resolveFlow({ teamSlots: f.teamSlots, slots: [{ prepared: [{ id: 'gp', skillGroupId: 'group', anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }], flow: [entry] }],
-    findSkill: () => f.skill, findSkillGroup: () => ({ members: [{ skillId: f.skill.id, order: 0, count: 1 }, { skillId: f.skill.id, order: 1, count: 1 }] }) }).hits
+  const own = { disabledEffectIds: [fixed.effect.id] }
+  const flow = [0, 1].map(index => ({ id: 'row-' + index, preparedId: 'gp', count: 1, staggerPhase: 'stagger', editorGroupId: 'g',
+    buffOverrides: disabledBy.startsWith('both') || index === 0 ? own : null }))
+  const hits = resolveFlow({ teamSlots: f.teamSlots, slots: [{ prepared: [{ id: 'gp', skillId: f.skill.id, skillSource: f.skill.source, anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }], flow }],
+    findSkill: () => f.skill }).hits
+  check('E5 two ordinary rows', hits.length, 2)
   for (const [index, hit] of hits.entries()) {
-    const expected = disabledBy.startsWith('parent') || index === 0 ? 150 : 200
+    const expected = disabledBy.startsWith('both') || index === 0 ? 150 : 200
     check(`E5 ${mode} ${disabledBy} member${index} calculation`, evaluateSkillFlowHit(f.context, null, hit)?.defenseTriggerFinalPanel.anomalyReleaseMult, expected)
     check(`E5 ${mode} ${disabledBy} member${index} detail`, resolveSkillFlowCalculationDetail(f.context, null, hit)?.evaluation.defenseTriggerFinalPanel.anomalyReleaseMult, expected)
     const eid = f.items.find(item => item.effect.id.endsWith('convert')).effect.id
@@ -263,7 +296,6 @@ for (const mode of ['ordinary', 'extra-slot']) for (const disabledBy of ['parent
   const { resolveSkillMultiplierSettings } = await import('@shared/skillDefinition.js')
   const { pickSkillMultPercentRatio, formatSkillMultZoneAsPercent } = await import('../src/utils/skillCalcZones.ts')
   const { resolveEffectiveBaseMult } = await import('../src/utils/skillTalentLevels.ts')
-  const { ref } = await import('vue')
   for (const [damageType, element, field, expected] of [
     ['attributeAnomaly', '火', 'attributeAnomalyMult', 50],
     ['attributeAnomaly', '电', 'attributeAnomalyMult', 125],
@@ -281,13 +313,13 @@ for (const mode of ['ordinary', 'extra-slot']) for (const disabledBy of ['parent
       props, currentAgentId: ref('owner'), resolveEffectiveBaseMult,
       resolveSkillMultiplierSettings, pickSkillMultPercentRatio, formatSkillMultZoneAsPercent,
     })
-    check(`E6 ${damageType}/${element} unresolved event displays no multiplier`, ui.skillMultText(f.skill, hit.id), '')
+    check(`E6 ${damageType}/${element} unresolved event displays no multiplier`, ui.skillMultText(f.skill, props.hitCalcResults[hit.id]), '')
     const evaluation = evaluateSkillFlowHit(f.context, null, hit)
     check(`E6 ${damageType}/${element} retains event element`, evaluation?.eventElement, element)
     check(`E6 ${damageType}/${element} uses configured event multiplier`,
       pickSkillMultPercentRatio(evaluation.result, damageType), expected / 100)
     props.hitCalcResults[hit.id] = evaluation.result
-    check(`E6 ${damageType}/${element} displays actual multiplier`, ui.skillMultText(f.skill, hit.id), String(expected))
+    check(`E6 ${damageType}/${element} displays actual multiplier`, ui.skillMultText(f.skill, props.hitCalcResults[hit.id]), String(expected))
   }
 }
 {
@@ -301,7 +333,7 @@ for (const mode of ['ordinary', 'extra-slot']) for (const disabledBy of ['parent
   check('E6 fire duration branch doubles effective duration', [ice.result.effectiveAnomalyDuration, fire.result.effectiveAnomalyDuration], [10, 20])
 }
 {
-  const f = eventFixture({ damageType: 'direct', effects: [], agents: [testAgent('owner', { element: '冰' }), testAgent('power', { element: '火' })], enemyInput: { elementResistance: { 火: 'normal', 冰: 'res40' } } })
+  const f = eventFixture({ damageType: 'normal', effects: [], agents: [testAgent('owner', { element: '冰' }), testAgent('power', { element: '火' })], enemyInput: { elementResistance: { 火: 'normal', 冰: 'res40' } } })
   f.hits[0].elementOverride = '流明'
   const full = evaluateSkillFlowHit(f.context, null, f.hits[0], true)
   check('E6 luminous manual uses automatic owner as mapping anchor', [full.eventElement, full.result.resistanceMultiplier], ['流明', 1])
@@ -332,7 +364,7 @@ for (const mode of ['ordinary', 'extra-team']) {
   const effect = createEmptyBuffEffect({ id: 'event-mutation', stat: 'mutationCoeff', value: 100, applyTarget: 'team', elementFilter: ['电'], enabledDefault: true })
   const f = eventFixture({ mode, damageType: 'radiance', effects: [effect],
     agents: [testAgent('owner', { element: '流明', name: '蕾米埃尔' }), testAgent('power', { element: '电' })],
-    prepared: [{ id: 'prepared', skillId: 'event-skill', anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }],
+    prepared: [{ id: 'prepared', skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }],
     panels: { owner: makePanel({ atk: 1000, radianceMult: 360 }), power: makePanel({ atk: 2000, mastery: 100 }) },
   })
   const hit = f.hits[0], eid = f.items.find(item => item.effect.id.endsWith('event-mutation')).effect.id

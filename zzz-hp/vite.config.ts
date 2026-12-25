@@ -1,24 +1,28 @@
-import { fileURLToPath, URL } from 'node:url'
-
 import { defineConfig, searchForWorkspaceRoot } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
-
-const frontendRoot = fileURLToPath(new URL('.', import.meta.url))
-const sharedSource = fileURLToPath(new URL('../zzz-hp-backend/src/shared', import.meta.url))
+import { alias, frontendRoot, sharedSource } from './vite.paths'
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
+    {
+      name: 'respect-disabled-file-watching',
+      configResolved(config) {
+        // Vite 合并 server 配置会跳过 null，恢复 vite-node 单次运行显式关闭的监听。
+        if (config.inlineConfig.server?.watch === null) config.server.watch = null
+      },
+    },
     vue(),
     vueDevTools(),
   ],
-  resolve: {
-    alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
-      '@shared': sharedSource,
-    },
+  // Keep the app, RouterView, and Pinia on one Vue runtime during dev dependency discovery.
+  // Pre-bundling Vue in separate batches can leave RouterView without the app's rendering context.
+  optimizeDeps: {
+    exclude: ['vue'],
+    include: ['vue-router', 'pinia'],
   },
+  resolve: { alias },
   server: {
     fs: {
       allow: [searchForWorkspaceRoot(frontendRoot), sharedSource],

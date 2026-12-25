@@ -35,6 +35,7 @@ const props = withDefaults(
   defineProps<{
     entry: AffixLibraryEntryFormFields
     groups: { name: string }[]
+    fixedGroup?: boolean
     allowCustom?: boolean
     customTarget?: boolean
     showAdminExtras?: boolean
@@ -64,6 +65,7 @@ const emit = defineEmits<{
   custom: []
   'commit-custom': []
   'id-input': []
+  'group-input': []
 }>()
 
 const isGain = computed(() => isGainTarget(props.entry.target))
@@ -114,7 +116,7 @@ function applyPickedTarget(target: string) {
 </script>
 
 <template>
-  <div class="entry-fields">
+  <div class="entry-fields" :class="{ 'fixed-fields': fixedGroup }">
     <label v-if="showAdminExtras" class="entry-fields--target">
       <span>
         ID
@@ -129,12 +131,12 @@ function applyPickedTarget(target: string) {
         @input="emit('id-input')"
       />
     </label>
-    <label>
+    <label v-if="!fixedGroup">
       <span>名称</span>
       <input v-model="entry.label" type="text" :disabled="disabled" />
     </label>
-    <label class="entry-fields--target">
-      <span>目标</span>
+    <div class="entry-fields--target entry-target">
+      <span>{{ fixedGroup ? '词条属性' : '目标' }}</span>
       <AffixTargetBranchSelect
         v-if="!customTarget"
         :model-value="entry.target"
@@ -155,9 +157,9 @@ function applyPickedTarget(target: string) {
       <span v-if="customTarget && targetHint" class="target-hint" :class="{ 'target-hint--warn': targetHintWarn }">
         {{ targetHint }}
       </span>
-    </label>
+    </div>
     <p v-if="ruleHint" class="entry-fields--hint">{{ ruleHint }}</p>
-    <template v-if="isGain">
+    <div v-if="isGain" class="entry-conditions">
       <label>
         <span>作用情况</span>
         <select v-model="entry.applySituation" :disabled="disabled">
@@ -177,6 +179,7 @@ function applyPickedTarget(target: string) {
       <div class="entry-fields--target entry-skill-targets">
         <span>招式</span>
         <AdminBuffSkillTargets
+          :compact="showAdminExtras"
           :targets="targets.skillTargets"
           :pending-review="targets.skillTargetsPendingReview"
           :disabled="disabled"
@@ -185,15 +188,19 @@ function applyPickedTarget(target: string) {
           @clear="writeTargets([])"
         />
       </div>
-    </template>
-    <label>
-      <span>每档</span>
+    </div>
+    <label v-if="fixedGroup" class="entry-name">
+      <span>词条名称</span>
+      <input v-model="entry.label" type="text" placeholder="输入词条名称" :disabled="disabled" />
+    </label>
+    <label class="entry-value">
+      <span>{{ fixedGroup ? '每档数值' : '每档' }}</span>
       <span class="per-roll-cell">
         <input v-model.number="entry.perRoll" type="number" step="0.1" min="0" :disabled="disabled" />
         <span class="unit-hint">{{ perRollUnit }}</span>
       </span>
     </label>
-    <label>
+    <label v-if="!fixedGroup">
       <span>上限（0=不限）</span>
       <input v-model.number="entry.cap" type="number" min="0" step="1" :disabled="disabled" />
     </label>
@@ -208,9 +215,9 @@ function applyPickedTarget(target: string) {
         :disabled="disabled"
       />
     </label>
-    <label>
+    <label v-if="!fixedGroup">
       <span>分组</span>
-      <select v-model="entry.group" :disabled="disabled">
+      <select v-model="entry.group" :disabled="disabled" @change="emit('group-input')">
         <option value="">{{ emptyGroupLabel }}</option>
         <option v-for="group in groups" :key="group.name" :value="group.name">
           {{ group.name }}
@@ -238,6 +245,7 @@ function applyPickedTarget(target: string) {
 }
 
 .entry-fields label,
+.entry-target,
 .entry-skill-targets {
   display: flex;
   flex-direction: column;
@@ -321,5 +329,52 @@ function applyPickedTarget(target: string) {
   font-size: 0.68rem;
   font-style: normal;
   opacity: 0.7;
+}
+
+.entry-conditions { display: contents; }
+.fixed-fields .entry-conditions {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 2fr;
+  gap: .85rem;
+  align-items: start;
+}
+.fixed-fields .entry-conditions .entry-skill-targets { grid-column: auto; }
+.fixed-fields .entry-conditions :deep(.target-button) {
+  background: var(--library-field);
+  border: 1px dashed var(--library-line);
+  border-radius: .5rem;
+  padding: .45rem .9rem;
+  font-size: .85rem;
+  height: 2.55rem;
+  color: var(--library-accent);
+}
+.fixed-fields {
+  grid-template-columns: minmax(0, 2fr) minmax(8rem, 1fr) auto;
+  gap: .9rem .85rem;
+}
+.fixed-fields label, .fixed-fields .entry-target, .fixed-fields .entry-skill-targets {
+  color: var(--library-muted);
+  font-size: .82rem;
+  gap: .35rem;
+}
+.fixed-fields label > :is(input, select), .fixed-fields .per-roll-cell > input {
+  background: var(--library-field);
+  border: 1px solid var(--library-line);
+  color: var(--color-heading);
+  border-radius: .5rem;
+  height: 2.55rem;
+  padding: 0 .65rem;
+  font-size: .92rem;
+  box-sizing: border-box;
+}
+.fixed-fields .entry-target { --pick-height: 2.55rem; --pick-size: .92rem; }
+.fixed-fields .per-roll-cell { position: relative; }
+.fixed-fields .per-roll-cell > input { padding-right: 1.75rem; }
+.fixed-fields .unit-hint { position: absolute; right: .75rem; width: auto; pointer-events: none; opacity: 1; }
+@media (max-width: 650px) {
+  .fixed-fields .entry-conditions { grid-template-columns: 1fr 1.4fr; }
+  .fixed-fields .entry-conditions .entry-skill-targets { grid-column: 1 / -1; }
+  .fixed-fields { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: .75rem; }
 }
 </style>

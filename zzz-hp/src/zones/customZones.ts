@@ -1,151 +1,162 @@
-import type { ResolvedZoneScheme } from './scheme'
+import { parseSourceKeySlotIndex, type EventEffectRecord, type PanelBuffBreakdown } from '@/utils/panelBuffCalc'
+import { damageZoneRegistry } from '@shared/damageZoneRegistry.js'
 
-/**
- * 自定义乘区求值（Phase 3b）。
- *
- * percentSum 将百分比加到 1，scaledPercentSum 先用第二组百分比放大第一组。
- * 只读方案条目与 `custom` 修饰表（providers 生效时按 owner/team/all 选表，缺表回退聚合），
- * 不读全局状态、不写库。
- */
 export type ZoneProviderMode = 'owner' | 'team' | 'all'
-
-export interface CustomZoneProviderOptions {
-  /** zoneKey → providers（来自乘区定义；缺省 team） */
-  zoneProviders?: Record<string, string>
-  /** 按来源范围拆分的 custom 修饰表；缺省用 aggregate */
-  customModsByProvider?: Partial<Record<ZoneProviderMode, Record<string, number>>>
-}
-
-export interface CustomZoneFactor {
-  key: string
-  label: string
-  /** 乘区因子（倍率） */
-  value: number
-  order: number
-  scaledPercentInputs?: ScaledPercentZoneInputs
-}
-
+export type ZoneInputs = Partial<Record<ZoneProviderMode, Record<string, number>>>
 export interface ScaledPercentZoneInputs {
   basePercent: number
   scalingPercent: number
   unboundedFactor: number
 }
-
-function readNumber(value: unknown): number | null {
-  const num = Number(value)
-  return Number.isFinite(num) ? num : null
-}
-
-function isCustomPercentModule(module: string | undefined): boolean {
-  return module === 'percentSum' || module === 'scaledPercentSum'
-}
-
-function sumPercents(keys: unknown, mods: Record<string, number>): number {
-  if (!Array.isArray(keys)) return 0
-  let sum = 0
-  for (const key of keys) {
-    if (typeof key !== 'string' || !key.length) continue
-    sum += readNumber(mods[key]) ?? 0
-  }
-  return sum
-}
-
-/** 是否需要按来源归属取模（`team` / `owner`，`all` 用聚合表）。 */
-export function zoneSchemeNeedsProviderTracking(
-  resolved: ResolvedZoneScheme | null | undefined,
-  zoneProviders: Record<string, string> | null | undefined,
-): boolean {
-  if (!resolved) return false
-  for (const [key, entry] of Object.entries(resolved.entries)) {
-    if (!isCustomPercentModule(entry.module)) continue
-    const statKeys = entry.params?.statKeys
-    if (!Array.isArray(statKeys) || !statKeys.length) continue
-    if ((zoneProviders?.[key] ?? 'team') !== 'all') return true
-  }
-  return false
-}
-
-/** 从方案解析结果里取出百分比自定义乘区并求值。 */
-export function evaluateCustomZoneFactors(
-  resolved: ResolvedZoneScheme | null | undefined,
-  customMods: Record<string, number> | null | undefined,
-  options: CustomZoneProviderOptions = {},
-): CustomZoneFactor[] {
-  if (!resolved) return []
-  const aggregate = customMods ?? {}
-  const factors: CustomZoneFactor[] = []
-
-  for (const [key, entry] of Object.entries(resolved.entries)) {
-    if (!isCustomPercentModule(entry.module)) continue
-    const params = entry.params ?? {}
-    if (!Array.isArray(params.statKeys) || !params.statKeys.some((key) => typeof key === 'string' && key.length)) continue
-
-    const providerMode = (options.zoneProviders?.[key] ?? 'team') as ZoneProviderMode
-    const mods = options.customModsByProvider?.[providerMode] ?? aggregate
-    const basePercent = sumPercents(params.statKeys, mods)
-    const scaled = entry.module === 'scaledPercentSum'
-    const scalingPercent = scaled ? sumPercents(params.scalingStatKeys, mods) : 0
-    const unboundedFactor = 1 + (basePercent / 100) * (1 + scalingPercent / 100)
-
-    let factor = unboundedFactor
-    const cap = readNumber(params.cap)
-    if (cap != null && cap > 0) factor = Math.min(factor, cap)
-    const floor = readNumber(params.floor)
-    if (floor != null) factor = Math.max(factor, floor)
-    if (params.allowNegative === false) factor = Math.max(0, factor)
-
-    factors.push({
-      key,
-      label: entry.label ?? key,
-      value: factor,
-      order: readNumber(params.order) ?? 999,
-      ...(scaled ? { scaledPercentInputs: { basePercent, scalingPercent, unboundedFactor } } : {}),
-    })
-  }
-
-  return factors.sort((a, b) => a.order - b.order)
-}
-
-/** 编译成链路阶段的自定义乘区（只读展示/求值用的阶段形状） */
-export interface CustomZoneStageDefinition {
-  id: string
-  kind: 'multiplier'
+export interface ZoneFactor {
+  key: string
   label: string
-  group: 'scheme'
+  value: number
   order: number
-  module: string
-  params: Record<string, unknown>
+  unboundedFactor?: number
+  percentInput?: number
+  scaledPercentInputs?: ScaledPercentZoneInputs
 }
 
-/**
- * `providers: 'all'` 的百分比自定义乘区 → 链路阶段。
- *
- * 这类乘区不看来源归属，直接用聚合的 `custom` 修饰表求值，所以可以像普通阶段一样
- * 插进链路、与阶段一起连乘；按 owner/team 取模的乘区仍需走 `evaluateCustomZoneFactors`。
- */
-export function customZoneStageEntries(
-  resolved: ResolvedZoneScheme | null | undefined,
-  zoneProviders?: Record<string, string> | null,
-): CustomZoneStageDefinition[] {
-  if (!resolved) return []
-  const stages: CustomZoneStageDefinition[] = []
-  for (const [key, entry] of Object.entries(resolved.entries)) {
-    if (!isCustomPercentModule(entry.module)) continue
-    if ((zoneProviders?.[key] ?? 'team') !== 'all') continue
-    const params = entry.params ?? {}
-    const statKeys = params.statKeys
-    if (!Array.isArray(statKeys) || !statKeys.some((item) => typeof item === 'string' && item.length)) {
-      continue
+type Registry = typeof damageZoneRegistry
+function productStats(registry: Registry) {
+  const keys = new Set(registry.products.flatMap(node =>
+    Object.values(node.inputs).flatMap(ref => ref.kind === 'stat' ? [ref.key] : []),
+  ))
+  return [...keys].map(key => registry.stats[key]!)
+}
+const registeredInputs = productStats(damageZoneRegistry)
+
+function indexProducts(registry: Registry) {
+  const index = new Map<string, Set<Registry['products'][number]>>()
+  for (const node of registry.products) {
+    for (const ref of Object.values(node.inputs)) {
+      if (ref.kind !== 'stat') continue
+      if (!index.has(ref.key)) index.set(ref.key, new Set())
+      index.get(ref.key)!.add(node)
     }
-    stages.push({
-      id: key,
-      kind: 'multiplier',
-      label: entry.label ?? key,
-      group: 'scheme',
-      order: readNumber(params.order) ?? 999,
-      module: entry.module ?? '',
-      params,
-    })
   }
-  return stages.sort((a, b) => a.order - b.order)
+  return index
+}
+const productsByStat = indexProducts(damageZoneRegistry)
+
+function providerSlot(key: string, extraSlot?: number | null) {
+  return key.startsWith('extra-') ? extraSlot ?? null : parseSourceKeySlotIndex(key)
+}
+
+function providerScopes(slot: number, ownerSlot: number): ZoneProviderMode[] {
+  return slot === ownerSlot ? ['team', 'owner'] : ['team']
+}
+
+export function matchesZoneProvider(
+  mode: ZoneProviderMode, source: Pick<EventEffectRecord, 'sourceKey' | 'sourceSlot'>, ownerSlot: number,
+) {
+  if (mode === 'all') return true
+  const slot = providerSlot(source.sourceKey, source.sourceSlot)
+  return slot != null && providerScopes(slot, ownerSlot).includes(mode)
+}
+
+/** 只在详情读取本次事件已经判定的效果。按实际取值视图和提供者归属投影，保留不同效果的身份。 */
+export function collectZoneContributions(
+  records: readonly EventEffectRecord[],
+  viewKey: string,
+  ownerSlot: number,
+  registry = damageZoneRegistry,
+): Record<string, EventEffectRecord[]> {
+  const byZone: Record<string, EventEffectRecord[]> = Object.create(null)
+  const index = registry === damageZoneRegistry ? productsByStat : indexProducts(registry)
+  for (const record of records) {
+    if (record.viewKey !== viewKey || record.status !== 'applied' || !record.amount) continue
+    const nodes = index.get(record.stat)
+    if (!nodes) continue
+    for (const node of nodes) {
+      if (!matchesZoneProvider(node.providers, record, ownerSlot)) continue
+      ;(byZone[node.key] ??= []).push(record)
+    }
+  }
+  return byZone
+}
+
+/** 按登记键取同一事件的条目。短键只用于读取存储字典。 */
+export function buildZoneInputs(
+  breakdown: PanelBuffBreakdown,
+  ownerSlot: number,
+  registry = damageZoneRegistry,
+): ZoneInputs {
+  const all: Record<string, number> = {}
+  const owner: Record<string, number> = {}
+  const team: Record<string, number> = {}
+  const buckets = { all, team, owner }
+  const fields = registry === damageZoneRegistry ? registeredInputs : productStats(registry)
+  const sources = zoneSchemeNeedsProviderTracking(registry)
+    ? breakdown.zoneSources ?? breakdown.sources : []
+  for (const field of fields) {
+    const { key, storageKey } = field
+    const stat = key as Exclude<keyof PanelBuffBreakdown['totalMods'], 'custom'>
+    const value = storageKey
+      ? breakdown.combatMods.custom[storageKey]
+      : breakdown.combatMods[key as keyof typeof breakdown.combatMods] ?? breakdown.totalMods[stat]
+    if (typeof value === 'number') all[key] = value
+    for (const source of sources) {
+      const slot = providerSlot(source.key, source.sourceOptions?.sourceSlotIndex)
+      if (slot == null) continue
+      const amount = storageKey ? source.mods.custom?.[storageKey] : source.mods[stat]
+      if (amount == null || !Number.isFinite(amount)) continue
+      for (const scope of providerScopes(slot, ownerSlot)) {
+        const bucket = buckets[scope]
+        bucket[key] = field.merge === 'max'
+          ? Math.max(bucket[key] ?? field.defaultValue, amount)
+          : (bucket[key] ?? 0) + amount
+      }
+    }
+  }
+  return buckets
+}
+
+export function zoneSchemeNeedsProviderTracking(registry = damageZoneRegistry) {
+  return registry.products.some((n) => n.providers !== 'all')
+}
+
+/** 同一来源过滤后的数值只在这里折算。依赖节点的输出可被多个下游复用。 */
+export function evaluateZoneProducts(
+  type: string,
+  aggregate: Record<string, number> = {},
+  byProvider?: ZoneInputs | null,
+  registry = damageZoneRegistry,
+  onStatRead?: (key: string, providers: ZoneProviderMode) => void,
+): ZoneFactor[] {
+  const products = registry.formulas[type]?.products
+  if (!products) throw new Error('未知伤害公式 ' + type)
+  const values = new Map<string, ZoneFactor>()
+  function evaluate(key: string): ZoneFactor {
+    const previous = values.get(key)
+    if (previous) return previous
+    const n = registry.nodes[key]!
+    const mods = byProvider?.[n.providers] ?? (n.providers === 'all' ? aggregate : {})
+    let basePercent = 0
+    let scalingPercent = 0
+    for (const [name, ref] of Object.entries(n.inputs) as [string, { kind: string; key: string }][]) {
+      const field = registry.stats[ref.key]!
+      const v =
+        ref.kind === 'node'
+          ? evaluate(ref.key).value
+          : (mods[ref.key] ?? mods[field.storageKey ?? ref.key] ?? field.defaultValue)
+      if (ref.kind === 'stat') onStatRead?.(ref.key, n.providers)
+      if (name.startsWith('scale')) scalingPercent += v
+      else basePercent += v
+    }
+    const unboundedFactor = 1 + (basePercent / 100) * (1 + scalingPercent / 100)
+    const factor: ZoneFactor = {
+      key,
+      label: n.label,
+      order: n.order,
+      value: Math.max(n.floor ?? -Infinity, Math.min(n.cap ?? Infinity, unboundedFactor)),
+      ...(n.algorithm === 'scaledPercentSum'
+        ? { scaledPercentInputs: { basePercent, scalingPercent, unboundedFactor } }
+        : { percentInput: basePercent, unboundedFactor }),
+    }
+    values.set(key, factor)
+    return factor
+  }
+  return products.map((item: { key: string }) => evaluate(item.key))
 }

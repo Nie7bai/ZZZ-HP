@@ -1,5 +1,5 @@
 import type { PanelStats } from '@/types/calculatorPanel'
-import { formatCalcDecimal } from '@/utils/calcNumberFormat'
+import { formatCalcDecimal as fmt } from '@/utils/calcNumberFormat'
 import { computeDefenseZone } from '@/utils/damageCalc'
 import { multFactorPercentToRatio } from '@/utils/multFactorPercent'
 import type { BuffModSource } from '@/utils/panelBuffCalc'
@@ -8,10 +8,6 @@ import {
   computeRemielSelfRadianceStandardLevelZone,
 } from '@/utils/remielUtils'
 import { buildStatSourceGroups, type StatSourceGroup } from '@/utils/statSourceTips'
-
-function fmt(value: number, precision = 4) {
-  return formatCalcDecimal(value, precision)
-}
 
 function withTotal(
   groups: StatSourceGroup[],

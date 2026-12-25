@@ -67,7 +67,7 @@ function runDamage(damageType, panel, extraInput = {}) {
     staggerPhase: 'stagger',
     ownerAgentLevel: 60,
     eventDamageType: damageType,
-    ...(damageType === 'direct' ? {} : {
+    ...(damageType === 'normal' ? {} : {
       anomalySubKind: damageType, triggerFinalPanel: panel, triggerAgentElement: '冰', triggerAgentLevel: 60,
     }),
     ...extraInput,
@@ -182,20 +182,20 @@ section('7. 事件倍率、决算三态与独立极性')
     settlementDmgMult: 300,
     directDmgMultFactor: 100,
   })
-  const enabled = runDamage('direct', directPanel, { intrinsicMultipliers: { settlementDmgMult: 0 } })
+  const enabled = runDamage('normal', directPanel, { intrinsicMultipliers: { settlementDmgMult: 0 } })
   check('开启决算对象仍用事件直伤倍率 5', enabled.directDmgMultZone, 5)
   check('开启决算对象且填 0 保持 0', enabled.settlementDmgMultZone, 0)
-  const disabled = runDamage('direct', directPanel)
+  const disabled = runDamage('normal', directPanel)
   check('关闭决算对象读取事件面板 3', disabled.settlementDmgMultZone, 3)
 
-  const overridden = runDamage('direct', basePanel({
+  const overridden = runDamage('normal', basePanel({
     directDmgMult: 250,
     settlementDmgMult: 40,
     directDmgMultFactor: 80,
   }), { intrinsicMultipliers: { settlementDmgMult: 40 } })
   check('事件直伤倍率：2', overridden.directDmgMultZone, 2)
   check('事件决算与直伤共用面板修正：0.32', overridden.settlementDmgMultZone, 0.32)
-  const corrected = runDamage('direct', directPanel, { skillMultiplierCorrectionPercent: 15 })
+  const corrected = runDamage('normal', directPanel, { skillMultiplierCorrectionPercent: 15 })
   check('直伤修正 15% 只乘一次', corrected.directDmgMultZone, 0.75)
   check('原决算修正和直伤一致', corrected.settlementDmgMultZone, 0.45)
 
@@ -214,7 +214,7 @@ section('7. 事件倍率、决算三态与独立极性')
 section('8. 详情使用实际求值的基础与极小修正')
 {
   for (const [damageType, bases] of [
-    ['direct', [['directDmgMultZone', 250], ['settlementDmgMultZone', 40]]],
+    ['normal', [['directDmgMultZone', 250], ['settlementDmgMultZone', 40]]],
     ['anomalyRelease', [['anomalyReleaseMultZone', 340]]],
   ]) {
     const f = eventFixture({ damageType, effects: [], panels: {

@@ -2,24 +2,14 @@
  * 校验含旧字段的隔离方案包如何读入，
  * 以及真正承载招式条件的旧数据是否仍被拒。运行：npx vite-node scripts/test-scheme-pack-retired-fields.mjs
  */
-import assert from 'node:assert/strict'
 
-const storage = new Map()
-Object.defineProperty(globalThis, 'localStorage', {
-  configurable: true,
-  value: {
-    get length() { return storage.size },
-    clear: () => storage.clear(),
-    getItem: (key) => storage.get(String(key)) ?? null,
-    key: (index) => [...storage.keys()][index] ?? null,
-    removeItem: (key) => storage.delete(String(key)),
-    setItem: (key, value) => storage.set(String(key), String(value)),
-  },
-})
+import { IDBFactory } from 'fake-indexeddb'
+import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
+import { importDamageCalcHistoryIntoStorage, exportDamageCalcHistoryFromStorage } from '../src/utils/damageCalcHistory.ts'
 
-const { importDamageCalcHistory, exportDamageCalcHistory } = await import(
-  '../src/utils/damageCalcHistory.ts'
-)
+const store = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'retired-fields-import-v4' })
+const importDamageCalcHistory = (text, options = {}) => importDamageCalcHistoryIntoStorage(text, { storage: store, mode: 'replace', ...options })
+const exportDamageCalcHistory = () => exportDamageCalcHistoryFromStorage({ storage: store })
 const { containsRetiredSkillData } = await import('../src/utils/retiredSkillFormat.ts')
 const { normalizeExtraGains } = await import('../src/utils/extraBuffCalc.ts')
 
@@ -32,7 +22,7 @@ const check = (name, ok, detail = '') => {
 // 1) 旧扁平额外增益里的退役字段不再整包拦截（读取时本就丢弃）
 const flatPack = {
   type: 'zzz-hp-schemes',
-  version: 4,
+  version: 6,
   exportedAt: 1,
   dirs: {},
   schemes: {
@@ -57,19 +47,19 @@ const flatPack = {
   skillGroups: [],
 }
 check('旧扁平额外增益的退役字段不再被当作旧招式数据', containsRetiredSkillData(flatPack) === false)
-const flatResult = importDamageCalcHistory(JSON.stringify(flatPack), { mode: 'replace' })
+const flatResult = (await importDamageCalcHistory(JSON.stringify(flatPack), { mode: 'replace' }))
 check('这样的包能正常导入', flatResult.errors.length === 0, JSON.stringify(flatResult.errors))
 check('方案确实进来了', flatResult.added, 1)
 
 // 2) 导出后不再带出该字段，可往返
-const out = JSON.parse(exportDamageCalcHistory([]))
+const out = JSON.parse((await exportDamageCalcHistory([])))
 const gain = out.schemes['s:/克拉蕾/克珂丽-模拟词条分析配置']?.panelState?.extraGains?.[0]
 check('导出剥掉 skillCategory', gain != null && !Object.hasOwn(gain, 'skillCategory'))
-check('导出的包能再导回去', importDamageCalcHistory(JSON.stringify(out), { mode: 'merge' }).errors, [])
+check('导出的包能再导回去', (await importDamageCalcHistory(JSON.stringify(out), { mode: 'merge' })).errors, [])
 
 // 3) 真正承载招式条件的旧数据仍必须拒绝
 const live = {
-  type: 'zzz-hp-schemes', version: 4, exportedAt: 1, dirs: {},
+  type: 'zzz-hp-schemes', version: 6, exportedAt: 1, dirs: {},
   schemes: {
     's:/真旧': {
       id: 's:/真旧', name: '真旧', folder: '', savedAt: 1,
@@ -83,11 +73,11 @@ const live = {
   customSkills: [], skillGroups: [],
 }
 check('效果对象上的退役字段仍判为旧数据', containsRetiredSkillData(live), true)
-check('含该字段的包仍被拒绝', importDamageCalcHistory(JSON.stringify(live)).errors.length > 0, true)
+check('含该字段的包仍被拒绝', (await importDamageCalcHistory(JSON.stringify(live))).errors.length > 0, true)
 
 // 4) 词条条目上的退役字段仍必须拒绝
 const affix = {
-  type: 'zzz-hp-schemes', version: 4, exportedAt: 1, dirs: {},
+  type: 'zzz-hp-schemes', version: 6, exportedAt: 1, dirs: {},
   schemes: {
     's:/词条': {
       id: 's:/词条', name: '词条', folder: '', savedAt: 1,
@@ -98,7 +88,7 @@ const affix = {
   customSkills: [], skillGroups: [],
 }
 check('词条条目上的退役字段仍判为旧数据', containsRetiredSkillData(affix), true)
-check('含该字段的词条包仍被拒绝', importDamageCalcHistory(JSON.stringify(affix)).errors.length > 0, true)
+check('含该字段的词条包仍被拒绝', (await importDamageCalcHistory(JSON.stringify(affix))).errors.length > 0, true)
 
 // 5) 附加伤害旧方案按原流程读入，新类型按现行招式定义往返。
 const mainSkillId = 'sk-yanagi-disorder-mv0l7pqa'
@@ -125,6 +115,7 @@ const oldPack = {
     members: [{ skillId: mainSkillId, order: 0, count: 1, includeInFlow: true }],
   }],
   schemes: {
+    ...flatPack.schemes,
     [schemeId]: {
       id: schemeId, name: 'T38 隔离方案', folder: '', savedAt: 1,
       teamSlots: [{ agentId: 'yanagi' }], activeSlot: 0, slots: [{ prepared, flow }],
@@ -140,28 +131,9 @@ const oldPack = {
     },
   },
 }
-const t38Import = importDamageCalcHistory(JSON.stringify(oldPack), { mode: 'replace' })
-check('T38 隔离方案正常导入', t38Import.errors.length === 0, JSON.stringify(t38Import.errors))
-const t38Export = JSON.parse(exportDamageCalcHistory([]))
-const t38Restored = t38Export.schemes[schemeId]
-// 与 PanelCalcSection.loadSnapshot 一致，打开方案时沿现有入口归一化。
-const restoredEffects = normalizeExtraGains(t38Restored?.panelState?.extraGains).gains[0]?.effects ?? []
-check('T38 仅保留同卡的合法固定效果', restoredEffects.length === 1 &&
-  restoredEffects[0].id === 't38-legal' && restoredEffects[0].value === 99)
-check('T38 旧流程仍按保存的次数与准备项', t38Restored?.slots?.[0]?.flow?.length === 2 &&
-  t38Restored.slots[0].flow.every((row, index) => row.count === flow[index].count && row.preparedId === flow[index].preparedId))
-check('T38 原招式和组在准备项与成员中按 ID 保留',
-  t38Restored?.slots?.[0]?.prepared?.[0]?.skillId === mainSkillId &&
-  t38Restored.slots[0].prepared[1]?.skillGroupId === groupId &&
-  t38Export.skillGroups.find(({ id }) => id === groupId)?.members?.[0]?.skillId === mainSkillId)
-const restoredSkill = t38Export.customSkills.find(({ id }) => id === newSkill.id)
-check('T38 新类型的固定 0 与独立修正读回一致', restoredSkill?.damageType === 'additionalDamage' &&
-  restoredSkill.multiplierMode === 'fixed' && restoredSkill.baseMult === 0 && restoredSkill.multiplierCorrectionPercent === 80)
-check('T38 导出方案可以再次导入', importDamageCalcHistory(JSON.stringify(t38Export), { mode: 'replace' }).errors.length === 0)
-
-
-if (failed) {
-  console.error(`\n${failed} failed`)
-  process.exit(1)
-}
-console.log('\nall passed')
+const before = await exportDamageCalcHistory([])
+const t38Import = await importDamageCalcHistory(JSON.stringify(oldPack), { mode: 'merge' })
+check('现行文件混入旧执行字段时整包拒绝', t38Import.errors.some(message=>message.includes('skillGroupId')))
+const clean = value => { const parsed = JSON.parse(value); delete parsed.exportedAt; return JSON.stringify(parsed) }
+check('拒绝不破坏库中原有记录', clean(before)===clean(await exportDamageCalcHistory([])))
+if (failed) process.exitCode=1

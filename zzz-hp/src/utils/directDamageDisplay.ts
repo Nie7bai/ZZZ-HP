@@ -1,3 +1,4 @@
+import { skillZonesForDisplay } from '@/utils/skillCalcZones'
 import type { DamageEventCritMode } from '@/types/calculator'
 import type { PanelStats } from '@/types/calculatorPanel'
 import type { DamageCalcResult } from '@/utils/damageCalc'
@@ -54,8 +55,13 @@ export function buildSharpenCritZoneLines(
   return lines
 }
 
+function directDamageType(result: DamageCalcResult) {
+  return result.useSharpenFormula ? 'sharpen' : result.baseDamageSource === 'pierce' ? 'pierce' : 'normal'
+}
+
 export function computeDirectBaseChain(p: DamageCalcResult, critMode: DamageEventCritMode = 'expected'): number {
-  const critMultiplier = pickEventCritMultiplier(p, 'direct', critMode)
+  if (critMode === 'expected' && p.directChainBase != null) return p.directChainBase
+  const critMultiplier = pickEventCritMultiplier(p, directDamageType(p), critMode)
   const pathMultiplier = p.useSharpenFormula ? p.sharpenDmgMultiplier : p.pierceDmgMultiplier
   const customMultiplier = customZoneResults(p).reduce((product, zone) => product * zone.value, 1)
   return (
@@ -96,6 +102,7 @@ export function buildAlignedDirectFormulaGroup(
   resultValue?: string,
   critMode: DamageEventCritMode = 'expected',
 ): AlignedDirectFormulaGroup {
+  p = skillZonesForDisplay(p)
   const baseTerms: DirectFormulaTerm[] = [
     {
       label: zoneLabel(p, 'generalMultiplier', '通用乘区'),
@@ -111,7 +118,7 @@ export function buildAlignedDirectFormulaGroup(
       label: p.useSharpenFormula
         ? zoneLabel(p, 'sharpenCritZone', '锐爆区')
         : zoneLabel(p, 'critMultiplier', '暴击区'),
-      value: formatFormulaNumber(pickEventCritMultiplier(p, 'direct', critMode)),
+      value: formatFormulaNumber(pickEventCritMultiplier(p, directDamageType(p), critMode)),
       tipsKey: 'critMultiplier',
     },
     {
@@ -169,7 +176,7 @@ export function buildAlignedDirectFormulaGroup(
       key: 'directDamageExpected',
       title: '公式',
       terms: [...baseTerms, directZone],
-      result: resultValue ?? formatNumber(pickEventDamage(p, 'direct', critMode)),
+      result: resultValue ?? formatNumber(pickEventDamage(p, directDamageType(p), critMode)),
     }
   }
 
@@ -179,7 +186,7 @@ export function buildAlignedDirectFormulaGroup(
     terms: baseTerms,
     sumMultZones: [directZone, settlementZone],
     baseChainValue: computeDirectBaseChain(p, critMode),
-    result: resultValue ?? formatNumber(pickEventDamage(p, 'direct', critMode)),
+    result: resultValue ?? formatNumber(pickEventDamage(p, directDamageType(p), critMode)),
   }
 }
 
@@ -220,19 +227,32 @@ export function buildDirectDamageExpectedProcessItems(
   formatFormulaNumber: (value: number, precision?: number) => string,
   formatNumber: (value: number) => string,
 ): string[] {
-  const baseChain = computeDirectBaseChain(p)
-  const baseChainText = formatFormulaNumber(baseChain, 2)
-
-  if (p.settlementDmgMultZone > 0) {
-    return [
-      `基础链 ${baseChainText}`,
-      `${baseChainText} × ${formatFormulaNumber(p.directDmgMultZone)} = ${formatNumber(p.directDamageFromDirectMult)}`,
-      `${baseChainText} × ${formatFormulaNumber(p.settlementDmgMultZone)} = ${formatNumber(p.settlementDamageExpected)}`,
-      `${formatNumber(p.directDamageFromDirectMult)} + ${formatNumber(p.settlementDamageExpected)} = ${formatNumber(p.directDamageExpected)}`,
-    ]
+  p = skillZonesForDisplay(p)
+  const split = p.directSplit
+  if (split) {
+    return formatSplitProcess(p, split, computeDirectBaseChain(p), formatFormulaNumber, formatNumber)
   }
 
   const factors = buildDirectBaseChainFactorLabels(p).map((item) => formatFormulaNumber(Number(item)))
   factors.push(formatFormulaNumber(p.directDmgMultZone))
-  return [`${factors.join(' × ')} = ${formatNumber(p.directDamageExpected)}`]
+  return [`${factors.join(' × ')} ≈ ${formatNumber(p.directDamageExpected)}`]
+}
+
+export function formatSplitProcess(
+  p: DamageCalcResult,
+  split: NonNullable<DamageCalcResult['directSplit']>,
+  base: number,
+  decimal: (value: number) => string,
+  integer?: (value: number) => string,
+): string[] {
+  const { direct, settlement, expected } = split
+  const total = decimal(expected)
+  const rounded = integer?.(p.directDamageExpected)
+  return [
+    '基础链 ' + decimal(base),
+    decimal(base) + ' × ' + decimal(p.directDmgMultZone) + ' ≈ ' + decimal(direct),
+    decimal(base) + ' × ' + decimal(p.settlementDmgMultZone) + ' ≈ ' + decimal(settlement),
+    decimal(direct) + ' + ' + decimal(settlement) + ' ≈ ' + total +
+      (rounded && rounded !== total ? ' → 取整 ' + rounded : ''),
+  ]
 }

@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { isDirectSkillType } from '@shared/skillDefinition.js'
+import { skillZonesForDisplay } from '@/utils/skillCalcZones'
 import { buildEventValueTips, describeEventSkillMultiplier } from '@/utils/eventDamageSourceTips'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import DamageResultDetail from '@/components/calculator/DamageResultDetail.vue'
 import FlowZoneCalculation from '@/components/calculator/FlowZoneCalculation.vue'
 import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
@@ -10,7 +12,8 @@ import { buildPipelineStageRows } from '@/zones/display'
 import { STAGE_KIND_LABELS } from '@/zones/pipeline'
 import { getDamageChainLabel } from '@/zones/chainSource'
 
-const props = defineProps<{ calculation: SkillFlowCalculationDetail }>()
+const props = defineProps<{ calculation: SkillFlowCalculationDetail; arcade?: boolean }>()
+const section = ref('zones')
 const sourceTips = computed(() => buildEventValueTips(props.calculation))
 const multiplier = computed(() => describeEventSkillMultiplier(props.calculation))
 const detail = computed(() => props.calculation.evaluation)
@@ -26,7 +29,7 @@ const skillMultLevelNote = computed(() =>
 )
 /** 计算合计：与招式流程详情同一套「期望 × 次数 = 合计」 */
 const isAnomalyLine = computed(
-  () => detail.value.kind !== 'direct' && detail.value.kind !== 'sharpen',
+  () => !isDirectSkillType(detail.value.kind),
 )
 const damageSummary = computed(() => ({
   perHit: detail.value.perHit,
@@ -48,12 +51,18 @@ const pipelineChainLabel = computed(
       · {{ critModeLabel }}
       · 事件元素 {{ detail.eventElement ?? '待选择' }}
     </p>
-    <dl v-if="multiplier" class="calculation-multiplier">
+    <nav v-if="arcade" class="arc-tabs" aria-label="计算过程视图">
+      <button type="button" :aria-pressed="section === 'zones'" @click="section = 'zones'">乘区与合计</button>
+      <button type="button" :aria-pressed="section === 'pipeline'" @click="section = 'pipeline'">计算链路</button>
+      <button type="button" :aria-pressed="section === 'formula'" @click="section = 'formula'">完整公式与来源</button>
+    </nav>
+    <dl v-if="multiplier && (!arcade || section === 'zones')" class="calculation-multiplier">
       <div><dt>倍率来源</dt><dd>{{ multiplier.source }}</dd></div>
       <div><dt>实际倍率</dt><dd>{{ multiplier.effectivePercent }}</dd></div>
       <div><dt>招式倍率修正</dt><dd>{{ multiplier.correctionPercent }}</dd></div>
     </dl>
     <FlowZoneCalculation
+      v-if="!arcade || section === 'zones'"
       :calculation="calculation"
       :summary="damageSummary"
       :group-by-actor="isAnomalyLine"
@@ -61,8 +70,9 @@ const pipelineChainLabel = computed(
       :trigger-label="detail.defenseTriggerAgentLabel"
       empty-hint="本段计算过程暂不可用，请检查当前面板来源。"
     />
-    <details class="pipeline-stages" open>
-      <summary>{{ pipelineChainLabel }}</summary>
+    <component :is="arcade ? 'section' : 'details'" v-if="!arcade || section === 'pipeline'" class="pipeline-stages" :open="!arcade || undefined">
+      <summary v-if="!arcade">{{ pipelineChainLabel }}</summary>
+      <h4 v-else>{{ pipelineChainLabel }}</h4>
       <ol class="pipeline-stage-list">
         <li
           v-for="stage in pipelineStageRows"
@@ -78,13 +88,14 @@ const pipelineChainLabel = computed(
           </span>
         </li>
       </ol>
-    </details>
-    <details class="calculation-more">
-      <summary>完整公式与来源</summary>
+    </component>
+    <component :is="arcade ? 'section' : 'details'" v-if="!arcade || section === 'formula'" class="calculation-more">
+      <summary v-if="!arcade">完整公式与来源</summary>
       <p class="calculation-hint">悬停、聚焦或轻触公式中的数值，可查看计算组成与增益来源。</p>
       <DamageResultDetail
+      :arcade="arcade"
       :source-tips="sourceTips"
-      :calc-parts="detail.result"
+      :calc-parts="skillZonesForDisplay(detail.result)"
       :damage-input-usages="detail.damageInputUsages"
       :final-panel="detail.finalPanel"
       :external-panel="detail.external"
@@ -93,7 +104,7 @@ const pipelineChainLabel = computed(
       :pierce-power="detail.piercePower"
       :enemy-input="calculation.enemyInput"
       :is-mb="calculation.isMb"
-      :show="detail.kind === 'direct' || detail.kind === 'sharpen' ? 'direct' : 'anomaly'"
+      :show="isDirectSkillType(detail.kind) ? 'direct' : 'anomaly'"
       :crit-mode="detail.hit.critMode"
       :anomaly-sub-kind="detail.anomalySubKind"
       :producer-final-panel="detail.producerFinalPanel"
@@ -121,7 +132,7 @@ const pipelineChainLabel = computed(
       :remiel-self-final-panel="detail.remielSelfFinalPanel"
         :remiel-is-mb="detail.remielIsMb"
       />
-    </details>
+    </component>
   </section>
 </template>
 

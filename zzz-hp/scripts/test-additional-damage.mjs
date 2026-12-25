@@ -39,22 +39,22 @@ function eq(label, actual, expected, detail) {
 }
 
 function singlePrepared(skill) {
-  return { id: `prep-${skill.id}`, skillId: skill.id, skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }
+  return { id: `prep-${skill.id}`, skillId: skill.id, skillSource: skill.source, anomalyPowerAgentId: 'power', triggerAgentId: mainSkill.agentId }
 }
 function flowRow(preparedId, overrides = {}) {
-  return { id: `flow-${preparedId}`, ownerAgentId: 'owner', preparedId, count: 1, staggerPhase: 'normal', critMode: 'expected', ...overrides }
+  return { id: `flow-${preparedId}`, ownerAgentId: mainSkill.agentId, preparedId, count: 1, staggerPhase: 'normal', critMode: 'expected', ...overrides }
 }
 function baseAgents({ ownerElement = '风', powerElement = '风' } = {}) {
-  return [testAgent('owner', { element: ownerElement }), testAgent('power', { element: powerElement })]
+  return [testAgent(mainSkill.agentId, { element: ownerElement }), testAgent('power', { element: powerElement })]
 }
 function basePanels({ mastery = 400, powerAtk = 2000, powerMastery = 100, critRate = 0, critDmg = 0 } = {}) {
   return {
-    owner: makePanel({ mastery, disorderCritRate: critRate, disorderCritDmg: critDmg }),
+    [mainSkill.agentId]: makePanel({ mastery, disorderCritRate: critRate, disorderCritDmg: critDmg }),
     power: makePanel({ atk: powerAtk, mastery: powerMastery, disorderBaseMult: 450, disorderCompMult: 125, anomalyDuration: 4 }),
   }
 }
-/** 复用 _eventElementHarness 的事件夹具组合方式，但允许同一流程展开多招式 / 技能组。 */
-function buildEvent({ skills, prepared, flow, effects = [], agents, panels, enemyInput, group = null }) {
+/** 同一流程中组合不同招式。 */
+function buildEvent({ skills, prepared, flow, effects = [], agents, panels, enemyInput }) {
   const skillMap = new Map(skills.map((skill) => [skill.id, skill]))
   agents[0].mindscapeBuffs = mindscapeWithEffects(effects)
   const teamSlots = agents.map((agent) => testSlot(agent.id))
@@ -63,7 +63,7 @@ function buildEvent({ skills, prepared, flow, effects = [], agents, panels, enem
   const items = collectAllBuffEffects(panelContext)
   const finalFlow = typeof flow === 'function' ? flow(items) : flow
   const resolvedFlow = resolveFlow({ teamSlots, slots: [{ prepared, flow: finalFlow }],
-    findSkill: (id) => skillMap.get(id) ?? null, findSkillGroup: () => group })
+    findSkill: (id) => skillMap.get(id) ?? null })
   const context = buildOptimalEvalContext({ isMb: false, teamSlots, agents, wengines: [], bangboo: dummyBangboo(), bangbooRefine: 1,
     driveDiscs: [], mainSlotIndex: 0, driveDiscMainStats: createDefaultAffixDriveDiscMainStats(), baseDamageSource: 'atk',
     enemyInput: { level: 60, defense: 953, resistanceType: 'normal', vulnerableMultiplier: 1, staggerMultiplier: 1, specialMultiplier: 1, ...enemyInput },
@@ -71,8 +71,8 @@ function buildEvent({ skills, prepared, flow, effects = [], agents, panels, enem
   return { context, hits: resolvedFlow.hits, items, panelContext }
 }
 
-function run({ skills, prepared, flow, effects = [], agents = baseAgents(), panels = basePanels(), enemyInput, group = null }) {
-  const fixture = buildEvent({ skills, prepared, flow, effects, agents, panels, enemyInput, group })
+function run({ skills, prepared, flow, effects = [], agents = baseAgents(), panels = basePanels(), enemyInput }) {
+  const fixture = buildEvent({ skills, prepared, flow, effects, agents, panels, enemyInput })
   const rows = fixture.hits.map((hit) => {
     const numeric = evaluateSkillFlowHit(fixture.context, null, hit)
     const detail = evaluateSkillFlowHit(fixture.context, null, hit, true)
@@ -137,15 +137,9 @@ eq('精通 500 附加段 = 14,544', Math.round(extra500.rows[0].perHit), 14544)
 eq('精通 500 逐段取整合计 = 17,135', Math.round(combined500.sumPerHit), 17135)
 check('逐段取整与旧合算 17,134 的末位差异符合 Spec', near(combined500.sumPerHit, 17134, 1) && combined500.sumPerHit !== 17134)
 
-// —— 相同事件输入的技能组展开与手动添加对拍 ——
-const groupDefinition = { id: 'yanagi-group', name: '柳·两段', members: [
-  { skillId: mainSkill.id, order: 0, count: 1 }, { skillId: extraSkill.id, order: 1, count: 1 },
-] }
-const groupPrepared = [{ id: 'prep-group', skillGroupId: groupDefinition.id, anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }]
-const grouped = run({ skills: [mainSkill, extraSkill], prepared: groupPrepared,
-  flow: [{ id: 'flow-group', ownerAgentId: 'owner', preparedId: 'prep-group', count: 1, staggerPhase: 'normal', critMode: 'expected' }],
-  group: groupDefinition })
-eq('技能组展开为两段', grouped.rows.length, 2)
+// 相同事件输入在编排分组前后对拍。
+const grouped = both({ rowOverrides: { editorGroupId: 'yanagi-group' } })
+eq('同组两行分别结算', grouped.rows.length, 2)
 eq('技能组逐段与手动添加一致', grouped.rows.map((row) => Math.round(row.perHit)).join(','), combined400.rows.map((row) => Math.round(row.perHit)).join(','))
 eq('技能组汇总与手动添加一致', Math.round(grouped.sumPerHit), 14226)
 
@@ -212,8 +206,8 @@ const extraWithBonus = segment(extraSkill, { effects: [extraBonus] })
 eq('绑定新段时主段不受影响 = 2,591', Math.round(mainWithExtraBonus.rows[0].perHit), 2591)
 eq('绑定新段时附加段 = 13,962', Math.round(extraWithBonus.rows[0].perHit), 13962)
 
-const twoExtraPrepared = [{ id: 'prep-a', skillId: extraSkill.id, anomalyPowerAgentId: 'power', triggerAgentId: 'owner' },
-  { id: 'prep-b', skillId: extraSkill.id, anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }]
+const twoExtraPrepared = [{ id: 'prep-a', skillSource: 'preset', skillId: extraSkill.id, anomalyPowerAgentId: 'power', triggerAgentId: mainSkill.agentId },
+  { id: 'prep-b', skillSource: 'preset', skillId: extraSkill.id, anomalyPowerAgentId: 'power', triggerAgentId: mainSkill.agentId }]
 const twoRows = run({ skills: [extraSkill], prepared: twoExtraPrepared, effects: [extraBonus],
   flow: (items) => {
     const item = items.find((entry) => entry.effect.id.endsWith(extraBonus.id))
@@ -242,7 +236,7 @@ eq('失衡区 1.50 时附加段 = 17,453', Math.round(floorStagger.rows[1].perHi
 const floorDisabled = both()
 eq('禁用下限后主段回到 2,591', Math.round(floorDisabled.rows[0].perHit), 2591)
 eq('禁用下限后附加段回到 11,635', Math.round(floorDisabled.rows[1].perHit), 11635)
-const floorDirect = segment({ ...mainSkill, damageType: 'direct' }, { effects: [floorEffect] })
+const floorDirect = segment({ ...mainSkill, damageType: 'normal' }, { effects: [floorEffect] })
 eq('普通直伤不受紊乱下限影响', floorDirect.rows[0].result.staggerMultiplier, 1)
 
 // —— 详情：乘区显示可渲染、旧附加格退役、新段三档 ——

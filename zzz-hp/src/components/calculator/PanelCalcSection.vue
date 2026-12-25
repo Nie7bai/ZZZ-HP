@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { createBuffCalculationRuntime, type BuffCalculationRuntime } from '@/utils/skillFlowCalculation'
+import { createBuffCalculationRuntime, evaluateFlowHitMaps, type BuffCalculationRuntime } from '@/utils/skillFlowCalculation'
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { type ExtraBuffGain } from '@/types/extraBuff'
 import InfoTip from '@/components/common/InfoTip.vue'
@@ -9,14 +9,13 @@ import type {
   AgentBuffDoc,
   AnomalyDamageSubKind,
   BangbooBuffDoc,
-  BaseDamageSource,
   CharacterAttrKey,
   DriveDiscBuffDoc,
   SkillCalcContext,
   WengineBuffDoc,
 } from '@/types/calculator'
 import type { DamageCalcPanelSnapshot, DamageCalcSchemePanelSnapshot, FlowBuffOverride } from '@/types/damageCalcHistory'
-import { applyAgentBaseToPanelStats, createDefaultExternalPanel, createEmptyAffixCounts, createEmptyAffixDriveDiscMainStats, createExternalPanelFromAgentBase, fillPanelStatsDefaults, type AffixCounts, type AffixDriveDiscMainStats, type PanelCalcMode, type PanelStats } from '@/types/calculatorPanel'
+import { createDefaultExternalPanel, createEmptyAffixCounts, createEmptyAffixDriveDiscMainStats, fillPanelStatsDefaults, type AffixCounts, type AffixDriveDiscMainStats, type PanelCalcMode, type PanelStats } from '@/types/calculatorPanel'
 import {
   panelOfSource,
   resolveActivePanel,
@@ -27,7 +26,7 @@ import {
   createEmptyBuffStatModifiers,
   createEmptyRefinementMods,
 } from '@/utils/calculatorUi'
-import { applyConvertPartialToExternalPanel, resolveBuffSelectionForSlot, type ConvertSlotPanels, type MultiSlotBuffSelection, type ResolvedEffectParameters } from '@/utils/panelBuffCalc'
+import type { MultiSlotBuffSelection, ResolvedEffectParameters } from '@/utils/panelBuffCalc'
 import { resolveSlotExternalPanel } from '@/utils/panelSourceResolution'
 
 import type { DamageCalcResult } from '@/utils/damageCalc'
@@ -35,13 +34,7 @@ import {
   normalizeDamageEnemyInput,
   type DamageEnemyInput,
 } from '@/utils/enemyResistance'
-import {
-  DAMAGE_EVENT_KIND_OPTIONS,
-  disorderLabelFromResult,
-} from '@/utils/damageEvent'
-import { type HitLine, type ResolvedHit } from '@/utils/resolvedHit'
-
-import { type HitEvalCacheEntry } from '@/utils/hitEvalCache'
+import type { ResolvedHit } from '@/utils/resolvedHit'
 
 import {
   normalizeExtraGains,
@@ -63,6 +56,7 @@ const emptyBangboo: BangbooBuffDoc = {
 }
 
 const props = defineProps<{
+  arcade?: boolean
   flowCalculationRuntime?: BuffCalculationRuntime
   configurationCalculationRuntime?: BuffCalculationRuntime
   teamSlots: TeamSlot[]
@@ -91,13 +85,10 @@ const props = defineProps<{
    */
   slotPanels?: Record<string, AgentPanelSources>
   /** 转模增益角色局外面板（仅转模来源属性），key = agentId */
-  convertSlotPanels?: ConvertSlotPanels
   slotBuffSelections?: MultiSlotBuffSelection | null
   staggerPhase?: import('@/types/calculator').StaggerPhase
-  /** 流程展开后的结算列表，来自 resolveFlow */
+  /** 正式出招事件，来自 resolveFlow */
   hits?: ResolvedHit[]
-  /** 准备招式的单次预览，不计入流程总伤 */
-  previewHits?: ResolvedHit[]
   /** 为 true 时跳过伤害事件汇总等非必要重算（如最优词条模式） */
   calcSuspended?: boolean
   /** 环境 / 场地 Buff（危局全局、Boss 场地、防卫房间） */
@@ -119,23 +110,10 @@ const extraGains = defineModel<ExtraBuffGain[]>('extraGains', { default: () => [
 const emit = defineEmits<{
   /** 只传变化的那些 agentId（补丁），页级按 key 合并。**当前组件内无 emit 点**，保留声明以对齐页级接线 */
   'update:slotPanels': [patch: Record<string, AgentPanelSources>]
-  /**
-   * 当前组件内已无 emit 点（换人自动刷新转模面板已删除——面板只有「确定导入」能写，
-   * 见 dev-docs/calculator/affixes/affix-calc-manual.md §1.2；旧数据经页级接线读回），保留声明以对齐页级接线。
-   */
-  'update:convertSlotPanels': [value: ConvertSlotPanels]
   'update:hitDamages': [value: Record<string, number>]
   'update:hitCalcResults': [value: Record<string, DamageCalcResult>]
 }>()
 
-/**
- * 基础伤害来源：**页级共享**（`v-model:baseDamageSource`）。
- *
- * 原先两个 section 各存一份，同一个概念在两处可各选各的；招式流程三选项要求
- * 「同一份配置只对应一份面板」，因此收到页级（也让页级签名能覆盖它）。
- */
-const baseDamageSource = defineModel<BaseDamageSource>('baseDamageSource', { default: 'atk' })
-const damageEventSummary = ref<{ lines: HitLine[]; grandTotal: number } | null>(null)
 const HIT_RESULT_DEBOUNCE_MS = 80
 let hitSummarySyncTimer: ReturnType<typeof setTimeout> | null = null
 /**
@@ -230,7 +208,7 @@ const resolvedActiveSlotPanels = computed<Record<string, PanelStats>>(() => {
 const isAffixMode = computed(() => props.calcMode === 'affix')
 
 /**
- * 当前角色**没有面板**（两份都没数据，也没有转模部分面板）。
+ * 当前角色**没有面板**（两份都没数据）。
  *
  * 这时计算拿到的是一份空面板（全 0）→ 不出伤害。给界面一句提示，别让人对着 0 猜
  * （「没点导入就没有面板」+「没有面板就没有伤害」= 所有者口径 2026-09-12）。
@@ -238,8 +216,7 @@ const isAffixMode = computed(() => props.calcMode === 'affix')
 const mainPanelMissing = computed(() => {
   const id = mainAgent.value?.id
   if (!id) return false
-  if (resolveActivePanel(props.slotPanels?.[id])) return false
-  return !props.convertSlotPanels?.[id]
+  return !resolveActivePanel(props.slotPanels?.[id])
 })
 
 const isMbMainAgent = computed(() => mainAgent.value?.profession === MB_PROFESSION)
@@ -252,12 +229,6 @@ const selectedBangboo = computed(
     emptyBangboo,
 )
 
-const effectiveBaseDamageSource = computed<BaseDamageSource>(() => {
-  if (isMbMainAgent.value) return 'pierce'
-  if (isFengYuMainAgent.value) return 'def'
-  return baseDamageSource.value
-})
-
 const convertAttrDefaults = computed<Partial<Record<CharacterAttrKey, number>>>(() =>
   globalCalculationRuntime.value.getConfigurationInputs(mainSlotIndex.value, 'global').attrDefaults,
 )
@@ -267,7 +238,6 @@ const convertAttrDefaults = computed<Partial<Record<CharacterAttrKey, number>>>(
  *
  * 没有面板记录时给**空面板**（全 0），不给占位毕业面板、也不拿 live 编辑器顶替：
  * 没有面板就不该算出伤害（所有者口径 2026-09-12）。
- * 转模角色走 `convertSlotPanels`（转模面板维持现状，不属于「面板导入」那条线）。
  *
  * 解析顺序已收敛到 `utils/panelSourceResolution.ts`（计算链路收敛 Spec §2.1），
  * 这里只负责从响应式来源取值，不再维护第二份分支。
@@ -276,9 +246,8 @@ function resolveExternalPanelForSlotIndex(slotIndex: number): PanelStats {
   return resolveSlotExternalPanel({
     slotIndex,
     teamSlots: props.teamSlots,
-    // 来源已由 `resolvedActiveSlotPanels` 解完：这里只按「激活 → 转模部分 → 空」取
+    // 来源已由 `resolvedActiveSlotPanels` 解完：这里只按「激活 → 空」取
     activeSlotPanels: resolvedActiveSlotPanels.value,
-    convertSlotPanels: props.convertSlotPanels,
   })
 }
 
@@ -311,7 +280,7 @@ function displayExternalPanelForSlot(slotIndex: number): PanelStats {
  * 用全局 PanelCalcContext（行级例外恒为 null）解析，不产出任何实际贡献。
  */
 function getConfigurationParametersForSlot(slotIndex: number, rowOverride?: FlowBuffOverride | null): Record<string, ResolvedEffectParameters> {
-  return globalCalculationRuntime.value.getConfigurationInputs(slotIndex, rowOverride ? 'group' : 'global', rowOverride).configurationParameters
+  return globalCalculationRuntime.value.getConfigurationInputs(slotIndex, rowOverride ? 'unavailable' : 'global', rowOverride).configurationParameters
 }
 
 function getAttrDefaultsForSlot(slotIndex: number) {
@@ -330,7 +299,7 @@ function getPanelSourceValuesBySlot(
 ) {
   if (hit) return getEventBuffPreviewInputs(slotIndex, hit, rowOverride).panelSourceValuesBySlot ?? {}
   void skillContext
-  return globalCalculationRuntime.value.getConfigurationInputs(slotIndex, rowOverride ? 'group' : 'global', rowOverride).panelSourceValuesBySlot ?? {}
+  return globalCalculationRuntime.value.getConfigurationInputs(slotIndex, rowOverride ? 'unavailable' : 'global', rowOverride).panelSourceValuesBySlot ?? {}
 }
 
 function getEventBuffPreviewInputs(slotIndex: number, hit: ResolvedHit, rowOverride?: FlowBuffOverride | null) {
@@ -344,13 +313,6 @@ function getEventBuffPreviewInputs(slotIndex: number, hit: ResolvedHit, rowOverr
  * 不拿角色基础面板或另一份面板顶替（所有者口径 2026-09-12：空就是空，界面提示去录入）——
  * 凭空造一份会让用户以为面板已经配好，还会被当成真数据写盘。
  */
-
-function applyAgentBaseToExternalPanel(base: PanelStats | AgentBuffDoc['basePanel']) {
-  applyAgentBaseToPanelStats(externalPanel, base)
-}
-
-
-
 
 const slotBuffSelectionsSignature = computed(() =>
   JSON.stringify(props.slotBuffSelections ?? {}),
@@ -371,21 +333,6 @@ function syncLivePanelFromCommitted() {
     Object.assign(externalPanel, createDefaultExternalPanel(), saved)
   }
 }
-
-watch(
-  [isMbMainAgent, isFengYuMainAgent],
-  ([isMb, isFengYu], [prevMb, prevFengYu]) => {
-    if (isMb) {
-      baseDamageSource.value = 'pierce'
-    } else if (isFengYu) {
-      baseDamageSource.value = 'def'
-    } else if (prevMb || prevFengYu) {
-      // 从命破/锋御切回普通职业：必须复位，否则残留 def/pierce 会让普通角色拿错基础伤害
-      baseDamageSource.value = 'atk'
-    }
-  },
-  { immediate: true },
-)
 
 /** 读盘/恢复方案时禁止换人 watch 把词条主属性、局外面板冲成默认值 */
 let suppressRestoreResets = 0
@@ -431,12 +378,6 @@ watch(
         Object.assign(externalPanel, createDefaultExternalPanel(), savedAnomaly)
         return
       }
-      const savedConvert = props.convertSlotPanels?.[newId]
-      if (savedConvert && Object.keys(savedConvert).length > 0) {
-        applyAgentBaseToExternalPanel(mainAgent.value.basePanel)
-        applyConvertPartialToExternalPanel(savedConvert, externalPanel)
-        return
-      }
       // 没有任何存着的面板：保持空（不拿角色基础面板充数，界面提示去录入）
       return
     }
@@ -447,12 +388,6 @@ watch(
       return
     }
 
-    const savedConvert = props.convertSlotPanels?.[newId]
-    if (savedConvert && Object.keys(savedConvert).length > 0) {
-      Object.assign(externalPanel, createExternalPanelFromAgentBase(mainAgent.value.basePanel))
-      applyConvertPartialToExternalPanel(savedConvert, externalPanel)
-      return
-    }
 
     // 换到的人没有任何面板：清空，等用户去「导入」录入
     Object.assign(externalPanel, createDefaultExternalPanel())
@@ -480,13 +415,10 @@ const calculationContextInput = computed(() => ({
     mainSlotIndex: mainSlotIndex.value,
     driveDiscMainStats: affixDriveDiscMainStats,
     enemyInput: enemyInput.value,
-    baseDamageSource: effectiveBaseDamageSource.value,
     extraGains: extraGains.value,
-    buffSelection: resolveBuffSelectionForSlot(props.slotBuffSelections, mainSlotIndex.value),
     slotBuffSelections: props.slotBuffSelections,
     activeSlotPanels: resolvedActiveSlotPanels.value,
-    convertSlotPanels: props.convertSlotPanels,
-    // 非当前编辑槽位沿用本组件那份解析（激活面板 → 转模部分面板 → 空面板），
+    // 非当前编辑槽位沿用本组件那份解析（激活面板 → 空面板），
     // 与改造前逐位一致（引擎默认解析的回落不同，不能让它接管）
     hits: props.hits,
     triggerAnomalyAgentId: props.triggerAnomalyAgentId,
@@ -499,74 +431,10 @@ const globalCalculationRuntime = computed(() => props.configurationCalculationRu
   staggerPhase: props.staggerPhase, globalDamageKind: props.damageKind,
 }))
 const hitCalcGlobalSignature = computed(() => props.flowCalculationRuntime?.signature ?? '')
-/** 准备招式的单次预览行（只用于上报，不参与流程总伤） */
-const previewHitLineById: Record<string, HitLine> = {}
-
-function buildHitLine(
-  hit: ResolvedHit,
-  entry: HitEvalCacheEntry,
-  resolveOwnerName?: (hit: ResolvedHit) => string | undefined,
-): HitLine {
-  const kindLabel =
-    DAMAGE_EVENT_KIND_OPTIONS.find((item) => item.id === hit.skill.damageType)?.label ??
-    hit.skill.damageType
-  const suffix =
-    hit.skill.damageType === 'disorder'
-      ? `（${disorderLabelFromResult(entry.result)}）`
-      : ''
-  const ownerName = resolveOwnerName?.(hit)
-  return {
-    hit,
-    perHit: entry.perHit,
-    total: entry.total,
-    label: `${kindLabel}${suffix}`,
-    displayName: `${ownerName ? `${ownerName} · ` : ''}${hit.skill.name}${suffix}`,
-    result: entry.result,
-  }
-}
-
-function syncHitSummary(
-  hits: ResolvedHit[] | undefined,
-  resolveOwnerName?: (hit: ResolvedHit) => string | undefined,
-  options?: { usePerHit?: boolean },
-) {
-  const list = hits ?? []
-  const lines: HitLine[] = []
-  let grandTotal = 0
-
-  for (const hit of list) {
-    const entry = props.flowCalculationRuntime?.getHitNumbers(hit)
-    if (!entry) continue
-
-    const line = buildHitLine(hit, entry, resolveOwnerName)
-    lines.push(line)
-    grandTotal += options?.usePerHit ? line.perHit : line.total
-  }
-
-  return { lines, grandTotal }
-}
-
-function emitHitMaps() {
-  if (props.calcSuspended || !damageCalcEnabled.value) return
-  const map: Record<string, number> = {}
-  const results: Record<string, DamageCalcResult> = {}
-  // 流程 hit 计入总伤；准备招式只发单次预览，不进伤害结果汇总
-  for (const line of damageEventSummary.value?.lines ?? []) {
-    map[line.hit.id] = line.total
-    results[line.hit.id] = line.result
-  }
-  for (const line of Object.values(previewHitLineById)) {
-    map[line.hit.id] = line.perHit
-    results[line.hit.id] = line.result
-  }
-  emit('update:hitDamages', map)
-  emit('update:hitCalcResults', results)
-}
 
 watch(
   [
     () => props.hits,
-    () => props.previewHits,
     hitCalcGlobalSignature,
     // 招式流程三选项切换：换面板必须重算（缓存键里含面板，换来源即换键）
     () => props.skillFlowMainExternalOverride,
@@ -589,25 +457,9 @@ watch(
     hitSummarySyncTimer = setTimeout(() => {
       hitSummarySyncTimer = null
       if (props.calcSuspended || !damageCalcEnabled.value) return
-      const hits = props.hits
-      damageEventSummary.value = hits?.length
-        ? syncHitSummary(
-            hits,
-            (hit) => props.agents.find((item) => item.id === hit.ownerAgentId)?.name,
-          )
-        : { lines: [], grandTotal: 0 }
-      const previewHits = props.previewHits
-      for (const key of Object.keys(previewHitLineById)) delete previewHitLineById[key]
-      if (previewHits?.length) {
-        for (const line of syncHitSummary(
-          previewHits,
-          (hit) => props.agents.find((item) => item.id === hit.ownerAgentId)?.name,
-          { usePerHit: true },
-        ).lines) {
-          previewHitLineById[line.hit.id] = line
-        }
-      }
-      emitHitMaps()
+      const { map, results } = evaluateFlowHitMaps(props.flowCalculationRuntime, props.hits)
+      emit('update:hitDamages', map)
+      emit('update:hitCalcResults', results)
     }, HIT_RESULT_DEBOUNCE_MS)
   },
   { immediate: true },
@@ -653,7 +505,6 @@ const teamWengineNotes = computed(() =>
 
 function getSnapshot(): DamageCalcPanelSnapshot {
   return {
-    baseDamageSource: baseDamageSource.value,
     externalPanel: { ...externalPanel },
     // 只做完整深拷贝：不归一化、不清零、不丢弃（Spec §3.2 第 4 项）
     extraGains: serializeExtraGains(extraGains.value),
@@ -670,13 +521,8 @@ function dismissExtraGainsNotice() {
 
 function loadSnapshot(
   snapshot: DamageCalcPanelSnapshot | DamageCalcSchemePanelSnapshot,
-  options?: { preserveBaseDamageSource?: boolean; isRestoreReplay?: boolean },
+  options?: { isRestoreReplay?: boolean },
 ) {
-  // baseDamageSource 属于计算器内部公式入口；方案快照不应影响它。
-  // 只有在恢复“工作草稿”（需要沿用当前页运行时状态）时才保留。
-  if (options?.preserveBaseDamageSource && snapshot.baseDamageSource) {
-    baseDamageSource.value = snapshot.baseDamageSource
-  }
   Object.assign(externalPanel, createDefaultExternalPanel(), snapshot.externalPanel)
   loadAffixFromCurrentSlot()
   // 恢复是**唯一的丢弃点**：一次归一化同时拿到合法卡片与丢弃数（Spec §6 第 3、6 项）
@@ -693,13 +539,13 @@ function loadSnapshot(
 }
 
 /** 导入草稿等场景：用指定局外 + 当前增益上下文实时算局内 */
-function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats | null {
+function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots = props.teamSlots): PanelStats | null {
   const index = slotIndex ?? mainSlotIndex.value
   if (index < 0 || index >= props.teamSlots.length) return null
   try {
-    const agentId = props.teamSlots[index]?.agentId
+    const agentId = teamSlots[index]?.agentId
     const activeSlotPanels = { ...resolvedActiveSlotPanels.value, ...(agentId ? { [agentId]: fillPanelStatsDefaults(external) } : {}) }
-    return createBuffCalculationRuntime({ contextInput: { ...calculationContextInput.value, activeSlotPanels },
+    return createBuffCalculationRuntime({ contextInput: { ...calculationContextInput.value, teamSlots, activeSlotPanels },
       externalPanelPolicy: 'configured', mainExternal: null, sourceExtraGains: [], staggerPhase: props.staggerPhase,
       globalDamageKind: props.damageKind,
     }).getGlobalPanelStages(index).finalBreakdown.finalPanel
@@ -737,7 +583,6 @@ defineExpose({
     void slotExternalPanelsMap.value
     void resolvedActiveSlotPanels.value
     void props.slotPanels
-    void props.convertSlotPanels
     void extraGains.value
     void props.bangbooRefine
     void selectedBangboo.value.id
@@ -769,12 +614,13 @@ defineExpose({
           伤害计算
           <InfoTip
             label="伤害计算说明"
-            text="全队局外 / 词条 / 局内面板请在「导入」中录入与查看；悬停顶部槽位可预览局外与局内（随 Buff 增益实时更新）。此处仅结算伤害结果。"
+            :text="arcade ? '在顶部点「编辑」录入或查看面板。悬停角色槽位可预览局外与局内面板。' : '全队局外 / 词条 / 局内面板请在「导入」中录入与查看；悬停顶部槽位可预览局外与局内（随 Buff 增益实时更新）。此处仅结算伤害结果。'"
           />
         </h2>
         <!-- 没面板就不出伤害（所有者口径 2026-09-12）：给一句提示，别让人对着 0 猜 -->
         <p v-if="mainPanelMissing" class="section-desc panel-missing-hint" role="status">
-          当前角色还没有面板（局外面板为 0，伤害不计算）——请点顶部「导入」录入或截图识别后「确定导入」。
+          <template v-if="arcade">当前角色还没有面板，请点顶部「编辑」，录入或截图识别后点「确认修改」。</template>
+          <template v-else>当前角色还没有面板（局外面板为 0，伤害不计算）——请点顶部「导入」录入或截图识别后「确定导入」。</template>
         </p>
       </div>
     </header>
@@ -791,13 +637,6 @@ defineExpose({
     </p>
 
     <p v-if="teamSummary" class="team-summary">{{ teamSummary }}</p>
-    <p v-if="isMbMainAgent" class="mb-hint">
-      当前角色为命破：基础伤害来源固定为贯穿力，防御区固定为 1。
-    </p>
-    <p v-else-if="isFengYuMainAgent" class="mb-hint">
-      当前角色为锋御：基础伤害来源固定为防御力，走锐化公式（锐爆区，暴击率可至
-      200%）。
-    </p>
 
     <details v-if="teamWengineNotes.length" class="team-notes team-wengine-notes">
       <summary class="team-notes-title">查看队伍音擎注释</summary>
@@ -810,15 +649,7 @@ defineExpose({
       </article>
     </details>
 
-    <div class="grid four meta-grid">
-      <label class="field">
-        <span>基础伤害来源</span>
-        <select v-model="baseDamageSource" :disabled="isMbMainAgent || isFengYuMainAgent">
-          <option value="atk">攻击力</option>
-          <option value="def">防御力</option>
-          <option value="pierce">贯穿力</option>
-        </select>
-      </label>
+    <div class="grid three meta-grid">
       <label class="field">
         <span>当前角色</span>
         <input :value="mainAgent?.name ?? '未选择'" type="text" readonly />
@@ -832,9 +663,6 @@ defineExpose({
         <input :value="`精${bangbooRefine}`" type="text" readonly />
       </label>
     </div>
-
-    <!-- 父页可插入招式流程等：构图上落在面板区与伤害结果之间 -->
-    <slot name="after-setup" />
 
   </section>
 </template>
@@ -892,8 +720,7 @@ defineExpose({
   color: #f0d7a2;
 }
 
-.team-summary,
-.mb-hint {
+.team-summary {
   margin: 0 0 0.85rem;
   padding: 0.55rem 0.75rem;
   border-radius: 10px;
@@ -901,11 +728,6 @@ defineExpose({
   border: 1px solid #2d323a;
   font-size: 0.8rem;
   color: #b7c0cd;
-}
-
-.mb-hint {
-  border-color: #5a4a31;
-  color: #d8c39a;
 }
 
 .team-notes {
@@ -965,8 +787,8 @@ defineExpose({
   gap: 0.55rem;
 }
 
-.grid.four {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+.grid.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .field-span-all {
@@ -1397,7 +1219,7 @@ defineExpose({
     grid-template-columns: 1fr;
   }
 
-  .grid.four,
+  .grid.three,
   .result-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1427,7 +1249,7 @@ defineExpose({
     padding: 0.75rem;
   }
 
-  .grid.four,
+  .grid.three,
   .result-grid {
     grid-template-columns: 1fr;
   }

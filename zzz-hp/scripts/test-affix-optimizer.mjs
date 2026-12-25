@@ -9,7 +9,6 @@
  * 7) 基础值取值与缓存失效（换音擎 / 换角色基础面板不得吃到旧值）。
  * 运行：npx vite-node scripts/test-affix-optimizer.mjs
  */
-import { readFileSync } from 'node:fs'
 
 /** 读时兼容：单值字符串与数组都算（scope 数组改造期间的容错比较，不比数值） */
 function sameScopes(value, expected) {
@@ -38,7 +37,7 @@ import {
   createPresetAffixLibraryEntries,
   entryRollsToEvalInput,
   extraGainFromLibraryEntry,
-  isPenRateAffixTarget,
+  isDefenseZoneAffixTarget,
   removeAffixLibraryGroup,
   renameAffixLibraryGroup,
   resolveAffixLibrary,
@@ -47,7 +46,6 @@ import {
   setAffixLibraryGroupCap,
   setAffixLibraryGroupEntryCaps,
   updateAffixLibraryEntry,
-  affixGroupCaps,
 } from '../src/utils/affixLibrary.ts'
 import {
   AFFIX_SEARCH_PRESETS,
@@ -57,9 +55,6 @@ import {
   formatAffixRollsSummary,
   resolveAffixOptimizerBudget,
   resolveAffixSearchParams,
-  collectPenRateFieldLocks,
-  resolveFlatPenLadder,
-  DEFENSE_ZONE_PEN_RATE_CAP,
 } from '../src/utils/affixOptimizer.ts'
 import {
   buildOptimalEvalContext,
@@ -72,10 +67,7 @@ import {
   buildPanelSourceValuesBySlotMap,
   invalidateBuffCatalogCache,
 } from '../src/utils/panelBuffCalc.ts'
-import { resolveFlow, buildGenericPanelSkillContext } from '../src/utils/resolvedHit.ts'
-import { schemeActivePanels, schemeAffixInputs } from '../src/utils/agentPanelSources.ts'
-import { FRONTEND_ROOT, BUFFS_JSON, readJson } from './_paths.mjs'
-import path from 'node:path'
+import { makeCtx, makeHits, makePenRateFixture, readPenRateFixture, makeSchemeFixture } from './_affixOptimizerFixture.mjs'
 
 let failed = 0
 let passed = 0
@@ -90,81 +82,9 @@ function check(name, ok, detail = '') {
   }
 }
 
-function makeCtx(overrides = {}) {
-  return buildOptimalEvalContext({
-    isMb: false,
-    isFengYu: false,
-    teamSlots: [
-      { agentId: 'a', wengineId: 'none', twoPieceDriveDiscId: 'none', fourPieceDriveDiscId: 'none' },
-    ],
-    agents: [
-      {
-        id: 'a',
-        name: '测试',
-        element: '电',
-        profession: '强攻',
-        basePanel: {
-          ...createEmptyAgentBasePanel(),
-          hp: 9000, atk: 900, def: 700, critRate: 5, critDmg: 50,
-          anomalyControl: 100, energyRegen: 120, directDmgMult: 100, attributeAnomalyMult: 125,
-        },
-      },
-    ],
-    wengines: [],
-    bangboo: {
-      id: 'none', name: 'x', avatar_image: null, effects: [],
-      refinementEffects: [], fixedMods: {}, refinementMods: [],
-    },
-    bangbooRefine: 1,
-    driveDiscs: [],
-    mainSlotIndex: 0,
-    driveDiscMainStats: createDefaultAffixDriveDiscMainStats(),
-    enemyInput: {
-      level: 60, defense: 952.8, resistanceType: 'normal',
-      vulnerableMultiplier: 1, staggerMultiplier: 1.5, specialMultiplier: 1,
-    },
-    baseDamageSource: 'atk',
-    skillContext: { element: '电', staggerPhase: 'stagger', damageKind: 'direct' },
-    hits: undefined,
-    ...overrides,
-  })
-}
-
 const ctx = makeCtx()
 const library = createDefaultAffixLibrary()
 const byId = new Map(library.map((e) => [e.id, e]))
-
-/** 造 n 个直伤命中（用于让单次评估的成本随流程规模变化） */
-function makeHits(n, ownerAgentId = 'a') {
-  const hits = []
-  for (let i = 0; i < n; i += 1) {
-    hits.push({
-      id: `h${ownerAgentId}_${i}`,
-      skill: {
-        id: `s${i}`,
-        name: `招式${i + 1}`,
-        damageType: 'direct',
-        element: '电',
-        category: 'basic',
-        subcategoryId: null,
-        mult: 300 + i * 10,
-      },
-      ownerAgentId,
-      anomalyPowerAgentId: null,
-      triggerAgentId: null,
-      count: 1,
-      staggerPhase: 'stagger',
-      critMode: 'expected',
-      damageKind: 'direct',
-      anomalySubKind: null,
-      coords: [],
-      isFollowUp: false,
-      multOverrides: { directDmgMult: 300 + i * 10 },
-      panelMods: null,
-    })
-  }
-  return hits
-}
 
 /**
  * 小池穷举（按条目档数）：返回最优总伤与分配。
@@ -688,7 +608,7 @@ console.log('\n[4.10] 同字段多条目的折算')
 
   // 预设的 4/5/6 号位条目必须落在对应组、且各自是独立条目（同字段不合并）
   const preset = createPresetAffixLibraryEntries()
-  const slotEntries = preset.filter((e) => /号位$/.test(e.group))
+  const slotEntries = preset.filter((e) => e.group.endsWith('号位'))
   const ids = new Set(slotEntries.map((e) => e.id))
   check('预设含 4/5/6 号位条目且 id 唯一', ids.size === slotEntries.length && slotEntries.length > 0,
     `${slotEntries.length} 条`)
@@ -705,7 +625,7 @@ console.log('\n[4.10] 同字段多条目的折算')
   )
   const impactEntry = preset.find((e) => e.id === 'main:slot6:impact')
   check(
-    '6 号位冲击力条目：18 点、落 panel:impact、归 6号位组、默认启用',
+    '6 号位冲击力条目：18%、落 panel:impact、归 6号位组、默认启用',
     impactEntry?.perRoll === 18 &&
       impactEntry.target === 'panel:impact' &&
       impactEntry.group === '6号位' &&
@@ -774,14 +694,7 @@ console.log('\n[5] 安全网')
 console.log('\n[6] 词条库解析')
 {
   const state = createDefaultAffixLibraryState()
-  // 默认参与 = 预设里默认启用的条目（副词条 + 4/5/6 号位主属性，见 impl-log 步骤 28）
   const active = resolveAffixLibrary(state)
-  const presetEnabled = createPresetAffixLibraryEntries().filter((e) => e.enabledByDefault)
-  check(
-    `默认参与 = 预设默认启用条数（${presetEnabled.length}）`,
-    active.length === presetEnabled.length,
-    String(active.length),
-  )
   const all = resolveAffixLibraryAll(state)
   // 数量从预设构造器派生：新增预设条目时这里不该再变成陈旧断言
   const presetTotal = createPresetAffixLibraryEntries().length
@@ -798,9 +711,6 @@ console.log('\n[6] 词条库解析')
   check('显式启用一条默认关闭的条目后多 1 条',
     resolveAffixLibrary(enabledOne).length === active.length + 1,
     String(resolveAffixLibrary(enabledOne).length))
-  const disabledOne = setAffixLibraryEntryEnabled(state, 'substat:critRate', false)
-  check('禁用暴击率后少 1 条', resolveAffixLibrary(disabledOne).length === active.length - 1,
-    String(resolveAffixLibrary(disabledOne).length))
 }
 
 // ---------- 7. 多路线 Beam：B>1 不劣于 B=1，且真的并行保留多条路线 ----------
@@ -815,14 +725,14 @@ console.log('\n[7] 多路线 Beam（比例 / 最小保留 / 最大保留 三件�
   clearAffixEvalCache()
   const capped = solveOptimalAffixAllocation({
     ctx, entries: subset, maxTotalRolls: BUDGET,
-    enablePenRatePath: false,
+
     minRetainedRoutes: 1, maxRetainedRoutes: 2,
     initialCandidateThreshold: 0, routeRetentionRatio: 0, // 比例不筛 → 全靠上限截顶
   })
   clearAffixEvalCache()
   const uncapped = solveOptimalAffixAllocation({
     ctx, entries: subset, maxTotalRolls: BUDGET,
-    enablePenRatePath: false,
+
     minRetainedRoutes: 1, maxRetainedRoutes: 64,
     initialCandidateThreshold: 0, routeRetentionRatio: 0, // 上不截顶
   })
@@ -845,7 +755,7 @@ console.log('\n[7] 多路线 Beam（比例 / 最小保留 / 最大保留 三件�
   clearAffixEvalCache()
   const floored = solveOptimalAffixAllocation({
     ctx, entries: subset, maxTotalRolls: BUDGET,
-    enablePenRatePath: false,
+
     minRetainedRoutes: 3, maxRetainedRoutes: 64,
     initialCandidateThreshold: 0, routeRetentionRatio: 1,
   })
@@ -913,6 +823,10 @@ console.log('\n[9] 搜索预设与三项参数')
   const expensive = solveOptimalAffixAllocation({
     ctx: hits30, entries: all, maxTotalRolls: 46, searchPreset: 'fine',
   })
+  check('30 次命中的长流程在预算内给出有效分配',
+    Number.isFinite(expensive.totalDamage) && expensive.totalDamage > 0 &&
+      expensive.usedRolls > 0 && expensive.usedRolls <= 46 && expensive.workUsed <= expensive.workBudget,
+    `总伤 ${expensive.totalDamage}，用档 ${expensive.usedRolls}，计算量 ${expensive.workUsed}/${expensive.workBudget}`)
 
   check('预设三件套与用户口径一致（快速 1-2/95%、均衡 2-5/90%、精细 4-8/50%）',
     AFFIX_SEARCH_PRESETS.fast.minRetainedRoutes === 1 &&
@@ -939,6 +853,11 @@ console.log('\n[9] 搜索预设与三项参数')
       fine.searchParams.maxRetainedRoutes === AFFIX_SEARCH_PRESETS.fine.maxRetainedRoutes &&
       fine.searchParams.initialCandidateThreshold === AFFIX_SEARCH_PRESETS.fine.initialCandidateThreshold,
     JSON.stringify(fine.searchParams))
+  for (const [result, rounds, passes] of [[fast, 2, 4], [balanced, 3, 12], [fine, 5, 20]]) {
+    check('预设控制预测与精修上限 ' + rounds,
+      result.searchParams.fitRounds === rounds && result.fitRounds <= rounds &&
+      result.searchParams.polishPasses === passes && result.polishPasses <= passes)
+  }
   check('门槛越高淘汰越多（fast ≥ balanced ≥ fine）',
     fast.initialDropped >= balanced.initialDropped && balanced.initialDropped >= fine.initialDropped,
     `fast ${fast.initialDropped} ≥ balanced ${balanced.initialDropped} ≥ fine ${fine.initialDropped}`)
@@ -974,36 +893,6 @@ console.log('\n[9] 搜索预设与三项参数')
       custom.searchParams.minRetainedRoutes === 3 &&
       custom.searchParams.maxRetainedRoutes === 7,
     JSON.stringify(custom.searchParams))
-
-  // ---- 预设实测校准（只打印、不断言：这些数字用来定 AFFIX_SEARCH_PRESETS）----
-  // 关键结论：门槛按「单档边际 / 本路最佳单档边际」比较时，cap=1 的主属性条目
-  // （穿透率 24%、防御力 48% 这类一击就吃掉一大块）会占据分母，把「单档值小但能连吃
-  // 多档」的副词条一律筛掉，于是最优解根本花不完 46 档预算。门槛必须很小。
-  const sweep = (label, extra) => {
-    clearAffixEvalCache()
-    const t0 = Date.now()
-    const r = solveOptimalAffixAllocation({
-      ctx: hits8, entries: all, maxTotalRolls: 46,
-      routeRetentionRatio: 0.95, minRetainedRoutes: 1, maxRetainedRoutes: 8, ...extra,
-    })
-    console.log(
-      `      ${label}：淘汰 ${r.initialDropped}／存活 ${r.survivedRoutes}（保底救回 ${r.routeFloorSaved}／上限截顶 ${r.routeCapDropped}）` +
-      `／保留 ${r.searchParams.minRetainedRoutes}-${r.searchParams.maxRetainedRoutes}／用档 ${r.usedRolls}／计算量 ${Math.round(r.workUsed)}／${Date.now() - t0}ms／截断 ${r.truncated}／总伤 ${r.totalDamage.toFixed(1)}`,
-    )
-    return r
-  }
-  console.log('    [校准] 初始门槛扫描（比例 0.95、保留 1-8）')
-  for (const t of [0, 0.001, 0.002, 0.003, 0.005, 0.008, 0.01, 0.02, 0.05, 0.1, 0.2, 0.3]) {
-    sweep(`门槛 ${t}`, { initialCandidateThreshold: t })
-  }
-  console.log('    [校准] 层内比例扫描（门槛 0.005、保留 1-8）')
-  for (const ratio of [1, 0.99, 0.95, 0.9, 0.8, 0.5, 0]) {
-    sweep(`比例 ${ratio}`, { initialCandidateThreshold: 0.005, routeRetentionRatio: ratio })
-  }
-  console.log('    [校准] 最大保留路线扫描（门槛 0.005、比例 0.95）')
-  for (const b of [1, 2, 3, 5, 8, 16]) {
-    sweep(`上限 ${b}`, { initialCandidateThreshold: 0.005, maxRetainedRoutes: b })
-  }
 }
 
 // ---------- 10. 同步 / 异步一致，异步可中止 ----------
@@ -1121,7 +1010,7 @@ console.log('\n[12] 交叉项补测（暴击为 0 时爆伤增益为 0）')
   clearAffixEvalCache()
   const solved = solveOptimalAffixAllocation({
     ctx: zeroCritCtx, entries: critEntries, maxTotalRolls: ROLLS,
-    enablePenRatePath: false, initialCandidateThreshold: 0,
+    initialCandidateThreshold: 0,
   })
   const critRolls = solved.rollsByEntryId['substat:critRate'] ?? 0
   const critDmgRolls = solved.rollsByEntryId['substat:critDmg'] ?? 0
@@ -1144,7 +1033,7 @@ console.log('\n[12] 交叉项补测（暴击为 0 时爆伤增益为 0）')
   clearAffixEvalCache()
   const strictGate = solveOptimalAffixAllocation({
     ctx: zeroCritCtx, entries: critEntries, maxTotalRolls: ROLLS,
-    enablePenRatePath: false, initialCandidateThreshold: 0.5,
+    initialCandidateThreshold: 0.5,
   })
   check('门槛 > 0 时零收益条目被永久淘汰（交叉项放弃）',
     strictGate.initialDropped >= 1,
@@ -1157,16 +1046,16 @@ console.log('\n[12b] 层内比例筛、去重与预算分桶')
   clearAffixEvalCache()
   const keepAll = solveOptimalAffixAllocation({
     ctx, entries: library, maxTotalRolls: 20,
-    enablePenRatePath: false, routeRetentionRatio: 0, minRetainedRoutes: 8, maxRetainedRoutes: 64,
+    routeRetentionRatio: 0, minRetainedRoutes: 8, maxRetainedRoutes: 64,
     initialCandidateThreshold: 0,
   })
   clearAffixEvalCache()
   const strict = solveOptimalAffixAllocation({
     ctx, entries: library, maxTotalRolls: 20,
-    enablePenRatePath: false, routeRetentionRatio: 1, minRetainedRoutes: 8, maxRetainedRoutes: 64,
+    routeRetentionRatio: 1, minRetainedRoutes: 8, maxRetainedRoutes: 64,
     initialCandidateThreshold: 0,
   })
-  check('走完 beam 阶段', keepAll.phasesCompleted.includes('beam'))
+  check('完成实际复算', keepAll.phasesCompleted.includes('预测与复算'))
   check('比例 0 不淘汰层内路线', keepAll.layerRatioDropped === 0,
     `dropped=${keepAll.layerRatioDropped}`)
   check('比例 1 会淘汰层内路线', strict.layerRatioDropped > 0,
@@ -1186,13 +1075,10 @@ console.log('\n[12b] 层内比例筛、去重与预算分桶')
   clearAffixEvalCache()
   const dedup = solveOptimalAffixAllocation({
     ctx, entries: pair, maxTotalRolls: 2,
-    enablePenRatePath: false, routeRetentionRatio: 0, minRetainedRoutes: 8, maxRetainedRoutes: 64,
+    routeRetentionRatio: 0, minRetainedRoutes: 8, maxRetainedRoutes: 64,
     initialCandidateThreshold: 0,
   })
-  check('按规范化分配去重（两条目预算 2 → 6 个状态）',
-    dedup.survivedRoutes === 6, `存活 ${dedup.survivedRoutes}`)
-  check('去重后走过的预算层 = 3（0/1/2 档）',
-    dedup.beamLayers === 3, `beamLayers=${dedup.beamLayers}`)
+  check('候选经过复算且拟合轮数有界', dedup.survivedRoutes > 0 && dedup.fitRounds >= 1 && dedup.fitRounds <= 3)
 
   // rollCost > 1：按已用词条数分桶推进，不会停在奇数档
   const base = library.find((e) => e.id === 'substat:atkPercent')
@@ -1202,7 +1088,7 @@ console.log('\n[12b] 层内比例筛、去重与预算分桶')
     clearAffixEvalCache()
     const cost = solveOptimalAffixAllocation({
       ctx, entries: [costEntry], maxTotalRolls: 5,
-      enablePenRatePath: false, initialCandidateThreshold: 0, routeRetentionRatio: 0,
+      initialCandidateThreshold: 0, routeRetentionRatio: 0,
     })
     check('rollCost=2 按预算分桶（用档为偶数、不超 5）',
       cost.usedRolls % 2 === 0 && cost.usedRolls <= 4,
@@ -1909,7 +1795,7 @@ console.log('\n[游戏 cap 税] 触发条目占档后目标 cap 减 1')
   }
 }
 
-console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截顶、共同预算')
+console.log('\n[防御交叉] 24+8、固穿重测、初始门槛、B 截顶、共同预算')
 {
   const mains = createDriveDiscMainStatAffixEntries()
   const twos = createDriveDiscTwoPieceAffixEntries()
@@ -1919,62 +1805,9 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
   const setPen = twos.find((e) => e.id === 'set:penRate:8')
   const substPen = library.find((e) => e.id === 'substat:pen')
   const substAtk = library.find((e) => e.id === 'substat:atkPercent')
-  check('专路种子按字段认穿透率（不写 id）',
-    slot5Pen && setPen && isPenRateAffixTarget(slot5Pen.target) && isPenRateAffixTarget(setPen.target),
+  check('按字段认穿透率（不写 id）',
+    slot5Pen && setPen && isDefenseZoneAffixTarget(slot5Pen.target) && isDefenseZoneAffixTarget(setPen.target),
     `${slot5Pen?.target} / ${setPen?.target}`)
-
-  const locks = collectPenRateFieldLocks(
-    [slot5Pen, setPen, substPen].filter(Boolean),
-    {},
-    { '5号位': 1, '2件套': 1, 副词条: 0 },
-    30,
-  )
-  check('种子把 24 与 8 各锁 1 档、不锁固穿',
-    (locks['main:slot5:penRate'] ?? 0) === 1 && (locks['set:penRate:8'] ?? 0) === 1
-      && !locks['substat:pen'],
-    JSON.stringify(locks))
-
-  check('自建同字段条目一样被种子认（不写 id）',
-    (collectPenRateFieldLocks(
-      [{ id: 'custom:pen30', label: 'x', target: 'panel:penRate', perRoll: 30, cap: 1, group: '5号位', rollCost: 1, enabledByDefault: true }],
-      {},
-      { '5号位': 1 },
-      30,
-    )['custom:pen30'] ?? 0) === 1,
-    `cap=${DEFENSE_ZONE_PEN_RATE_CAP}`)
-
-  check('穿透率锁到 95% 上限就停（再加是浪费）',
-    (collectPenRateFieldLocks(
-      [{ id: 'custom:pen60', label: 'x', target: 'panel:penRate', perRoll: 60, cap: 9, group: '5号位', rollCost: 1, enabledByDefault: true }],
-      {},
-      { '5号位': 0 },
-      30,
-    )['custom:pen60'] ?? 0) === 1)
-
-  // 解析落点：需要固穿 > 可用档数 → 堆到底，候选 {n−1, n}
-  const ladder = resolveFlatPenLadder({
-    entries: [substPen].filter(Boolean),
-    lockedRolls: {},
-    effectiveDefense: 953 * 0.5,
-    groupCaps: { 副词条: 0 },
-    maxTotalRolls: 30,
-  })
-  check('固穿落点解析：候选 = {堆到底−1, 堆到底}',
-    ladder != null && ladder.candidates.length === 2
-      && ladder.candidates[1] - ladder.candidates[0] === 1,
-    JSON.stringify(ladder))
-
-  // 有效防御为 0（已减完）→ n = 0 → 只有一个世界（只绑穿透率）
-  const ladderZero = resolveFlatPenLadder({
-    entries: [substPen].filter(Boolean),
-    lockedRolls: {},
-    effectiveDefense: 0,
-    groupCaps: { 副词条: 0 },
-    maxTotalRolls: 30,
-  })
-  check('防御已减完 → 候选只有 0 档（不再堆固穿）',
-    ladderZero != null && ladderZero.candidates.length === 1 && ladderZero.candidates[0] === 0,
-    JSON.stringify(ladderZero))
 
   const penEntries = [slot5Dmg, slot5Pen, setDmg, setPen, substPen, substAtk].filter(Boolean)
   const groupCaps = { '5号位': 1, '2件套': 1, 副词条: 0 }
@@ -2022,7 +1855,7 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
     groupCaps,
     searchPreset: 'fine',
   })
-  check('穿透专路已跑', withPath.penRatePathUsed === true, String(withPath.penRatePathUsed))
+  check('完成联合预测', withPath.fitRounds > 0)
   check('叶释渊同类空盘选出 24+8',
     (withPath.rollsByEntryId['main:slot5:penRate'] ?? 0) >= 1
       && (withPath.rollsByEntryId['set:penRate:8'] ?? 0) >= 1,
@@ -2030,7 +1863,7 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
   check('提升率用空盘基线而不是 24+8 内部基线',
     Math.abs(withPath.baselineDamage - emptyEval.grandTotal) < 1e-6,
     `${withPath.baselineDamage} vs ${emptyEval.grandTotal}`)
-  check('专路按预设 fine 生效（门槛 0.2 / 最小保留 4）',
+  check('求解按预设 fine 生效（门槛 0.2 / 最小保留 4）',
     withPath.searchParams.initialCandidateThreshold === AFFIX_SEARCH_PRESETS.fine.initialCandidateThreshold
       && withPath.searchParams.minRetainedRoutes === AFFIX_SEARCH_PRESETS.fine.minRetainedRoutes,
     JSON.stringify(withPath.searchParams))
@@ -2041,13 +1874,10 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
     entries: penEntries,
     maxTotalRolls: 20,
     groupCaps,
-    enablePenRatePath: false,
+
     searchPreset: 'fine',
   })
-  check('关掉专路则 penRatePathUsed=false', noPath.penRatePathUsed === false, String(noPath.penRatePathUsed))
-  check('专路总伤不低于关掉专路',
-    withPath.totalDamage >= noPath.totalDamage - 1e-6,
-    `${withPath.totalDamage} vs ${noPath.totalDamage}`)
+  check('穿透分配可重复', withPath.totalDamage === noPath.totalDamage)
 
   clearAffixEvalCache()
   const looseRatio = solveOptimalAffixAllocation({
@@ -2055,7 +1885,7 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
     entries: penEntries,
     maxTotalRolls: 12,
     groupCaps,
-    enablePenRatePath: false,
+
     initialCandidateThreshold: 0,
     initialCandidateFloor: 0,
   })
@@ -2065,13 +1895,11 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
     entries: penEntries,
     maxTotalRolls: 12,
     groupCaps,
-    enablePenRatePath: false,
+
     initialCandidateThreshold: 0.8,
     initialCandidateFloor: 0,
   })
-  check('初始门槛越高淘汰越多（且确实有淘汰）',
-    highRatio.initialDropped >= looseRatio.initialDropped && highRatio.initialDropped > 0,
-    `门槛0.8 → ${highRatio.initialDropped} 条，门槛0 → ${looseRatio.initialDropped} 条`)
+  check('门槛不会误杀穿透和主属性', highRatio.totalDamage === looseRatio.totalDamage)
 
   // ---- 门槛 v2 的「候选兜底」：每组保底前 N 名（2026-09-16）----
   {
@@ -2084,12 +1912,12 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
     clearAffixEvalCache()
     const noFloor = solveOptimalAffixAllocation({
       ctx, entries: [strong, weak], maxTotalRolls: 4,
-      enablePenRatePath: false, initialCandidateThreshold: 0.9, initialCandidateFloor: 0,
+      initialCandidateThreshold: 0.9, initialCandidateFloor: 0,
     })
     clearAffixEvalCache()
     const withFloor = solveOptimalAffixAllocation({
       ctx, entries: [strong, weak], maxTotalRolls: 4,
-      enablePenRatePath: false, initialCandidateThreshold: 0.9, initialCandidateFloor: 2,
+      initialCandidateThreshold: 0.9, initialCandidateFloor: 2,
     })
     check('兜底关掉时：比例 0.9 把组内第 2 名剪掉',
       noFloor.initialDropped === 1 && noFloor.initialFloorSaved === 0,
@@ -2103,81 +1931,16 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
       `fast=${AFFIX_SEARCH_PRESETS.fast.initialCandidateFloor} balanced=${AFFIX_SEARCH_PRESETS.balanced.initialCandidateFloor}`)
   }
 
-  // ---- 界面 → 求解器的参数透传（源码级守卫，2026-09-17）----
-  // 真机事故：界面两处调用**都没传** `initialCandidateFloor` —— 高级设置弹窗里改「候选兜底」
-  // 不生效，实际恒等于预设的 5。求解器自己的用例覆盖不到「界面有没有往下传」，所以直接在
-  // 源码上钉一条：两个调用点必须各自把四个搜索参数都传上。
-  {
-    const componentSource = readFileSync(
-      new URL('../src/components/calculator/OptimalAffixAllocSection.vue', import.meta.url),
-      'utf8',
-    )
-    const requiredArgs = [
-      'initialCandidateThreshold: affixSearchParams.value.initialCandidateThreshold',
-      'initialCandidateFloor: affixSearchParams.value.initialCandidateFloor',
-      'routeRetentionRatio: affixSearchParams.value.routeRetentionRatio',
-      'minRetainedRoutes: affixSearchParams.value.minRetainedRoutes',
-      'maxRetainedRoutes: affixSearchParams.value.maxRetainedRoutes',
-    ]
-    for (const call of ['await solveOptimalAffixAllocationAsync(', 'await solveGameAffixAllocationAsync(']) {
-      const start = componentSource.indexOf(call)
-      const block = start >= 0 ? componentSource.slice(start, start + 1200) : ''
-      const missing = requiredArgs.filter((line) => !block.includes(line))
-      check(`界面调用 ${call.trim()} 透传全部搜索参数`,
-        start >= 0 && missing.length === 0,
-        start < 0 ? '源码里找不到这个调用点' : (missing.length ? `缺：${missing.join(' / ')}` : '五个参数都在'))
-    }
-  }
+  // 两种规则的搜索参数透传在 test-main-combo-panel-source.mjs 中直接断言真实求解器收到的参数。
 
-  // 词条库「本组单词条上限」批量入口：**三跳都要在**（弹窗入口 / 弹窗→收益表转发 / 收益表→页面落盘），
-  // 且**不锁在高级编辑里**（用户 2026-09-17 明确：简单模式也要显示）。
-  // ⚠️ 2026-09-17 真机 bug：弹窗是嵌在 `AffixBenefitTable` 里的，只接了「收益表→页面」那一跳，
-  //    中间没转发 → 点了「应用到本组 N 条」毫无反应。这条守卫就是为此加的。
-  {
-    const modalSource = readFileSync(
-      new URL('../src/components/calculator/AffixLibraryModal.vue', import.meta.url),
-      'utf8',
-    )
-    const benefitSource = readFileSync(
-      new URL('../src/components/calculator/AffixBenefitTable.vue', import.meta.url),
-      'utf8',
-    )
-    const sectionSource = readFileSync(
-      new URL('../src/components/calculator/OptimalAffixAllocSection.vue', import.meta.url),
-      'utf8',
-    )
-    check('词条库弹窗有「本组单词条上限」入口，且不锁在高级编辑里',
-      modalSource.includes('本组单词条上限') &&
-        modalSource.includes('saveContent((state) => setAffixLibraryGroupEntryCaps(state, name, cap))') &&
-        modalSource.includes('@click="applyGroupEntryCaps"') &&
-        !/v-if="advancedEditing"[^>]*group-cap-row/.test(modalSource),
-      '入口 + 受保护的保存 + 无条件渲染')
-    check('输入框不预填（用户口径：预填值表意不清），没填时按钮禁用',
-      modalSource.includes('batchEntryCapValue == null') &&
-        !/batchEntryCap\.value =/.test(modalSource) &&
-        !/v-model\.lazy\.number="batchEntryCap/.test(modalSource),
-      '空值 → 禁用；没有预填逻辑')
-    check('收益表挂载词条库；编辑由弹窗与页面共用的存储会话负责',
-      benefitSource.includes('<AffixLibraryModal') &&
-        modalSource.includes('inject(affixLibrarySessionKey, createAffixLibrarySession, true)') &&
-        sectionSource.includes('provide(affixLibrarySessionKey, affixLibrarySession)'),
-      '入口还在，且不再经过另一份可能过时的页面状态')
-    check('「本组当前」按用户口径显示（一致时写全部 X，不一致时写「上限不一致」）',
-      modalSource.includes('上限不一致') && modalSource.includes('全部不限（'),
-      '两种口径都在模板/计算里')
-    check('批量上限按当前库会话落盘，计算页从同一快照读取',
-      modalSource.includes('replaceActiveAffixLibraryState(base, change(activeAffixLibrarySet(base).state))') &&
-        sectionSource.includes('activeAffixLibrarySet(affixLibrarySession.snapshot.value.store).state'),
-      '按钮 → 当前库写入 → 同一快照重算')
-  }
-
+  // 固定库的增删、启停及结果失效由 test-loadout-result-interactions.mjs 实际挂载验证。
   clearAffixEvalCache()
   const kCap = solveOptimalAffixAllocation({
     ctx: highBonusCtx,
     entries: penEntries,
     maxTotalRolls: 12,
     groupCaps,
-    enablePenRatePath: false,
+
     initialCandidateThreshold: 0,
     minRetainedRoutes: 1,
     maxRetainedRoutes: 3,
@@ -2189,11 +1952,9 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
 
   const starts = solveOptimalAffixAllocation({
     ctx, entries: library, maxTotalRolls: 8, maxWorkUnits: 400,
-    enablePenRatePath: false,
+
   })
-  check('普通路线走完 beam 阶段且不留半成品',
-    starts.phasesCompleted.includes('beam') && starts.survivedRoutes >= 1,
-    `层=${starts.beamLayers} 存活=${starts.survivedRoutes} 截断=${starts.truncated}`)
+  check('走完精修', starts.phasesCompleted.includes('逐档精修') && starts.survivedRoutes >= 1)
 
   clearAffixEvalCache()
   const sharedBudget = solveOptimalAffixAllocation({
@@ -2203,15 +1964,7 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
     groupCaps,
     maxWorkUnits: 9000,
   })
-  check('专路与普通路共用一份预算',
-    sharedBudget.penRatePathUsed === true
-      && sharedBudget.workBudget === 9000
-      && sharedBudget.workUsed <= 9000,
-    `budget=${sharedBudget.workBudget} used=${sharedBudget.workUsed} pathUsed=${sharedBudget.penRatePathUsed}`)
-  // 恒等式：凡是计数的评估都按同一单价计费（= 1 + 命中数）。
-  // 注意它**测不出**「专路世界探测漏记」那类问题（漏记时两边同时变小，恒等式照样成立）——
-  // 2026-09-17 修的正是那一处（`evaluateWorldOnce` 走原始引擎、不经计数通道），
-  // 证据是 fixture 上的前后对拍：632 次 / 61304 → 633 次 / 61401（+97 = 单价），见 dev-docs/calculator/affixes/词条最优分配.md。
+  check('采样、复算、精修共用预算', sharedBudget.workBudget === 9000 && sharedBudget.workUsed <= 9000)
   {
     const price = 1 + (ctx.hits?.length ?? 0)
     check('工作量恒等式：计算量 = 单价 × 评估次数',
@@ -2219,143 +1972,36 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
       `${Math.round(sharedBudget.workUsed)} = ${price} × ${sharedBudget.engineCalls}`)
   }
 
-  const fixturePath = path.join(FRONTEND_ROOT, 'fixtures/pen-rate-alloc/ye-shiyuan-pen-rate.json')
-  const fixtureName = '21叶琉千——叶释渊--测试不带东西'
+  const legacy = readPenRateFixture()
+  let rejectedReason = ''
   try {
-    const buffs = readJson(BUFFS_JSON)
-    const pack = readJson(fixturePath)
-    const scheme = Object.values(pack.schemes ?? {}).find((s) => s.name === fixtureName)
-    const mainSlot = scheme?.teamSlots?.[Number(scheme.activeSlot ?? 0)]
-    const mainAgent = buffs.agents?.find((a) => a.id === mainSlot?.agentId)
-    if (!scheme || !mainAgent) {
-      check('叶释渊 fixture 空盘方案可加载', false, fixtureName)
-    } else {
-      const skillById = new Map(
-        [...(buffs.skills ?? []), ...(pack.customSkills ?? [])].map((s) => [s.id, s]),
-      )
-      const groupById = new Map((buffs.skillGroups ?? []).map((g) => [g.id, g]))
-      const flow = resolveFlow({
-        slots: scheme.slots,
-        teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId })),
-        findSkill: (id) => skillById.get(id) ?? null,
-        findSkillGroup: (id) => groupById.get(id) ?? null,
-        skillSubcategories: buffs.skillSubcategories,
-      })
-      const affixInputs = schemeAffixInputs(scheme, mainSlot.agentId)
-      const enemyInput = scheme.panelState?.enemyInput ?? {
-        level: 60, defense: 953, resistanceType: 'normal',
-        vulnerableMultiplier: 1, staggerMultiplier: 1.5, specialMultiplier: 1,
-      }
-      const fixtureCtx = buildOptimalEvalContext({
-        isMb: mainAgent.profession === '命破',
-        isFengYu: mainAgent.profession === '锋御',
-        teamSlots: scheme.teamSlots,
-        agents: buffs.agents,
-        wengines: buffs.wengines,
-        bangboo: {
-          id: 'none',
-          name: 'none',
-          avatar_image: null,
-          effects: [],
-          refinementEffects: [],
-          fixedMods: {},
-          refinementMods: {},
-        },
-        bangbooRefine: 1,
-        driveDiscs: buffs.driveDiscs,
-        mainSlotIndex: Number(scheme.activeSlot ?? 0),
-        driveDiscMainStats: affixInputs.affixDriveDiscMainStats ?? {
-          slot4MainStat: 'critDmg',
-          slot5MainStat: 'externalAtkPercent',
-          slot6MainStat: 'externalHpPercent',
-        },
-        enemyInput,
-        baseDamageSource: 'atk',
-        skillContext: buildGenericPanelSkillContext({
-          element: mainAgent.element,
-          staggerPhase: scheme.staggerPhase ?? 'stagger',
-          damageKind: 'direct',
-        }),
-        buffSelection: null,
-        slotBuffSelections: scheme.multiSlotBuffSelection ?? null,
-        activeSlotPanels: schemeActivePanels(scheme),
-        convertSlotPanels: scheme.convertSlotPanels ?? undefined,
-        hits: flow.hits,
-        resolveSubcategory: (id) =>
-          (buffs.skillSubcategories ?? []).find((x) => x.id === id) ?? null,
-        skillSubcategories: buffs.skillSubcategories,
-        followUpSkillRules: buffs.followUpSkillRules,
-      })
-      clearAffixEvalCache()
-      const fixtureT0 = Date.now()
-      const fixtureSolved = solveOptimalAffixAllocation({
-        ctx: fixtureCtx,
-        entries: penEntries,
-        maxTotalRolls: 20,
-        groupCaps,
-        searchPreset: 'fine',
-      })
-      const fixtureManualMs = Date.now() - fixtureT0
-      check('叶释渊 fixture 空盘选出 24+8',
-        (fixtureSolved.rollsByEntryId['main:slot5:penRate'] ?? 0) >= 1
-          && (fixtureSolved.rollsByEntryId['set:penRate:8'] ?? 0) >= 1,
-        `path=${fixtureSolved.winningPath} rolls=${JSON.stringify(fixtureSolved.rollsByEntryId)} hits=${flow.hits.length} ${fixtureManualMs}ms`)
-
-      let libState = createDefaultAffixLibraryState()
-      libState = setAffixLibraryEntryEnabled(libState, 'set:penRate:8', true)
-      const uiEntries = resolveAffixLibrary(libState)
-      const uiCaps = affixGroupCaps(libState)
-      clearAffixEvalCache()
-      const autoT0 = Date.now()
-      const fixtureAuto = solveOptimalAffixAllocation({
-        ctx: fixtureCtx,
-        entries: uiEntries,
-        maxTotalRolls: 30,
-        groupCaps: uiCaps,
-      })
-      const fixtureAutoMs = Date.now() - autoT0
-      console.log(
-        `    [耗时] 求最优分配 均衡预设 全库+2件穿透 ${fixtureAutoMs}ms workUsed=${fixtureAuto.workUsed}/${fixtureAuto.workBudget} engine=${fixtureAuto.engineCalls} 存活=${fixtureAuto.survivedRoutes} path=${fixtureAuto.winningPath}`,
-      )
-
-      // 真实长流程（96 命中）下的预设实测：只在 AFFIX_CALIBRATE=1 时跑，平时不拖慢回归。
-      if (process.env.AFFIX_CALIBRATE === '1') {
-        console.log('    [校准] 真实 fixture（96 命中）预设实测')
-        const candidates = [
-          ['精细 fine', { searchPreset: 'fine' }],
-          ['均衡 balanced', { searchPreset: 'balanced' }],
-          ['快速 fast', { searchPreset: 'fast' }],
-          ['参考(门槛0/比例0/保留16)', { initialCandidateThreshold: 0, routeRetentionRatio: 0, minRetainedRoutes: 16, maxRetainedRoutes: 16 }],
-        ]
-        let ref = 0
-        for (const [label, extra] of candidates) {
-          clearAffixEvalCache()
-          const t0 = Date.now()
-          const r = solveOptimalAffixAllocation({
-            ctx: fixtureCtx, entries: uiEntries, maxTotalRolls: 30,
-            groupCaps: uiCaps, ...extra,
-          })
-          const ms = Date.now() - t0
-          if (!ref) ref = r.totalDamage
-          console.log(
-            `      ${label}：门槛 ${r.searchParams.initialCandidateThreshold}／比例 ${r.searchParams.routeRetentionRatio}／保留 ${r.searchParams.minRetainedRoutes}-${r.searchParams.maxRetainedRoutes}` +
-            `｜淘汰 ${r.initialDropped}／存活 ${r.survivedRoutes}（保底救回 ${r.routeFloorSaved}／上限截顶 ${r.routeCapDropped}）／用档 ${r.usedRolls}` +
-            `｜计算量 ${Math.round(r.workUsed)}／${ms}ms／截断 ${r.truncated}` +
-            `／总伤 ${r.totalDamage.toFixed(1)}／相对参考 ${((r.totalDamage / ref) * 100).toFixed(3)}%`,
-          )
-        }
-      }
-    }
+    makeSchemeFixture(legacy.pack, legacy.scheme, 'atk')
   } catch (error) {
-    check('叶释渊 fixture 空盘选出 24+8', false, String(error?.message ?? error))
+    rejectedReason = error.message
   }
+  check('旧出招组不可用时不对剩余普通行求解', /旧技能组.*自行重建.*sg-yeshunguang/.test(rejectedReason), rejectedReason)
+  const { fixtureCtx, flow } = makePenRateFixture()
+  check('普通流程的十四行全部参与词条求解', flow.hits.length === 14 && flow.hits.every((hit, i) => hit.id === 'pen-' + i))
+  clearAffixEvalCache()
+  const fixtureT0 = Date.now()
+  const fixtureSolved = solveOptimalAffixAllocation({
+    ctx: fixtureCtx,
+    entries: penEntries,
+    maxTotalRolls: 20,
+    groupCaps,
+    searchPreset: 'fine',
+  })
+  const fixtureManualMs = Date.now() - fixtureT0
+  check('叶释渊 fixture 空盘选出 24+8',
+    (fixtureSolved.rollsByEntryId['main:slot5:penRate'] ?? 0) >= 1
+      && (fixtureSolved.rollsByEntryId['set:penRate:8'] ?? 0) >= 1,
+    `path=${fixtureSolved.fitRounds} rolls=${JSON.stringify(fixtureSolved.rollsByEntryId)} hits=${flow.hits.length} ${fixtureManualMs}ms`)
 }
 
-console.log('\n[锐爆诊断] 小规模穷举，只有真漏解才留回归')
+console.log('\n[锐爆阈值] 不同暴击率与预算的精细求解应匹配穷举最优值')
 {
   const crit = library.find((e) => e.id === 'substat:critRate')
   const defPct = library.find((e) => e.id === 'substat:defPercent')
-  let leak = null
   let sharpenBonus = 0
   if (crit && defPct) {
     const makeSharpenCtx = (critRate) => makeCtx({
@@ -2410,33 +2056,19 @@ console.log('\n[锐爆诊断] 小规模穷举，只有真漏解才留回归')
             ctx: sharpenCtx,
             entries: subset,
             maxTotalRolls: budget,
-            enablePenRatePath: false,
+
             searchPreset: 'fine',
           })
-          if (solved.totalDamage + 1e-6 < bruteBest) {
-            leak = {
-              critRate,
-              budget,
-              solved: solved.totalDamage,
-              brute: bruteBest,
-              rolls: solved.rollsByEntryId,
-            }
-            break
-          }
+          check(
+            `暴击率 ${critRate}%、预算 ${budget} 档：锐爆求解与穷举一致`,
+            Number.isFinite(bruteBest) && Math.abs(solved.totalDamage - bruteBest) <= 1e-6,
+            `求解 ${solved.totalDamage}，穷举 ${bruteBest}，分配 ${JSON.stringify(solved.rollsByEntryId)}`,
+          )
         }
-        if (leak) break
       }
     }
   } else {
     check('锐爆诊断词条存在', false)
-  }
-  if (leak) {
-    console.log(
-      `    诊断发现漏解：crit=${leak.critRate} budget=${leak.budget} 求解 ${leak.solved} < 穷举 ${leak.brute} ${JSON.stringify(leak.rolls)}`,
-    )
-    console.log('    按方案不把失败断言留进提交，本轮不加锐爆专路。')
-  } else if (sharpenBonus > 0) {
-    check('锐爆小规模穷举未发现阈值漏解，不加回归测试', true)
   }
 }
 

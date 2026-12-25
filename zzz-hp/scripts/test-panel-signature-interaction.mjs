@@ -12,7 +12,6 @@ import { createPinia } from 'pinia'
 import { mountVueSetup } from './_vueSetupHarness.mjs'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
-import { testAgent } from './_effectPipelineHarness.mjs'
 import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
 import {
   buildHitEvalFingerprint,
@@ -80,7 +79,7 @@ const effect = createEmptyBuffEffect({
   applyTarget: 'team',
   convert: { from: 'skillLevelBasic', panelSource: 'external', ratioPercent: 100, initialBase: 0, cap: null },
 })
-const fixture = eventFixture({ mode: 'ordinary', damageType: 'direct', sourceSlot: 1, effects: [effect] })
+const fixture = eventFixture({ mode: 'ordinary', damageType: 'normal', sourceSlot: 1, effects: [effect] })
 const hit = fixture.hits[0]
 /**
  * 响应式承载「按角色的技能等级」：生产里它来自 pinia/父组件的响应式状态，改动一定走代理。

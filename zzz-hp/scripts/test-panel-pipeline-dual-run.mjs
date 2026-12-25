@@ -18,7 +18,6 @@ import {
   allocateAffixEffects,
   applyAllocatedAffixEffects,
   diffSnapshots,
-  remapImportedPanelViaEffects,
   runPanelPipeline,
   snapshotPanel,
 } from '../src/utils/panelPipeline.ts'
@@ -26,9 +25,7 @@ import { evaluateAffixCounts, buildOptimalEvalContext } from '../src/utils/optim
 import {
   createEmptyAffixCounts,
   createDefaultAffixDriveDiscMainStats,
-  createEmptyExternalPanel,
 } from '../src/types/calculatorPanel.ts'
-import { remapImportedExternalPanelForMainCombo } from '../src/utils/affixPanelCalc.ts'
 import { computeDamageResult } from '../src/utils/damageCalc.ts'
 
 let passed = 0
@@ -244,35 +241,6 @@ console.log('\n[3] 仅 panel:penRate 新旧评估一致')
     `${applied.extraGains.length}`,
   )
   void next
-}
-
-console.log('\n[4] 导入面板换主属性钩子对齐 remap')
-{
-  const panel = { ...createEmptyExternalPanel(), atk: 3000, critDmg: 100, dmgBonus: 30 }
-  const mains = {
-    slot4MainStat: 'critDmg',
-    slot5MainStat: 'dmgBonus',
-    slot6MainStat: '',
-  }
-  const input = {
-    panel,
-    fromMains: mains,
-    toMains: { ...mains, slot4MainStat: 'critRate' },
-    fromTwoPieceId: 'none',
-    toTwoPieceId: 'none',
-    fourPieceDriveDiscId: 'none',
-    driveDiscs: [],
-    agentHp: 10000,
-    atkBase: 2000,
-    agentDef: 800,
-    anomalyControlBase: 100,
-    energyRegenBase: 1.2,
-  }
-  const a = remapImportedExternalPanelForMainCombo(input)
-  const b = remapImportedPanelViaEffects(input)
-  const diffs = diffSnapshots(snapshotPanel(a), snapshotPanel(b))
-  check('ViaEffects 与字段加减对照逐字段一致', diffs.length === 0, diffs.join('; ') || 'ok')
-  check('换成暴击后爆伤下降', b.critDmg < panel.critDmg)
 }
 
 console.log(`\n结果：${passed} passed, ${failed} failed`)

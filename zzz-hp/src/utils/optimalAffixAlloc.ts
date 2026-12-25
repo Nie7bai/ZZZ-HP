@@ -1,3 +1,5 @@
+import { damageBonusSources, type DamageBonusSource } from './damageBonusSources'
+import { restoreFifthElement } from './driveDiscBuild'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import type { ExtraBuffApplySlot, ExtraBuffGain } from '@/types/extraBuff'
 import type { SkillTalentLevels } from '@/utils/skillTalentLevels'
@@ -5,7 +7,6 @@ import type {
   AgentBuffDoc,
   AnomalyDamageSubKind,
   BangbooBuffDoc,
-  BaseDamageSource,
   BuffStatModifiers,
   DamageEventKind,
   DamageEventMultOverrides,
@@ -16,7 +17,6 @@ import type {
 import type { AffixCounts, AffixDriveDiscMainStats, PanelStats } from '@/types/calculatorPanel'
 import {
   createEmptyAffixCounts,
-  createDefaultExternalPanel,
   fillPanelStatsDefaults,
   isPlaceholderExternalPanel,
 } from '@/types/calculatorPanel'
@@ -37,16 +37,16 @@ import {
 import {
   type AgentElement,
   createEmptyAgentBasePanel,
-  createEmptyBuffStatModifiers,
   createEmptyWengineAdvancedStats,
 } from '@/utils/calculatorUi'
+import { resolveSkillDamageFormula } from '@shared/skillDefinition.js'
 import {
   computeDamageResult,
-  resolveBaseDamageSourceForProfession,
   type DamageCalcResult,
   type DamageEnemyInput,
 } from '@/utils/damageCalc'
 import {
+  mapEventKindToCalc,
   pickEventDamage,
   applyOwnerPanelMultOverrides,
   applyRadianceBonusMultOverrides,
@@ -75,26 +75,26 @@ import {
 } from '@/utils/panelViewPolicy'
 import { mergeIntrinsicMultipliersOverrides, normalizeIntrinsicMultipliers } from '@/utils/skillIntrinsicMultipliers'
 import { isEffectEnabled } from '@/utils/buffEffect'
+import { resolveRowBeneficiarySlots } from '@/utils/flowBuffTable'
+import { recipientSlot } from '@/utils/singleBuffRecipient'
 import {
   collectAllBuffEffects,
-  isTeamBuffApplyTarget,
   computeFinalPanel,
   hasExternalPanelForSlot,
+  externalForElement,
   resolveCollectedEffectSourceSlot,
   resolveAnomalyReleaseMultEvaluation,
   type BuffSelectionState,
   type MultiSlotBuffSelection,
   type PanelCalcContext,
   type ConvertResolveInputs,
-  resolveBuffSelectionForSlot,
+  bindPanelBuffSelections,
   resolvePanelBuffSelectionForSlot,
-  panelToConvertAttrValues,
   buildPanelSourceValuesBySlotMap,
   collectEventCandidateEffects,
   resolveCollectedEffectParameters,
   type BuffEffectContribution,
   type ComputeFinalPanelOptions,
-  type CustomProviderMods,
   type DamageInputUsage,
   type EventDamageInputUsage,
   type EventEffectRecord,
@@ -108,38 +108,14 @@ import {
   buffMasterDataVersion,
 } from '@/utils/panelBuffCalc'
 import type { PanelViewPolicyId } from '@/utils/panelViewPolicy'
-import { resolveSlotAttrValues } from '@/utils/panelSourceResolution'
+import { resolveSlotAttrValues, resolveSlotExternalPanel } from '@/utils/panelSourceResolution'
 import { formatAnomalyFormulaAgentLabel } from '@/utils/anomalyFormulaDisplay'
 import { buildHitEvalFingerprintReused, resetHitEvalFingerprintReuseState } from '@/utils/hitEvalCache'
-import { buildZoneResolvedContext, evaluateZoneCondition, resolveCurtainCap, resolveZoneScheme } from '@/zones/scheme'
-import { customZoneStageEntries, evaluateCustomZoneFactors, zoneSchemeNeedsProviderTracking } from '@/zones/customZones'
-import { getMergedZoneSchemes, getRuntimeZoneDefinitions } from '@/zones/schemeSource'
-import { resolveCurrentDamageChain } from '@/zones/chainSource'
+import { resolveCurtainCap } from '@/zones/scheme'
+import { collectZoneContributions, buildZoneInputs, matchesZoneProvider, zoneSchemeNeedsProviderTracking } from '@/zones/customZones'
 
 /** 扫掠 / 流程总伤只要面板数字，不拼「增益来自哪」明细 */
 const PANEL_NUMBERS_ONLY = { includeDetails: false } as const
-
-/**
- * providers（Phase 4f-4）：把按提供者归属的自定义修饰折成 `owner` / `team` / `all` 三份。
- * `owner` 只取命中所有者的槽位，`team` 取全部队伍槽位，`all` 取聚合表（含邦布 / 场地 / 环境）。
- */
-function buildCustomModsByProvider(
-  providerMods: CustomProviderMods | undefined,
-  ownerSlotIndex: number,
-  aggregate: Record<string, number> | undefined,
-): Record<'owner' | 'team' | 'all', Record<string, number>> | null {
-  if (!providerMods) return null
-  const owner: Record<string, number> = {}
-  const team: Record<string, number> = {}
-  for (const [slotText, bucket] of Object.entries(providerMods.bySlot)) {
-    const slotIndex = Number(slotText)
-    for (const [key, value] of Object.entries(bucket)) {
-      team[key] = (team[key] ?? 0) + value
-      if (slotIndex === ownerSlotIndex) owner[key] = (owner[key] ?? 0) + value
-    }
-  }
-  return { owner, team, all: { ...(aggregate ?? {}) } }
-}
 
 /**
  * 紊乱失衡易伤下限的提供者（展示用，不参与计算）：
@@ -191,6 +167,9 @@ const MB_PROFESSION = '命破'
 const AFFIX_IMPACT_EPS = 0.001
 
 export interface OptimalEventDamageLine {
+  constraintPanel?: PanelStats
+  /** 本次出手实际使用的剩余防御。命破不吃防御区。 */
+  effectiveDefense?: number
   eventId: string
   displayName: string
   kind: DamageEventKind
@@ -214,6 +193,8 @@ export interface OptimalEventEvalDetail {
    * 逐效果记录与实际采用（计算链路收敛 Spec §2.2 第 3 项）：只在带记录求值
    * （includeDetails 为 true）时填充，无效果时为空数组；数值模式不生成。
    */
+  dmgBonusSources?: DamageBonusSource[]
+  zoneContributions?: Record<string, EventEffectRecord[]>
   effectRecords?: EventEffectRecord[]
   panelStageTraces?: PanelStageTrace[]
   damageInputUsages?: EventDamageInputUsage[]
@@ -360,6 +341,7 @@ export interface AnomalyAllocState {
 }
 
 export interface OptimalEvalContext {
+  constraintEventIds?: readonly string[]
   isMb: boolean
   /** 主 C 为锋御：直伤扫盘用防御副词条，评估走锐化公式 */
   isFengYu: boolean
@@ -386,7 +368,6 @@ export interface OptimalEvalContext {
   valuePerCount?: AffixValuePerCount
   panelContext: PanelCalcContext
   enemyInput: DamageEnemyInput
-  baseDamageSource: BaseDamageSource
   mainAgentElement: string
   mainAgentId: string
   mainAgentName: string
@@ -496,45 +477,23 @@ export function resolveAffixOutPercentCap(caps: AffixRollCaps, isMb: boolean, is
 }
 
 function resolvePanelOnlyDamageCalcBase(ctx: OptimalEvalContext) {
-  return {
-    baseDamageSource: ctx.isMb ? ('pierce' as const) : ctx.isFengYu ? ('def' as const) : ctx.baseDamageSource,
-    isMbMainAgent: ctx.isMb,
-    useSharpenFormula: Boolean(ctx.isFengYu),
-  }
-}
-
-function customZoneProvidersFromDefinitions(): Record<string, string> {
-  return Object.fromEntries(
-    getRuntimeZoneDefinitions().map((definition) => [definition.zoneKey, definition.providers ?? 'team']),
+  const skillContext = ctx.panelContext.skillContext
+  const eventDamageType: DamageEventKind = ctx.hits?.[0]?.skill.damageType ?? (
+    skillContext?.damageKind === 'anomaly' ? skillContext.anomalySubKind ?? 'attributeAnomaly' : 'normal'
   )
+  const { baseDamageSource, isMbMainAgent, useSharpenFormula } = resolveSkillDamageFormula(eventDamageType)
+  return { eventDamageType, baseDamageSource, isMbMainAgent, useSharpenFormula }
 }
 
 function computePanelOnlyBreakdown(ctx: OptimalEvalContext, external: PanelStats, includeDetails = true) {
-  const { mainAgentId, panelContext } = ctx
+  const { panelContext } = ctx
   const skillContext = panelContext.skillContext
-  const zoneScheme = resolveZoneScheme({
-    hit: {
-      skill: { id: '', name: '', agentId: mainAgentId },
-      ownerAgentId: mainAgentId,
-      damageKind: skillContext?.damageKind,
-      anomalySubKind: skillContext?.anomalySubKind,
-      directSubKind: skillContext?.directSubKind,
-    },
-    panelContext,
-    schemes: getMergedZoneSchemes(),
-  })
-  const zoneProviders = customZoneProvidersFromDefinitions()
   const breakdown = computeFinalPanel(external, {
     ...buildPanelContextForSlot(ctx, panelContext.mainSlotIndex, external, external),
     skillContext: skillContext ?? undefined,
-  }, { includeDetails, customProviderTrack: zoneSchemeNeedsProviderTracking(zoneScheme, zoneProviders) })
-  const customZoneFactors = evaluateCustomZoneFactors(zoneScheme, breakdown.combatMods.custom, {
-    zoneProviders,
-    customModsByProvider: buildCustomModsByProvider(
-      breakdown.customProviderMods, panelContext.mainSlotIndex, breakdown.combatMods.custom,
-    ) ?? undefined,
-  })
-  return { breakdown, customZoneFactors }
+  }, { includeDetails, trackZoneSources: zoneSchemeNeedsProviderTracking() })
+  const zoneInputs = buildZoneInputs(breakdown, panelContext.mainSlotIndex)
+  return { breakdown, zoneInputs }
 }
 
 export function flatStatKey(isMb: boolean, isFengYu = false): 'atkFlat' | 'hpFlat' | 'defFlat' {
@@ -733,18 +692,12 @@ function buildPanelContextForSlot(
     mainExternalPanel: mainExternalPanel,
     extraGains: ctx.extraGains,
     buffSelection: resolvePanelBuffSelectionForSlot(ctx.panelContext, slotIndex),
-    // 转模基数与面板页同一份解析（Spec §2.1）：主槽用敌方等级、其余用角色等级，
-    // 转模部分面板自带的 level 优先。
+    agentLevel: ctx.enemyInput.level,
     attrValues: resolveSlotAttrValues({
       slotIndex,
-      mainSlotIndex: ctx.panelContext.mainSlotIndex,
       teamSlots: ctx.panelContext.teamSlots,
       external: externalForSlot,
-      convertSlotPanels: ctx.panelContext.convertSlotPanels,
-      agentLevelBySlot: (index) =>
-        index === ctx.panelContext.mainSlotIndex
-          ? ctx.enemyInput.level
-          : resolveProducerAgentLevel(ctx, ctx.panelContext.teamSlots[index]?.agentId),
+      agentLevel: ctx.enemyInput.level,
     }),
     ...event,
   }
@@ -764,8 +717,7 @@ export function buildEventPanelContext(
   slotIndex: number,
   deferSourceValues = false,
 ): PanelCalcContext {
-  const mainId = ctx.panelContext.teamSlots[ctx.panelContext.mainSlotIndex]?.agentId
-  const mainPanel = mainExternal ?? (mainId ? ctx.panelContext.activeSlotPanels?.[mainId] : undefined) ?? createDefaultExternalPanel()
+  const mainPanel = resolveMainExternalPanel(ctx, mainExternal)
   const agentId = ctx.panelContext.teamSlots[slotIndex]?.agentId ?? ''
   const external = resolveExternalForAgent(ctx, agentId, slotIndex, mainPanel)
   return buildPanelContextForSlot(ctx, slotIndex, external, mainPanel, {
@@ -781,8 +733,7 @@ export function buildGlobalPanelContext(
   mainExternal: PanelStats | null,
   slotIndex: number,
 ): PanelCalcContext {
-  const mainIndex = ctx.panelContext.mainSlotIndex
-  const mainPanel = mainExternal ?? ctx.panelContext.slotExternalPanels?.[mainIndex] ?? createDefaultExternalPanel()
+  const mainPanel = resolveMainExternalPanel(ctx, mainExternal)
   const agentId = ctx.panelContext.teamSlots[slotIndex]?.agentId ?? ''
   const external = resolveExternalForAgent(ctx, agentId, slotIndex, mainPanel)
   const skill = ctx.panelContext.skillContext
@@ -818,7 +769,8 @@ interface EventTraceView {
 
 function hashPanelForView(panel: PanelStats | null | undefined): string {
   if (!panel) return 'null'
-  return JSON.stringify(panel)
+  // 词条面板与补齐默认值后的同一面板键序不同，必须命中同一份来源记录。
+  return JSON.stringify(fillPanelStatsDefaults(panel))
 }
 
 /** viewKey 由完整有效输入与政策派生（不是槽位号/政策名的别名，Spec §3.2 第 4 项）。 */
@@ -858,7 +810,8 @@ function createEventTraceCollector(ctx: OptimalEvalContext, mainPanel: PanelStat
         const agentId = ctx.panelContext.teamSlots[view.slotIndex]?.agentId ?? ''
         const agentName = ctx.panelContext.agents.find(agent => agent.id === agentId)?.name ?? agentId
         return [view.viewKey, { agentName, viewKey: view.viewKey, slotIndex: view.slotIndex, policy: view.policy,
-          externalPanel: view.external, panel: final?.finalPanel ?? pre?.preConvertPanel ?? view.external,
+          externalPanel: final?.externalPanel ?? pre?.externalPanel ?? view.external,
+          panel: final?.finalPanel ?? pre?.preConvertPanel ?? view.external,
           sources: final?.sources ?? pre?.sources ?? [],
           convertValues: view.convertValues,
         }]
@@ -870,14 +823,15 @@ function createEventTraceCollector(ctx: OptimalEvalContext, mainPanel: PanelStat
       agentId: string
       policy: PanelViewPolicyId
       element?: string | null
-      external: PanelStats | null | undefined
+      external: PanelStats
       context?: PanelCalcContext
     }) {
       const context = parts.context ?? buildEventPanelContext(ctx, mainPanel, hit, parts.slotIndex, true)
       const viewKey = buildEventViewKey({ ...parts, context })
       const existing = views.find((item) => item.viewKey === viewKey)
       const view: EventTraceView = existing ?? {
-        external: parts.external!,
+        // 倍率专用视图可能没有独立的面板快照，仍应展示本事件实际可用的局外值。
+        external: externalForElement(parts.external, context, parts.slotIndex),
         useView: parts.useView,
         viewKey,
         slotIndex: parts.slotIndex,
@@ -971,6 +925,7 @@ const STAT_TO_PANEL_FIELDS: Record<string, string[]> = {
   mutationCoeff: ['mutationCoeff', 'mutationZone'],
   mutationCoeffFactor: ['mutationCoeffFactor', 'mutationZone'],
   skillMultiplierBonus: ['directDmgMult'],
+  impactPercent: ['impact'],
   anomalyControlPercent: ['anomalyControl'],
   energyRegenFlat: ['energyRegen'],
 }
@@ -1021,7 +976,8 @@ function buildEventEffectRecords(
       const overwritten = hit.multOverrides?.[overriddenField as keyof NonNullable<ResolvedHit['multOverrides']>] != null
       const skillReleaseIncrement = contribution.stat === 'anomalyReleaseMult' && contribution.convertBase != null && contribution.stage === 'releaseMult'
       const contributionRecords = appliedStatus(contribution) && (!overwritten || skillReleaseIncrement)
-        ? viewUsages.filter((usage) => recordUsesField(contribution.stat, String(usage.field)))
+        ? viewUsages.filter((usage) => recordUsesField(contribution.stat, String(usage.field))
+          && (!usage.zoneProviders || matchesZoneProvider(usage.zoneProviders, contribution, view.slotIndex)))
         : []
       const providerSlot = contribution.providerSlot ?? contribution.sourceSlot
       const provider =
@@ -1186,7 +1142,7 @@ export function resolveEventBuffPreviewInputs(
       ...base,
       contextKind: 'unavailable',
       configurationOnly: true,
-      configurationParameters: resolveContextConfigurationParameters(ctx, context, slotIndex),
+      ...resolveContextConfigurationParameters(ctx, context, hit),
     }
   }
 
@@ -1197,18 +1153,13 @@ export function resolveEventBuffPreviewInputs(
     if (summary.amount != null) effectAmounts[effectId] = summary.amount
     else if (summary.state === 'inactive') effectAmounts[effectId] = 0
   }
-  // 未进入本次求值视图的候选（未启用/未匹配且没有记录）沿用既有「非生效显示位」= 0
-  const candidates = collectEventCandidateEffects(context)
-  for (const item of [...candidates.items, ...candidates.excluded.map(entry => entry.item)]) {
-    effectAmounts[item.effect.id] ??= 0
-  }
   return {
     ...base,
     contextKind: 'event',
     configurationOnly: false,
     effectAmounts,
     effectSummaries,
-    configurationParameters: resolveContextConfigurationParameters(ctx, context, slotIndex),
+    ...resolveContextConfigurationParameters(ctx, context, hit, effectSummaries),
   }
 }
 
@@ -1227,20 +1178,28 @@ export function resolveConfigurationParameters(
     mainExternal,
     hit,
     slotIndex,
+    true,
   )
-  return resolveContextConfigurationParameters(ctx, context, slotIndex)
+  return resolveContextConfigurationParameters(ctx, context, hit).configurationParameters
 }
 
-/** 目录候选与生效状态分离；查询禁用条目不重启来源，合并表覆盖所有受益槽位。 */
+/** 事件只取本次出招的受益者。全局配置保留各槽自己的视角。禁用效果仍可读取参数。 */
 export function resolveContextConfigurationParameters(
   ctx: OptimalEvalContext,
   query: PanelCalcContext,
-  slotIndex: number,
-): Record<string, ResolvedEffectParameters> {
-  const contexts = new Map<number, PanelCalcContext>([[slotIndex, query]])
-  function forSlot(index: number) {
-    let context = contexts.get(index)
-    if (!context) {
+  hit?: ResolvedHit,
+  summaries?: Record<string, EventEffectSummary>,
+) {
+  const { teamSlots } = query
+  const slots = hit
+    ? resolveRowBeneficiarySlots({ hits: [hit], teamSlots }).get(hit.id) ?? []
+    : teamSlots.map((_, index) => index)
+  const configurationBySlot: Record<number, Record<string, ResolvedEffectParameters>> = {}
+  const candidatesByEffect = new Map<string, { slot: number; enabled: boolean; params: ResolvedEffectParameters }[]>()
+  for (const index of slots) {
+    if (!teamSlots[index]?.agentId) continue
+    let context = query
+    if (index !== query.mainSlotIndex) {
       const main = query.mainExternalPanel ?? ctx.panelContext.slotExternalPanels![ctx.panelContext.mainSlotIndex]!
       const external = resolveExternalForAgent(ctx, ctx.panelContext.teamSlots[index]?.agentId ?? '', index, main)
       context = buildPanelContextForSlot(ctx, index, external, main, {
@@ -1251,22 +1210,37 @@ export function resolveContextConfigurationParameters(
         deferSourceValues: true,
       })
       if (!query.skillContext?.generic) context.panelSourceValuesBySlot = query.panelSourceValuesBySlot
-      contexts.set(index, context)
     }
-    return context
-  }
-  const parameters: Record<string, ResolvedEffectParameters> = {}
-  for (let index = 0; index < ctx.panelContext.teamSlots.length; index++) {
-    if (!ctx.panelContext.teamSlots[index]?.agentId) continue
-    const context = forSlot(index)
+    const byEffect: Record<string, ResolvedEffectParameters> = {}
+    configurationBySlot[index] = byEffect
     const candidates = collectEventCandidateEffects(context)
     for (const item of [...candidates.items, ...candidates.excluded.map(entry => entry.item)]) {
-      const beneficiary = item.applicableSlots?.length === 1 ? item.applicableSlots[0]! : slotIndex
-      if (index !== beneficiary) continue
-      parameters[item.effect.id] = resolveCollectedEffectParameters(item, forSlot(beneficiary))
+      const { effect } = item
+      if (hit && effect.applyTarget === 'single' &&
+          recipientSlot(effect, context.buffSelection, teamSlots, item.providerSlot) !== index) continue
+      const params = resolveCollectedEffectParameters(item, context)
+      byEffect[effect.id] = params
+      const group = candidatesByEffect.get(effect.id) ?? []
+      group.push({ slot: index, enabled: isEffectEnabled(effect, context.buffSelection), params })
+      candidatesByEffect.set(effect.id, group)
     }
   }
-  return parameters
+  const configurationParameters: Record<string, ResolvedEffectParameters> = {}
+  for (const [id, candidates] of candidatesByEffect) {
+    const recipients = summaries?.[id]?.recipients
+    // 行级层数覆盖所有受益槽，不能用某一个实际贡献槽代替共同值。只读转模按实际采用的来源展示。
+    const preferredRecipients = candidates.filter(({ slot, params }) => hit
+      ? params.convertBase && recipients?.some(recipient => recipient.slotIndex === slot)
+      : slot === query.mainSlotIndex)
+    const enabled = candidates.filter(candidate => candidate.enabled)
+    const choices = preferredRecipients.length ? preferredRecipients : enabled.length ? enabled : candidates
+    const first = choices[0]!.params
+    if (choices.every(({ params }) => params.stacks === first.stacks && params.amount === first.amount &&
+      params.convertBase?.value === first.convertBase?.value && params.convertBase?.source === first.convertBase?.source)) {
+      configurationParameters[id] = first
+    }
+  }
+  return { configurationParameters, configurationBySlot }
 }
 
 
@@ -1291,12 +1265,19 @@ function resolveRemielSelfRadianceCalcForOptimal(
     externalPanel: external,
     panelCtx: baseCtx,
     remielSlotIndex: remiel.slotIndex,
-    agentLevel: resolveProducerAgentLevel(ctx, remiel.id),
+    agentLevel: ctx.enemyInput.level,
     isMb: agent?.profession === MB_PROFESSION,
     trace: trace?.view({ useView: 'radianceSelfPanel', external, context: baseCtx,
       slotIndex: remiel.slotIndex, agentId: remiel.id, element: baseCtx.skillContext?.element,
       policy: 'remiel-self-radiance' }).options.trace,
   })
+}
+
+/** 编辑槽只提供当前候选或配置面板，是否可结算由事件所需角色决定。 */
+function resolveMainExternalPanel(ctx: OptimalEvalContext, candidate: PanelStats | null): PanelStats {
+  const slotIndex = ctx.panelContext.mainSlotIndex
+  return candidate ?? ctx.panelContext.slotExternalPanels?.[slotIndex] ??
+    resolveSlotExternalPanel({ ...ctx.panelContext, slotIndex })
 }
 
 function resolveExternalForAgent(
@@ -1310,28 +1291,23 @@ function resolveExternalForAgent(
   if (mapped) return fillPanelStatsDefaults(mapped)
   const anomaly = ctx.panelContext.activeSlotPanels?.[agentId]
   if (anomaly) return fillPanelStatsDefaults(anomaly)
-  return createDefaultExternalPanel()
+  return resolveSlotExternalPanel({ ...ctx.panelContext, slotIndex })
 }
 
-/** A 是否有已勾选、从自身面板折算给队友的转模。 */
-let mainAgentTeamConvertReadsPanelCached: boolean | null = null
-
-function mainAgentTeamConvertReadsPanel(ctx: OptimalEvalContext): boolean {
-  if (mainAgentTeamConvertReadsPanelCached != null) return mainAgentTeamConvertReadsPanelCached
+/** 目录已按受益槽位筛选。跨槽转模既可能给全队，也可能只给某个队友。 */
+function hasCrossSlotPanelConversion(ctx: OptimalEvalContext): boolean {
   const mainIndex = ctx.panelContext.mainSlotIndex
-  const selection = ctx.slotBuffSelections
-    ? resolveBuffSelectionForSlot(ctx.slotBuffSelections, mainIndex)
-    : ctx.panelContext.buffSelection
-  mainAgentTeamConvertReadsPanelCached = ctx.panelContext.teamSlots.some((slot, index) =>
-    index !== mainIndex && slot.agentId &&
-    collectAllBuffEffects({ ...ctx.panelContext, mainSlotIndex: index }).some((item) => {
-      const { effect } = item
-      return resolveCollectedEffectSourceSlot(item) === mainIndex &&
-        isTeamBuffApplyTarget(effect.applyTarget) && effect.kind === 'convert' &&
-        effect.convert != null && effect.convert.panelSource !== 'manual' && isEffectEnabled(effect, selection)
-    }),
-  )
-  return mainAgentTeamConvertReadsPanelCached
+  return ctx.panelContext.teamSlots.some((slot, index) => {
+    if (index === mainIndex || !slot.agentId) return false
+    const selection = resolvePanelBuffSelectionForSlot(ctx.panelContext, index)
+    return collectAllBuffEffects({ ...ctx.panelContext, mainSlotIndex: index, extraGains: ctx.extraGains })
+      .some(item => {
+        const { effect } = item
+        return resolveCollectedEffectSourceSlot(item) === mainIndex &&
+          effect.kind === 'convert' && effect.convert != null &&
+          isEffectEnabled(effect, selection)
+      })
+  })
 }
 
 /**
@@ -1341,23 +1317,19 @@ function mainAgentTeamConvertReadsPanel(ctx: OptimalEvalContext): boolean {
 export function optimalHitDependsOnMainAffixPanel(
   ctx: OptimalEvalContext,
   hit: ResolvedHit,
+  crossSlotConversion?: boolean,
 ): boolean {
   const mainId = ctx.mainAgentId
   if (!mainId) return true
   if (hit.ownerAgentId === mainId) return true
   if (hit.anomalyPowerAgentId === mainId) return true
   if (hit.triggerAgentId === mainId) return true
-  if (mainAgentTeamConvertReadsPanel(ctx)) return true
+  if (crossSlotConversion ?? hasCrossSlotPanelConversion(ctx)) return true
   const remiel = findLuminousAgentInTeam(ctx.panelContext.teamSlots, ctx.panelContext.agents)
   if (remiel?.id === mainId) {
     if (hit.skill.damageType === 'radiance' || hit.anomalySubKind === 'radiance') return true
   }
   return false
-}
-
-function resolveProducerAgentLevel(_ctx: OptimalEvalContext, agentId: string | null | undefined): number {
-  if (!agentId || agentId === _ctx.mainAgentId) return _ctx.enemyInput.level
-  return 60
 }
 
 function applyEventMultOverrides(
@@ -1407,7 +1379,7 @@ function resolveLuminousTeamModifiersForOptimal(
     mutationZone: computeMutationZone(panel),
     radianceResPen: panel.radianceResPen,
     finalPanel: panel,
-    external: producerExternal,
+    external: breakdown.externalPanel,
     sources: breakdown.sources,
     remielIsMb: agent?.profession === MB_PROFESSION,
   }
@@ -1428,10 +1400,7 @@ export function evaluateOptimalEventDetail(
     requirePanel?: boolean
   },
 ): OptimalEventEvalDetail | null {
-  // mainPanel 为 null 时（「伤害面板」3 选 1 选了角色配置面板），用主槽激活面板兜底：
-  // 普通模式的事件明细同样要能点开（同一套流程计算）。
-  const mainSlotAgentId = ctx.panelContext.teamSlots[ctx.panelContext.mainSlotIndex ?? -1]?.agentId
-  const mainPanel = mainExternal ?? (mainSlotAgentId ? ctx.panelContext.activeSlotPanels?.[mainSlotAgentId] : undefined) ?? null
+  const mainPanel = resolveMainExternalPanel(ctx, mainExternal)
   const includeDetails = options?.includeDetails !== false
   const panelOpts = includeDetails ? undefined : PANEL_NUMBERS_ONLY
   const skipReason = getHitSkipReason(hit, {
@@ -1439,11 +1408,9 @@ export function evaluateOptimalEventDetail(
     agents: ctx.panelContext.agents,
   })
   if (skipReason) return null
-  // 主 C 没面板时任何事件明细都算不出（主 C 面板是全部事件的参照基底）
-  if (!mainPanel) return null
 
   const damageType = hit.skill.damageType
-  const anomalySubKind = hit.anomalySubKind
+  const anomalySubKind = mapEventKindToCalc(damageType).anomalySubKind
   const eventNeedsTrigger = skillNeedsDualAgents(damageType)
   const mainSlotIndex = ctx.panelContext.mainSlotIndex
   const ownerAgentId = hit.ownerAgentId
@@ -1468,21 +1435,16 @@ export function evaluateOptimalEventDetail(
   }
 
   const ownerAgent = ctx.panelContext.agents.find((item) => item.id === ownerAgentId)
-  const evtOwnerIsMb = ownerAgent?.profession === MB_PROFESSION
-  const evtOwnerIsFengYu = ownerAgent?.profession === '锋御'
-  const evtBaseDamageSource: BaseDamageSource = evtOwnerIsMb
-    ? 'pierce'
-    : evtOwnerIsFengYu
-      ? 'def'
-      : ctx.baseDamageSource
-  const evtUseSharpen = evtOwnerIsFengYu || damageType === 'sharpen'
+  const {
+    baseDamageSource: evtBaseDamageSource,
+    isMbMainAgent: evtOwnerIsMb,
+    useSharpenFormula: evtUseSharpen,
+  } = resolveSkillDamageFormula(damageType)
 
   const tAgent = evtPowerAgentId
     ? ctx.panelContext.agents.find((a) => a.id === evtPowerAgentId)
     : undefined
   const evtPowerElement = resolveEventElement(hit, ctx.panelContext.agents)
-  const evtTriggerIsMb = tAgent?.profession === MB_PROFESSION
-  const evtTriggerBaseDamageSource = resolveBaseDamageSourceForProfession(tAgent?.profession)
 
   // 事件元素只由共享优先级解析；角色面板归属保持独立。
   const skillCtx = buildSkillContextFromHit(hit, evtPowerElement)
@@ -1504,16 +1466,12 @@ export function evaluateOptimalEventDetail(
     external: ownerExternal,
   })
   const evtPanelCtx = buildEventPanelContext(ctx, mainPanel, hit, ownerSlotIndex, includeDetails)
-  // providers：先解析方案，判定是否需要按来源归属收集自定义修饰（team/owner 才需要）
-  const zoneContext = buildZoneResolvedContext(hit, ctx.panelContext)
-  const zoneScheme = resolveZoneScheme({ hit, panelContext: ctx.panelContext, schemes: getMergedZoneSchemes() })
-  const zoneProviders = customZoneProvidersFromDefinitions()
   const evtPanelOptionsBase = ownerView?.options ?? panelOpts
   const evtBreakdown = computeFinalPanel(
     ownerExternal,
     evtPanelCtx,
-    zoneSchemeNeedsProviderTracking(zoneScheme, zoneProviders) || damageType === 'disorder'
-      ? { ...evtPanelOptionsBase, customProviderTrack: true }
+    zoneSchemeNeedsProviderTracking() || damageType === 'disorder'
+      ? { ...evtPanelOptionsBase, trackZoneSources: true }
       : evtPanelOptionsBase,
   )
   const zoneMultResolved = splitSkillZoneMultOverrides(damageType, hit.multOverrides)
@@ -1558,12 +1516,11 @@ export function evaluateOptimalEventDetail(
       // 提供者 = 持有者：复用已算好的持有者面板，并显式填入 producer* 供过程明细展示
       evtTriggerFinalPanel = evtFinalPanel
       evtTriggerPierce = evtPierce
-      producerExternalPanel = ownerExternal
+      producerExternalPanel = evtBreakdown.externalPanel
       producerBreakdown = evtBreakdown
       producerView = ownerView
     } else {
       const tExternal = resolveExternalForAgent(ctx, evtPowerAgentId, tSlotIndex, mainPanel)
-      producerExternalPanel = tExternal
       producerView = trace?.view({
         useView: 'powerProviderPanel',
         slotIndex: tSlotIndex,
@@ -1577,6 +1534,7 @@ export function evaluateOptimalEventDetail(
         buildEventPanelContext(ctx, mainPanel, hit, tSlotIndex, includeDetails),
         producerView?.options ?? panelOpts,
       )
+      producerExternalPanel = producerBreakdown.externalPanel
       // 招式倍率覆写：紊乱/乱流落到强度提供者面板（最终倍率区填写不进面板基础字段）
       evtTriggerFinalPanel = applyEventMultOverrides(producerBreakdown.finalPanel, {
         disorderBaseMult: panelOverrides?.disorderBaseMult,
@@ -1647,7 +1605,7 @@ export function evaluateOptimalEventDetail(
 
   // 属性异常/异放/耀变类型增伤取触发者；紊乱/乱流取持有者；直伤回落 owner
   let anomalyTriggerPanel = evtFinalPanel
-  let bonusExternalPanel = ownerExternal
+  let bonusExternalPanel = evtBreakdown.externalPanel
   let bonusBreakdown: OptimalPanelBreakdown = evtBreakdown
   let triggerView: ReturnType<NonNullable<typeof trace>['view']> | undefined = ownerView
   if (eventNeedsTrigger) {
@@ -1677,7 +1635,7 @@ export function evaluateOptimalEventDetail(
         triggerView?.options ?? panelOpts,
       )
       anomalyTriggerPanel = bonusBreakdown.finalPanel
-      bonusExternalPanel = trigExternal
+      bonusExternalPanel = bonusBreakdown.externalPanel
     }
   }
 
@@ -1761,7 +1719,7 @@ export function evaluateOptimalEventDetail(
     damageType === 'turbulence' ||
     damageType === 'additionalDamage'
   const bonusFinalPanel = usesTriggerBonus ? anomalyTriggerPanel : evtFinalPanel
-  const bonusExternalForTips = usesTriggerBonus ? bonusExternalPanel : ownerExternal
+  const bonusExternalForTips = usesTriggerBonus ? bonusExternalPanel : evtBreakdown.externalPanel
   const bonusBreakdownForTips = usesTriggerBonus ? bonusBreakdown : evtBreakdown
 
   const ownerResistance = resolveDamageCalcResistanceElements(
@@ -1786,38 +1744,6 @@ export function evaluateOptimalEventDetail(
   }
 
   const remielSelfRadianceCalc = resolveRemielSelfRadianceCalcForOptimal(ctx, evtPowerAgentId, mainPanel, hit, trace)
-  // providers：按提供者归属拆 owner / team / all 三份 custom 修饰表
-  const customModsByProvider = buildCustomModsByProvider(
-    evtBreakdown.customProviderMods,
-    ownerSlotIndex,
-    evtBreakdown.combatMods.custom,
-  )
-  const customZoneFactors = evaluateCustomZoneFactors(zoneScheme, evtBreakdown.combatMods.custom, {
-    zoneProviders,
-    ...(customModsByProvider ? { customModsByProvider } : {}),
-  })
-  // 计算链路：按伤害类型 + 命中上下文解析（内置链路 + 运行时覆盖），阶段只决定展示顺序与集合
-  const damageChain = resolveCurrentDamageChain({
-    damageKind: damageType,
-    isSelfRadiance: anomalySubKind === 'radiance' && Boolean(remielSelfRadianceCalc),
-    baseDamageSource: evtBaseDamageSource,
-    useSharpen: evtUseSharpen,
-    context: {
-      agentId: zoneContext.agentId,
-      profession: zoneContext.profession,
-      skillGroupId: zoneContext.skillGroupId,
-      skillId: zoneContext.skillId,
-      matchesCondition: (when) => evaluateZoneCondition(when, hit, ctx.panelContext, zoneContext),
-    },
-  })
-  // 自定义乘区与链路统一：providers='all' 的百分比乘区编译成链路阶段（与阶段一起连乘），
-  // 仍按 owner/team 取模的留在 `customZoneFactors` 里，结算末尾相乘。
-  const customSchemeStages = customZoneStageEntries(zoneScheme, zoneProviders)
-  const convertedZoneKeys = new Set(customSchemeStages.map((stage) => stage.id))
-  const chainStages =
-    customSchemeStages.length
-      ? [...damageChain.stages, ...customSchemeStages]
-      : damageChain.stages
   const result = computeDamageResult({
     eventDamageType: damageType,
     eventCritMode: hit.critMode,
@@ -1849,7 +1775,6 @@ export function evaluateOptimalEventDetail(
     combatSharpenDmgBonus: evtBreakdown.combatMods.sharpenDmgBonus,
     combatSharpenCritDmgBonus: evtBreakdown.combatMods.sharpenCritDmgBonus,
     combatDmgPenalty: evtBreakdown.combatMods.dmgPenalty,
-    combatCustom: evtBreakdown.combatMods.custom,
     useSharpenFormula: evtUseSharpen,
     staggerPhase: hit.staggerPhase,
     ownerAgentElement: ownerAgent?.element ?? '',
@@ -1863,17 +1788,12 @@ export function evaluateOptimalEventDetail(
     triggerFinalPanel: evtTriggerFinalPanel,
     triggerAgentElement: eventNeedsTrigger ? evtPowerElement : undefined,
     triggerPiercePower: evtTriggerPierce,
-    triggerBaseDamageSource: evtTriggerBaseDamageSource,
-    triggerIsMb: evtTriggerIsMb,
     intrinsicMultipliers: effectiveIntrinsic,
+    combatCustom: evtBreakdown.combatMods.custom,
     skillMultiplierCorrectionPercent: hit.skill.multiplierCorrectionPercent,
     isPolarDisorder: hit.skill.isPolarDisorder === true,
     skillMultiplierSource: resolveHitSkillMultiplierSource(hit),
-    mainAgentLevel: resolveProducerAgentLevel(ctx, ownerAgentId),
-    ownerAgentLevel: resolveProducerAgentLevel(ctx, ownerAgentId),
-    triggerAgentLevel: evtPowerAgentId
-      ? resolveProducerAgentLevel(ctx, evtPowerAgentId)
-      : resolveProducerAgentLevel(ctx, ownerAgentId),
+    mainAgentLevel: ctx.enemyInput.level,
     mutationZone: luminousMods.mutationZone,
     remielRadianceResPen: damageType === 'radiance' ? luminousMods.radianceResPen : 0,
     remielSelfRadianceCalc,
@@ -1881,12 +1801,8 @@ export function evaluateOptimalEventDetail(
     disorderZoneMultFactorOverride: zoneMultResolved.disorderZoneMultFactor,
     turbulenceZoneMultOverride: zoneMultResolved.turbulenceZoneMult,
     turbulenceZoneMultFactorOverride: zoneMultResolved.turbulenceZoneMultFactor,
-    curtainVulnerabilityCap: resolveCurtainCap(zoneScheme),
-    customZoneFactors: customZoneFactors.filter((factor) => !convertedZoneKeys.has(factor.key)),
-    chainId: damageChain.chainId,
-    chainStages,
-    chainDisabledStageIds: damageChain.disabledStageIds,
-    chainStageAdjustments: damageChain.stageAdjustments,
+    curtainVulnerabilityCap: resolveCurtainCap(hit.skill, ctx.panelContext.teamSlots),
+    zoneInputs: buildZoneInputs(evtBreakdown, ownerSlotIndex),
   })
 
   const perHit = pickEventDamage(result, damageType, hit.critMode)
@@ -1941,7 +1857,7 @@ export function evaluateOptimalEventDetail(
     )
     remielSelfAtkSourceItems = restricted.atkItems
     remielSelfMasterySourceItems = restricted.masteryItems
-    remielSelfExternalPanel = remielExternal
+    remielSelfExternalPanel = selfBreakdown.externalPanel
     remielSelfSources = selfBreakdown.sources
     remielSelfFinalPanel = selfBreakdown.finalPanel
   }
@@ -1989,6 +1905,9 @@ export function evaluateOptimalEventDetail(
     result,
     ...(eventRecords
       ? {
+          zoneContributions: ownerView ? collectZoneContributions(eventRecords.effectRecords, ownerView.viewKey, ownerSlotIndex) : {},
+          dmgBonusSources: damageBonusSources(ctx.panelContext, viewSnapshots!, eventRecords.damageInputUsages,
+            eventRecords.effectRecords, evtPowerElement, hit.panelMods?.dmgBonus, ownerSlotIndex),
           effectRecords: eventRecords.effectRecords,
           panelStageTraces: eventRecords.panelStageTraces,
           damageInputUsages: eventRecords.damageInputUsages,
@@ -1997,7 +1916,7 @@ export function evaluateOptimalEventDetail(
       : {}),
     finalPanel: evtFinalPanel,
     // 过程明细的「局外面板」必须是招式持有者，不能误用主 C（最优词条）面板
-    external: ownerExternal,
+    external: evtBreakdown.externalPanel,
     breakdown: evtBreakdown,
     piercePower: evtPierce,
     anomalySubKind,
@@ -2041,6 +1960,9 @@ function evaluateOptimalDamageEvent(
   if (!detail) return null
   return {
     eventId: detail.eventId,
+    effectiveDefense: detail.kind === 'pierce' ? undefined : detail.result.effectiveDefense,
+    ...(ctx.constraintEventIds?.includes(hit.id) && hit.ownerAgentId === ctx.mainAgentId
+      ? { constraintPanel: detail.finalPanel } : {}),
     displayName: detail.displayName,
     kind: detail.kind,
     perHit: detail.perHit,
@@ -2062,7 +1984,8 @@ function resolveEventLine(
   external: PanelStats,
   hit: ResolvedHit,
 ): OptimalEventDamageLine | null {
-  if (optimalHitDependsOnMainAffixPanel(ctx, hit)) {
+  cachedCrossSlotConversion ??= hasCrossSlotPanelConversion(ctx)
+  if (optimalHitDependsOnMainAffixPanel(ctx, hit, cachedCrossSlotConversion)) {
     return evaluateOptimalDamageEvent(ctx, external, hit)
   }
   if (!stableEventLinesByHitId) stableEventLinesByHitId = new Map()
@@ -2103,10 +2026,10 @@ function computeEventDamageLines(
     eventLines.push(line)
     grandTotal += line.total
     if (!firstResult) {
-      const { breakdown, customZoneFactors } = computePanelOnlyBreakdown(ctx, external)
+      const { breakdown, zoneInputs } = computePanelOnlyBreakdown(ctx, external)
       firstBreakdown = breakdown
       firstResult = computeDamageResult({
-        customZoneFactors,
+        zoneInputs,
         finalPanel: firstBreakdown.finalPanel,
         piercePower: computePiercePower(
           firstBreakdown.finalPanel.hp,
@@ -2134,7 +2057,6 @@ function computeEventDamageLines(
         combatSharpenDmgBonus: firstBreakdown.combatMods.sharpenDmgBonus,
         combatSharpenCritDmgBonus: firstBreakdown.combatMods.sharpenCritDmgBonus,
         combatDmgPenalty: firstBreakdown.combatMods.dmgPenalty,
-        combatCustom: firstBreakdown.combatMods.custom,
         mainAgentElement: ctx.mainAgentElement,
         ...resolveDamageCalcResistanceElements(
           ctx.panelContext.teamSlots,
@@ -2193,14 +2115,14 @@ export function evaluateAffixCountsForSweep(
   let payload: { grandTotal: number; eventLines: OptimalEventDamageLine[] }
   if (ctx.hits?.length) {
     payload = computeEventDamageLinesForSweep(ctx, external)  } else {
-    const { breakdown, customZoneFactors } = computePanelOnlyBreakdown(ctx, external, false)
+    const { breakdown, zoneInputs } = computePanelOnlyBreakdown(ctx, external, false)
     const piercePower = computePiercePower(
       breakdown.finalPanel.hp,
       breakdown.finalPanel.atk,
       breakdown.totalMods.pierce,
     )
     const result = computeDamageResult({
-      customZoneFactors,
+      zoneInputs,
       finalPanel: breakdown.finalPanel,
       piercePower,
       ...resolvePanelOnlyDamageCalcBase(ctx),
@@ -2235,10 +2157,7 @@ export function evaluateAffixCountsForSweep(
       mainAgentName: ctx.mainAgentName,
     })
     payload = {
-      grandTotal:
-        ctx.panelContext.skillContext?.damageKind === 'anomaly'
-          ? result.attributeAnomalyExpected
-          : result.directDamageExpected,
+      grandTotal: pickEventDamage(result, resolvePanelOnlyDamageCalcBase(ctx).eventDamageType, 'expected'),
       eventLines: [],
     }
   }
@@ -2387,26 +2306,6 @@ function affixEvalCacheKey(
   return `${affixEvalCacheCtxKey}|${affixCountsCacheKey(affixCounts, panelDeltas, valuePerCount, extraGains)}`
 }
 
-function serializeBuffSelection(state: BuffSelectionState | null | undefined): string {
-  if (!state) return ''
-  return Object.entries(state.enabledIds)
-    .filter(([, enabled]) => enabled)
-    .map(([id]) => id)
-    .sort()
-    .join(',')
-}
-
-function serializeMultiSlotBuffSelection(
-  multi: MultiSlotBuffSelection | null | undefined,
-): string {
-  if (!multi) return ''
-  const slotPart = Object.keys(multi.bySlot)
-    .sort((a, b) => Number(a) - Number(b))
-    .map((key) => `${key}:${serializeBuffSelection(multi.bySlot[Number(key)])}`)
-    .join('|')
-  return `${serializeBuffSelection(multi.team)}#${slotPart}`
-}
-
 /**
  * 上下文签名的记忆化。
  *
@@ -2479,10 +2378,20 @@ export function resetAffixEventIdentityDebugStats(): void {
  * 未命中时 `computeAffixEvalContextSignature` 里又整批再来一次 —— 同一次查询生成两遍，
  * 每个候选都要付两遍（Spec §4.2 第 1、2 项要消除的正是这两处）。
  */
+// 联合搜索的每个临时配装仅在本次试算内使用。新对象独占一份缓存，
+// 不跨候选复用，也不用为同一批主数据反复生成整库字符串。
+const isolatedCandidates = new WeakMap<OptimalEvalContext, string>()
+let candidateSequence = 0
+export function isolateAffixCandidate(ctx: OptimalEvalContext): OptimalEvalContext {
+  const candidate = { ...ctx }
+  isolatedCandidates.set(candidate, 'theory:' + ++candidateSequence)
+  return candidate
+}
+
 function affixEvalContextSignature(ctx: OptimalEvalContext): string {
   affixEventIdentityDebug.batches += 1
   const hits = ctx.hits ?? []
-  const fingerprints: string[] = new Array(hits.length)
+  const fingerprints: string[] = []
   for (let index = 0; index < hits.length; index += 1) {
     const reused = buildHitEvalFingerprintReused(hits[index]!)
     if (reused.reused) affixEventIdentityDebug.reusedFingerprints += 1
@@ -2497,7 +2406,10 @@ function affixEvalContextSignature(ctx: OptimalEvalContext): string {
   if (memo && memo.teamElements === teamElements && sameEventFingerprints(memo.fingerprints, fingerprints)) {
     return memo.signature
   }
-  const signature = computeAffixEvalContextSignature(ctx, fingerprints)
+  const isolated = isolatedCandidates.get(ctx)
+  const signature = isolated
+    ? JSON.stringify([isolated, teamElements, fingerprints])
+    : computeAffixEvalContextSignature(ctx, fingerprints)
   affixEventIdentityDebug.signatureComputes += 1
   affixCtxSignatureCache.set(ctx, { fingerprints, teamElements, signature })
   return signature
@@ -2517,6 +2429,7 @@ function computeAffixEvalContextSignature(ctx: OptimalEvalContext, fingerprints:
   // 指纹由调用方（`affixEvalContextSignature`）按真实内容生成并传入，这里不再生成第二遍。
   const events = fingerprints.join(';')
   return [
+    JSON.stringify(ctx.constraintEventIds ?? []),
     ctx.panelContext.masterDataVersion ?? buffMasterDataVersion(ctx.panelContext),
     ctx.mainAgentId ?? '',
     ctx.mainAgentElement ?? '',
@@ -2537,7 +2450,6 @@ function computeAffixEvalContextSignature(ctx: OptimalEvalContext, fingerprints:
      */
     JSON.stringify(ctx.agentBase ?? null),
     JSON.stringify(ctx.wengineAdvanced ?? null),
-    ctx.baseDamageSource ?? '',
     JSON.stringify(ctx.driveDiscMainStats),
     /**
      * 基准局外面板必须入签名。
@@ -2567,9 +2479,9 @@ function computeAffixEvalContextSignature(ctx: OptimalEvalContext, fingerprints:
     JSON.stringify(ctx.panelContext.skillTalentLevelsByAgent ?? {}),
     JSON.stringify(ctx.extraGains ?? []),
     JSON.stringify(ctx.panelContext.activeSlotPanels ?? {}),
-    JSON.stringify(ctx.panelContext.convertSlotPanels ?? {}),
     events,
-    serializeMultiSlotBuffSelection(ctx.slotBuffSelections),
+    JSON.stringify(ctx.panelContext.boundBuffSelections?.bySlot ?? null),
+    JSON.stringify(ctx.panelContext.slotExternalPanels ?? null),
     ctx.triggerAnomalyAgentId ?? '',
     /**
      * 队伍级数据必须入签名。
@@ -2624,11 +2536,12 @@ let affixExternalFixedParts: AffixExternalFixedParts | null = null
  * 「不随主 C 面板变化的招式」的伤害明细缓存（按 hit.id）。
  *
  * 判定见 `optimalHitDependsOnMainAffixPanel()`：持有者 / 异常强度提供者 / 触发者
- * 都不是主 C，且队伍里没有主 C 的转模作用于全队时，该招式的伤害在同一套配置下
+ * 都不是主 C，且其他槽位不读取主 C 的面板转模时，该招式的伤害在同一套配置下
  * 与主 C 词条无关。早期只有扫掠路径这样缓存，求解器路径没有，于是求解器每评估
  * 一次就把这些招式全部重算一遍 —— 实测（42 招式）占单次评估约 60%。
  * 上下文签名变化时由 `resetAffixEvalCacheIfNeeded()` 统一清空，与其它缓存同生命周期。
  */
+let cachedCrossSlotConversion: boolean | null = null
 let stableEventLinesByHitId: Map<string, OptimalEventDamageLine> | null = null
 
 function resetAffixEvalCacheIfNeeded(ctx: OptimalEvalContext) {
@@ -2638,7 +2551,7 @@ function resetAffixEvalCacheIfNeeded(ctx: OptimalEvalContext) {
     affixSweepCache.clear()
     affixExternalFixedParts = null
     stableEventLinesByHitId = null
-    mainAgentTeamConvertReadsPanelCached = null
+    cachedCrossSlotConversion = null
     affixEvalCacheCtxSig = sig
     // 签名变了 → 换一把短 id，缓存键里的上下文段随之失效（见 affixEvalCacheCtxKey）
     affixEvalCacheCtxSeq += 1
@@ -2651,7 +2564,7 @@ export function clearAffixEvalCache() {
   affixSweepCache.clear()
   affixExternalFixedParts = null
   stableEventLinesByHitId = null
-  mainAgentTeamConvertReadsPanelCached = null
+  cachedCrossSlotConversion = null
   affixEvalCacheCtxSig = ''
   affixEvalCacheCtxSeq += 1
   affixEvalCacheCtxKey = `c${affixEvalCacheCtxSeq}`
@@ -2669,6 +2582,7 @@ export function clearAffixEvalCache() {
 function getAffixExternalFixedParts(ctx: OptimalEvalContext): AffixExternalFixedParts {
   if (!affixExternalFixedParts) {
     affixExternalFixedParts = buildAffixExternalFixedParts({
+      mainAgentElement: ctx.mainAgentElement,
       agentBase: ctx.agentBase ?? createEmptyAgentBasePanel(),
       wengineBaseAtk: ctx.wengineBaseAtk,
       wengineBaseDef: ctx.wengineBaseDef ?? 0,
@@ -2679,6 +2593,17 @@ function getAffixExternalFixedParts(ctx: OptimalEvalContext): AffixExternalFixed
     })
   }
   return affixExternalFixedParts
+}
+
+/** 配装穷举只用局外约束排除不合格项。切换套装和主属性时与完整求值共用缓存失效规则。 */
+export function evaluateAffixExternalPanel(
+  ctx: OptimalEvalContext,
+  counts: AffixCounts,
+  panelDeltas?: AffixDeltaMap,
+  valuePerCount?: AffixValuePerCount,
+) {
+  resetAffixEvalCacheIfNeeded(ctx)
+  return computeExternalForEval(ctx, counts, panelDeltas, valuePerCount)
 }
 
 /**
@@ -2720,8 +2645,9 @@ function computeExternalForEval(
    * 所以这里是必填参数，漏传由类型检查拦住（见 `applyPanelDeltas`）。
    */
   return applyPanelDeltas(external, panelDeltas, {
-    anomalyControl: ctx.agentBase?.anomalyControl ?? 0,
-    energyRegen: ctx.agentBase?.energyRegen ?? 0,
+    impact: ctx.agentBase?.impact,
+    anomalyControl: ctx.agentBase?.anomalyControl,
+    energyRegen: ctx.agentBase?.energyRegen,
     hp: ctx.agentBase?.hp ?? 0,
     atk: (ctx.agentBase?.atk ?? 0) + (ctx.wengineBaseAtk ?? 0),
     def: (ctx.agentBase?.def ?? 0) + (ctx.wengineBaseDef ?? 0),
@@ -2787,7 +2713,7 @@ function evaluateAffixCountsUncached(
     )
     const result =
       'result' in summary ? summary.result : computeDamageResult({
-        customZoneFactors: summary.customZoneFactors,
+        zoneInputs: summary.zoneInputs,
         finalPanel: breakdown.finalPanel,
         piercePower,
         ...resolvePanelOnlyDamageCalcBase(ctx),
@@ -2832,7 +2758,7 @@ function evaluateAffixCountsUncached(
     }
   }
 
-  const { breakdown, customZoneFactors } = computePanelOnlyBreakdown(evalCtx, external)
+  const { breakdown, zoneInputs } = computePanelOnlyBreakdown(evalCtx, external)
 
   const piercePower = computePiercePower(
     breakdown.finalPanel.hp,
@@ -2841,7 +2767,7 @@ function evaluateAffixCountsUncached(
   )
 
   const result = computeDamageResult({
-    customZoneFactors,
+    zoneInputs,
     finalPanel: breakdown.finalPanel,
     piercePower,
     ...resolvePanelOnlyDamageCalcBase(ctx),
@@ -2882,10 +2808,7 @@ function evaluateAffixCountsUncached(
     piercePower,
     external,
     breakdown,
-    grandTotal:
-      ctx.panelContext.skillContext?.damageKind === 'anomaly'
-        ? result.attributeAnomalyExpected
-        : result.directDamageExpected,
+    grandTotal: pickEventDamage(result, resolvePanelOnlyDamageCalcBase(ctx).eventDamageType, 'expected'),
     eventLines: [],
   }
 }
@@ -3525,14 +3448,14 @@ function eventAffixImpactReason(
       findLuminousAgentInTeam(ctx.panelContext.teamSlots, ctx.panelContext.agents),
     )
     if (teamHasRemiel) {
-      return `编辑中角色副词条变化可影响该事件（含蕾米埃尔攻击转模等全队增益，最大变化 ${maxDelta.toFixed(2)}）`
+      return `当前角色副词条变化可影响该事件（含蕾米埃尔攻击转模等全队增益，最大变化 ${maxDelta.toFixed(2)}）`
     }
-    return `编辑中角色副词条变化可影响该事件（最大变化 ${maxDelta.toFixed(2)}）`
+    return `当前角色副词条变化可影响该事件（最大变化 ${maxDelta.toFixed(2)}）`
   }
   if (line.kind === 'anomalyRelease' && line.total <= AFFIX_IMPACT_EPS) {
     return '异放倍率为 0 或未配置产生角色，当前无法计算异放伤害'
   }
-  return '不受编辑中角色副词条变化影响'
+  return '不受当前角色副词条变化影响'
 }
 
 /** 各伤害事件对编辑中角色副词条变化的敏感度 */
@@ -3663,7 +3586,6 @@ export function buildOptimalEvalContext(input: {
   mainSlotIndex: number
   driveDiscMainStats: AffixDriveDiscMainStats
   enemyInput: DamageEnemyInput
-  baseDamageSource: BaseDamageSource
   extraGains?: ExtraBuffGain[]
   skillContext?: SkillCalcContext | null
   buffSelection?: BuffSelectionState | null
@@ -3672,12 +3594,11 @@ export function buildOptimalEvalContext(input: {
   activeSlotPanels?: Record<string, PanelStats>
   /** 主 C「词条导入」那一路的词条数（没有存面板时用来现推局外） */
   mainAffixCounts?: AffixCounts
-  convertSlotPanels?: import('@/utils/panelBuffCalc').ConvertSlotPanels
   /**
    * 各槽位局外面板（`index → PanelStats`），**整份覆盖**默认解析。
    *
    * 为什么需要：默认解析是「激活面板，取不到则按配置推导」（本文件下方 `Object.fromEntries`），
-   * 而面板计算链路取不到时会回落到「转模部分面板 → 默认面板」。两条链路的回落不同，
+   * 而面板计算链路取不到时会回落到「空面板」。两条链路的回落不同，
    * 合并时由调用方把自己那份解析结果传进来，保证逐位一致
    * （见 `dev-docs/calculator/affixes/affix-calc-manual.md` §4；实施见提交「计算链路统一·步骤①」）。
    * 省略 = 保持原有解析。
@@ -3709,6 +3630,10 @@ export function buildOptimalEvalContext(input: {
 
   const mainSlot = input.teamSlots[input.mainSlotIndex]!
   const mainAgent = input.agents.find((a) => a.id === mainSlot.agentId)
+  // 独立求值也可能直接收到旧配置。只在本次求值的快照里补齐，不改调用方。
+  if (!mainSlot.usesImportedPanel) {
+    mainSlot.discBuild = restoreFifthElement(mainSlot.discBuild, input.driveDiscMainStats?.slot5MainStat, mainAgent?.element)
+  }
   const mainWengine =
     mainSlot.wengineId && mainSlot.wengineId !== 'none'
       ? input.wengines.find((w) => w.id === mainSlot.wengineId)
@@ -3737,12 +3662,13 @@ export function buildOptimalEvalContext(input: {
     wengineBaseDef: mainWengine?.baseDef ?? 0,
     wengineAdvanced: mainWengine?.advancedStats ?? createEmptyWengineAdvancedStats(),
     driveDiscSelection: {
+      discBuild: mainSlot.discBuild,
       twoPieceDriveDiscId: mainSlot.twoPieceDriveDiscId,
       fourPieceDriveDiscId: mainSlot.fourPieceDriveDiscId,
     },
     driveDiscMainStats: input.driveDiscMainStats,
     driveDiscs: input.driveDiscs,
-    panelContext: {
+    panelContext: bindPanelBuffSelections({
       masterDataVersion,
       teamSlots: input.teamSlots,
       agents: input.agents,
@@ -3755,10 +3681,7 @@ export function buildOptimalEvalContext(input: {
       skillContext: input.skillContext,
       buffSelection: input.buffSelection,
       slotBuffSelections: input.slotBuffSelections,
-      resolvedSlotBuffSelections: input.slotBuffSelections ? Object.fromEntries(input.teamSlots.flatMap((slot, index) =>
-        slot.agentId ? [[index, resolveBuffSelectionForSlot(input.slotBuffSelections, index)]] : [])) : undefined,
       activeSlotPanels: input.activeSlotPanels,
-      convertSlotPanels: input.convertSlotPanels,
       skillTalentLevelsByAgent: input.skillTalentLevelsByAgent,
       slotExternalPanels:
         input.slotExternalPanels ??
@@ -3782,7 +3705,7 @@ export function buildOptimalEvalContext(input: {
                   overrideAffix:
                     index === input.mainSlotIndex
                       ? {
-                          // 词条数来自「词条导入」那份来源记录（老方案经 v4 迁移后同在一处）
+                          // 词条数来自「词条导入」的来源记录
                           affixCounts: {
                             ...createEmptyAffixCounts(),
                             ...input.mainAffixCounts,
@@ -3795,13 +3718,10 @@ export function buildOptimalEvalContext(input: {
             ]
           }),
         ),
-      baseAnomalyControl: mainAgent?.basePanel.anomalyControl ?? 0,
-      baseEnergyRegen: mainAgent?.basePanel.energyRegen ?? 0,
       environmentBuffs: input.environmentBuffs,
       extraGains: input.extraGains,
-    },
+    }),
     enemyInput: input.enemyInput,
-    baseDamageSource: input.baseDamageSource,
     mainAgentElement: mainAgent?.element ?? '',
     mainAgentId: mainAgent?.id ?? '',
     mainAgentName: mainAgent?.name ?? '',

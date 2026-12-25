@@ -162,7 +162,7 @@
       "room": "5-1",
       "weakness": "火、风",
       "resistance": null,
-      "boss_image": "/boss_image/空域侦巡布.webp",
+      "boss_image": "/boss_image/Monster_BangbooPatrolMecha.webp",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -179,7 +179,7 @@
       "room": "5-1",
       "weakness": "火、风",
       "resistance": null,
-      "boss_image": "/boss_image/特勤镇暴布.webp",
+      "boss_image": "/boss_image/special-anti-riotboo.webp",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -196,7 +196,7 @@
       "room": "5-1",
       "weakness": "电、风",
       "resistance": "无",
-      "boss_image": "/boss_image/城防戍卫布.webp",
+      "boss_image": "/boss_image/Monster_BangbooBattleMecha.webp",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -230,7 +230,7 @@
       "room": "5-2",
       "weakness": "电",
       "resistance": null,
-      "boss_image": "/boss_image/整训猎兵.webp",
+      "boss_image": "/boss_image/Monster_MeleeJaegerPro.webp",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -247,7 +247,7 @@
       "room": "5-2",
       "weakness": "电",
       "resistance": null,
-      "boss_image": "/boss_image/轰击猎兵.webp",
+      "boss_image": "/boss_image/Monster_GrenadierJaegerPro.webp",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -264,7 +264,7 @@
       "room": "5-2",
       "weakness": "电",
       "resistance": "火",
-      "boss_image": "/boss_image/「卫士Ⅱ型」.webp",
+      "boss_image": "/boss_image/Monster_GuardianPro.webp",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -281,7 +281,7 @@
       "room": "5-2",
       "weakness": "物理、以太",
       "resistance": "火",
-      "boss_image": "/boss_image/幻矢单元.webp",
+      "boss_image": "/boss_image/Monster_ObsoleteAndroid.webp",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -298,7 +298,7 @@
       "room": "5-3",
       "weakness": "冰、物理",
       "resistance": null,
-      "boss_image": "/boss_image/魁梧打手.webp",
+      "boss_image": "/boss_image/Monster_ThugBulkyEnforcer.webp",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -315,7 +315,7 @@
       "room": "5-3",
       "weakness": "冰、物理",
       "resistance": null,
-      "boss_image": "/boss_image/魁梧施虐者.webp",
+      "boss_image": "/boss_image/Monster_ThugBulkyAbuser.webp",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -349,7 +349,7 @@
       "room": "5-1",
       "weakness": "火、风",
       "resistance": null,
-      "boss_image": "/boss_image/特勤镇暴布.webp",
+      "boss_image": "/boss_image/special-anti-riotboo.webp",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -366,7 +366,7 @@
       "room": "5-1",
       "weakness": "火、风",
       "resistance": null,
-      "boss_image": "/boss_image/空域侦巡布.webp",
+      "boss_image": "/boss_image/Monster_BangbooPatrolMecha.webp",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -383,7 +383,7 @@
       "room": "5-1",
       "weakness": "电、风",
       "resistance": "无",
-      "boss_image": "/boss_image/城防戍卫布.webp",
+      "boss_image": "/boss_image/Monster_BangbooBattleMecha.webp",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -417,7 +417,7 @@
       "room": "5-2",
       "weakness": "火、电",
       "resistance": "无",
-      "boss_image": "/boss_image/秽息残兵·盾卫.webp",
+      "boss_image": "/boss_image/Monster_MiasmaWalkerGuardJaeger.webp",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -434,7 +434,7 @@
       "room": "5-2",
       "weakness": "火、电",
       "resistance": "无",
-      "boss_image": "/boss_image/秽息残兵·炮手.webp",
+      "boss_image": "/boss_image/Monster_MiasmaWalkerGrenadierJaeger.webp",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -451,7 +451,7 @@
       "room": "5-2",
       "weakness": "火、物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/多佩冈亚·波可娜.webp",
+      "boss_image": "/boss_image/Monster_Doppelganger_Pulchra.webp",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -468,7 +468,7 @@
       "room": "5-2",
       "weakness": "火、电",
       "resistance": "物理",
-      "boss_image": "/boss_image/多佩冈亚·星徽·比利.webp",
+      "boss_image": "/boss_image/Monster_InnerKnightSlime.webp",
       "stagger_multiplier": 2,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -485,7 +485,7 @@
       "room": "5-3",
       "weakness": "火、电",
       "resistance": "无",
-      "boss_image": "/boss_image/秽息残兵·盾卫.webp",
+      "boss_image": "/boss_image/Monster_MiasmaWalkerGrenadierJaeger.webp",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -502,7 +502,7 @@
       "room": "5-3",
       "weakness": "火、电",
       "resistance": "无",
-      "boss_image": "/boss_image/秽息残兵·炮手.webp",
+      "boss_image": "/boss_image/Monster_MiasmaWalkerGuardJaeger.webp",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -519,7 +519,7 @@
       "room": "5-3",
       "weakness": "电",
       "resistance": "火",
-      "boss_image": "/boss_image/「捷足巡游者Ⅱ型」.webp",
+      "boss_image": "/boss_image/Monster_LightfootRoverPro.webp",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -536,7 +536,7 @@
       "room": "5-3",
       "weakness": "电、物理",
       "resistance": "以太",
-      "boss_image": "/boss_image/牲鬼·凶魁愚者.webp",
+      "boss_image": "/boss_image/Monster_HereticHunter.webp",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -553,7 +553,7 @@
       "room": "5-1",
       "weakness": "火、风",
       "resistance": null,
-      "boss_image": "/boss_image/怒蛇.webp",
+      "boss_image": "/boss_image/Monster_Predator.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -570,7 +570,7 @@
       "room": "5-1",
       "weakness": "火、物理",
       "resistance": "以太",
-      "boss_image": "/boss_image/秽蚀·多佩冈亚·「变节者」.webp",
+      "boss_image": "/boss_image/Monster_MiasmaIsoldeSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -587,7 +587,7 @@
       "room": "5-2",
       "weakness": "风属性、以太",
       "resistance": "物理",
-      "boss_image": "/boss_image/秽蚀·狂乱暴徒.webp",
+      "boss_image": "/boss_image/Monster_MiasmaFrenziedManiac.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -604,7 +604,7 @@
       "room": "5-2",
       "weakness": "以太",
       "resistance": "物理",
-      "boss_image": "/boss_image/秽蚀·特里诺斯.webp",
+      "boss_image": "/boss_image/Monster_MiasmaTrinox.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -621,7 +621,7 @@
       "room": "5-2",
       "weakness": "以太、风",
       "resistance": "电",
-      "boss_image": "/boss_image/秽蚀·蛮横力士.webp",
+      "boss_image": "/boss_image/Monster_MiasmaDubiousHero.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -638,7 +638,7 @@
       "room": "5-3",
       "weakness": "以太、物理",
       "resistance": "无",
-      "boss_image": "/boss_image/秽息原牲.webp",
+      "boss_image": "/boss_image/Monster_MiasmaSpawn.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -655,7 +655,7 @@
       "room": "5-3",
       "weakness": "火、以太",
       "resistance": "无",
-      "boss_image": "/boss_image/赫斯克龙.webp",
+      "boss_image": "/boss_image/Monster_Huskron.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -672,7 +672,7 @@
       "room": "5-3",
       "weakness": "冰、火",
       "resistance": "电",
-      "boss_image": "/boss_image/秽蚀·赫斯克龙.webp",
+      "boss_image": "/boss_image/Monster_Gloomaron.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -689,7 +689,7 @@
       "room": "5-3",
       "weakness": "冰",
       "resistance": "物理",
-      "boss_image": "/boss_image/秽蚀·狛野真斗.webp",
+      "boss_image": "/boss_image/Monster_MiasmaNoranoSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -706,7 +706,7 @@
       "room": "5-1",
       "weakness": "火、物理",
       "resistance": "电",
-      "boss_image": "/boss_image/秽蚀·盛怒恶霸.webp",
+      "boss_image": "/boss_image/Monster_MiasmaWickedWraith.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -723,7 +723,7 @@
       "room": "5-1",
       "weakness": "冰、火",
       "resistance": "电",
-      "boss_image": "/boss_image/秽蚀·赫斯克龙.webp",
+      "boss_image": "/boss_image/Monster_Gloomaron.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -740,7 +740,7 @@
       "room": "5-1",
       "weakness": "以太、风",
       "resistance": "电",
-      "boss_image": "/boss_image/秽蚀·蛮横力士.webp",
+      "boss_image": "/boss_image/Monster_MiasmaDubiousHero.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -757,7 +757,7 @@
       "room": "5-2",
       "weakness": "火、电",
       "resistance": "无",
-      "boss_image": "/boss_image/秽息残兵·盾卫.webp",
+      "boss_image": "/boss_image/Monster_MiasmaWalkerGuardJaeger.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -774,7 +774,7 @@
       "room": "5-2",
       "weakness": "火、电",
       "resistance": "无",
-      "boss_image": "/boss_image/秽息残兵·炮手.webp",
+      "boss_image": "/boss_image/Monster_MiasmaWalkerGrenadierJaeger.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -791,7 +791,7 @@
       "room": "5-2",
       "weakness": "火、物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/多佩冈亚·波可娜.webp",
+      "boss_image": "/boss_image/Monster_Doppelganger_Pulchra.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -808,7 +808,7 @@
       "room": "5-2",
       "weakness": "火、电",
       "resistance": "物理",
-      "boss_image": "/boss_image/多佩冈亚·星徽·比利.webp",
+      "boss_image": "/boss_image/Monster_InnerKnightSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -825,7 +825,7 @@
       "room": "5-3",
       "weakness": "电、物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽蚀·「捷足巡游者」.webp",
+      "boss_image": "/boss_image/Monster_MiasmaLightfootRover.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -842,7 +842,7 @@
       "room": "5-3",
       "weakness": "电、物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽蚀·「重装侵袭者」.webp",
+      "boss_image": "/boss_image/Monster_MiasmaHeavyStriker.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -859,7 +859,7 @@
       "room": "5-3",
       "weakness": "物理、电",
       "resistance": "以太",
-      "boss_image": "/boss_image/缄枢.webp",
+      "boss_image": "/boss_image/Monster_BlackMazingerGoldenBomb.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -876,7 +876,7 @@
       "room": "5-1",
       "weakness": "火、风",
       "resistance": null,
-      "boss_image": "/boss_image/特勤镇暴布.webp",
+      "boss_image": "/boss_image/special-anti-riotboo.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -893,7 +893,7 @@
       "room": "5-1",
       "weakness": "火、风",
       "resistance": null,
-      "boss_image": "/boss_image/空域侦巡布.webp",
+      "boss_image": "/boss_image/Monster_BangbooPatrolMecha.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -910,7 +910,7 @@
       "room": "5-1",
       "weakness": "电、风",
       "resistance": "无",
-      "boss_image": "/boss_image/城防戍卫布.webp",
+      "boss_image": "/boss_image/Monster_BangbooBattleMecha.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -927,7 +927,7 @@
       "room": "5-1",
       "weakness": "物理、风",
       "resistance": "以太",
-      "boss_image": "/boss_image/秽蚀·暗渊惩戒者.webp",
+      "boss_image": "/boss_image/Monster_MiasmaHugoSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -944,7 +944,7 @@
       "room": "5-2",
       "weakness": "电",
       "resistance": null,
-      "boss_image": "/boss_image/整训猎兵.webp",
+      "boss_image": "/boss_image/Monster_MeleeJaegerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -961,7 +961,7 @@
       "room": "5-2",
       "weakness": "电",
       "resistance": null,
-      "boss_image": "/boss_image/轰击猎兵.webp",
+      "boss_image": "/boss_image/Monster_GrenadierJaegerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -978,7 +978,7 @@
       "room": "5-2",
       "weakness": "电",
       "resistance": "火",
-      "boss_image": "/boss_image/「卫士Ⅱ型」.webp",
+      "boss_image": "/boss_image/Monster_GuardianPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -995,7 +995,7 @@
       "room": "5-2",
       "weakness": "物理、以太",
       "resistance": "火",
-      "boss_image": "/boss_image/幻矢单元.webp",
+      "boss_image": "/boss_image/Monster_ObsoleteAndroid.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1012,7 +1012,7 @@
       "room": "5-3",
       "weakness": "冰、电",
       "resistance": "物理",
-      "boss_image": "/boss_image/拉赫穆.webp",
+      "boss_image": "/boss_image/Monster_Arbiter.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1029,7 +1029,7 @@
       "room": "5-3",
       "weakness": "火、风",
       "resistance": null,
-      "boss_image": "/boss_image/怒蛇.webp",
+      "boss_image": "/boss_image/Monster_Predator.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1046,7 +1046,7 @@
       "room": "5-3",
       "weakness": "冰",
       "resistance": "物理",
-      "boss_image": "/boss_image/秽蚀·狛野真斗.webp",
+      "boss_image": "/boss_image/Monster_MiasmaNoranoSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1063,7 +1063,7 @@
       "room": "5-1",
       "weakness": "冰、以太",
       "resistance": "无",
-      "boss_image": "/boss_image/萨提尔.webp",
+      "boss_image": "/boss_image/Monster_Satyrus.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1080,7 +1080,7 @@
       "room": "5-1",
       "weakness": "以太、物理",
       "resistance": "无",
-      "boss_image": "/boss_image/秽息原牲.webp",
+      "boss_image": "/boss_image/Monster_MiasmaSpawn.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1097,7 +1097,7 @@
       "room": "5-1",
       "weakness": "冰、以太",
       "resistance": "无",
-      "boss_image": "/boss_image/铁道地精.webp",
+      "boss_image": "/boss_image/Monster_GoblinMetro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1114,7 +1114,7 @@
       "room": "5-1",
       "weakness": "冰",
       "resistance": "物理",
-      "boss_image": "/boss_image/秽蚀·狛野真斗.webp",
+      "boss_image": "/boss_image/Monster_MiasmaNoranoSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1131,7 +1131,7 @@
       "room": "5-2",
       "weakness": "冰、物理",
       "resistance": "无",
-      "boss_image": "/boss_image/魁梧打手.webp",
+      "boss_image": "/boss_image/Monster_ThugBulkyEnforcer.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1148,7 +1148,7 @@
       "room": "5-2",
       "weakness": "冰、物理",
       "resistance": "无",
-      "boss_image": "/boss_image/魁梧施虐者.webp",
+      "boss_image": "/boss_image/Monster_ThugBulkyAbuser.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1165,7 +1165,7 @@
       "room": "5-2",
       "weakness": "火、物理",
       "resistance": "冰、风",
-      "boss_image": "/boss_image/牲鬼·卫律使者.webp",
+      "boss_image": "/boss_image/Monster_CovenantGuardian.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1182,7 +1182,7 @@
       "room": "5-3",
       "weakness": "冰、以太",
       "resistance": null,
-      "boss_image": "/boss_image/弗瑟尔.webp",
+      "boss_image": "/boss_image/Monster_Fossor.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1199,7 +1199,7 @@
       "room": "5-3",
       "weakness": "火、以太",
       "resistance": "无",
-      "boss_image": "/boss_image/赫斯克龙.webp",
+      "boss_image": "/boss_image/Monster_Huskron.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1216,7 +1216,7 @@
       "room": "5-3",
       "weakness": "冰、火",
       "resistance": "电",
-      "boss_image": "/boss_image/秽蚀·赫斯克龙.webp",
+      "boss_image": "/boss_image/Monster_Gloomaron.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1233,7 +1233,7 @@
       "room": "5-3",
       "weakness": "火、物理",
       "resistance": "以太",
-      "boss_image": "/boss_image/秽蚀·多佩冈亚·「变节者」.webp",
+      "boss_image": "/boss_image/Monster_MiasmaIsoldeSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1250,7 +1250,7 @@
       "room": "5-1",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/盛怒恶霸.webp",
+      "boss_image": "/boss_image/Monster_WickedWraithPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1267,7 +1267,7 @@
       "room": "5-1",
       "weakness": "火、物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/多佩冈亚·巴罗姆.webp",
+      "boss_image": "/boss_image/Monster_Doppelganger_Bellum.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1284,7 +1284,7 @@
       "room": "5-1",
       "weakness": "火、物理",
       "resistance": "以太",
-      "boss_image": "/boss_image/秽蚀·多佩冈亚·「变节者」.webp",
+      "boss_image": "/boss_image/Monster_MiasmaIsoldeSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1301,7 +1301,7 @@
       "room": "5-2",
       "weakness": "火",
       "resistance": null,
-      "boss_image": "/boss_image/贪婪射手.webp",
+      "boss_image": "/boss_image/Monster_GreedyRangerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1318,7 +1318,7 @@
       "room": "5-2",
       "weakness": "火",
       "resistance": null,
-      "boss_image": "/boss_image/恶毒打手.webp",
+      "boss_image": "/boss_image/Monster_ViciousStrikerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1335,7 +1335,7 @@
       "room": "5-2",
       "weakness": "冰、物理",
       "resistance": "无",
-      "boss_image": "/boss_image/离子体·普格努斯.webp",
+      "boss_image": "/boss_image/Monster_IonizedPugnus.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1352,7 +1352,7 @@
       "room": "5-2",
       "weakness": "冰",
       "resistance": "物理",
-      "boss_image": "/boss_image/秽蚀·狛野真斗.webp",
+      "boss_image": "/boss_image/Monster_MiasmaNoranoSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1369,7 +1369,7 @@
       "room": "5-3",
       "weakness": "电、物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽蚀·「捷足巡游者」.webp",
+      "boss_image": "/boss_image/Monster_MiasmaLightfootRover.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1386,7 +1386,7 @@
       "room": "5-3",
       "weakness": "电、物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽蚀·「重装侵袭者」.webp",
+      "boss_image": "/boss_image/Monster_MiasmaHeavyStriker.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1403,7 +1403,7 @@
       "room": "5-3",
       "weakness": "电、物理",
       "resistance": "以太",
-      "boss_image": "/boss_image/牲鬼·凶魁愚者.webp",
+      "boss_image": "/boss_image/Monster_HereticHunter.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1420,7 +1420,7 @@
       "room": "5-1",
       "weakness": "冰、物理",
       "resistance": "无",
-      "boss_image": "/boss_image/魁梧打手.webp",
+      "boss_image": "/boss_image/Monster_ThugBulkyEnforcer.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1437,7 +1437,7 @@
       "room": "5-1",
       "weakness": "冰、物理",
       "resistance": "无",
-      "boss_image": "/boss_image/魁梧施虐者.webp",
+      "boss_image": "/boss_image/Monster_ThugBulkyAbuser.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1454,7 +1454,7 @@
       "room": "5-1",
       "weakness": "冰",
       "resistance": "物理",
-      "boss_image": "/boss_image/秽蚀·狛野真斗.webp",
+      "boss_image": "/boss_image/Monster_MiasmaNoranoSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1471,7 +1471,7 @@
       "room": "5-2",
       "weakness": "电",
       "resistance": "火",
-      "boss_image": "/boss_image/「卫士Ⅱ型」.webp",
+      "boss_image": "/boss_image/Monster_GuardianPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1488,7 +1488,7 @@
       "room": "5-2",
       "weakness": "电",
       "resistance": "火",
-      "boss_image": "/boss_image/突击炮手.webp",
+      "boss_image": "/boss_image/Monster_HeavyFirepowerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1505,7 +1505,7 @@
       "room": "5-2",
       "weakness": "物理、电",
       "resistance": "以太",
-      "boss_image": "/boss_image/缄枢.webp",
+      "boss_image": "/boss_image/Monster_BlackMazingerGoldenBomb.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1522,7 +1522,7 @@
       "room": "5-3",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/离子体·法布提.webp",
+      "boss_image": "/boss_image/Monster_GiantEnergy.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1539,7 +1539,7 @@
       "room": "5-3",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/离子体·杜拉罕.webp",
+      "boss_image": "/boss_image/Monster_DurahanEnergy.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1556,7 +1556,7 @@
       "room": "5-3",
       "weakness": "以太、风",
       "resistance": "电",
-      "boss_image": "/boss_image/秽蚀·色雷斯人.webp",
+      "boss_image": "/boss_image/Monster_MiasmaThracian.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1573,7 +1573,7 @@
       "room": "5-1",
       "weakness": "冰、以太",
       "resistance": "无",
-      "boss_image": "/boss_image/萨提尔.webp",
+      "boss_image": "/boss_image/Monster_Satyrus.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1590,7 +1590,7 @@
       "room": "5-1",
       "weakness": "以太、物理",
       "resistance": "无",
-      "boss_image": "/boss_image/秽息原牲.webp",
+      "boss_image": "/boss_image/Monster_MiasmaSpawn.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1607,7 +1607,7 @@
       "room": "5-1",
       "weakness": "冰、以太",
       "resistance": "无",
-      "boss_image": "/boss_image/铁道地精.webp",
+      "boss_image": "/boss_image/Monster_GoblinMetro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1624,7 +1624,7 @@
       "room": "5-1",
       "weakness": "以太、物理",
       "resistance": "火",
-      "boss_image": "/boss_image/秽息行者·蝎骸.webp",
+      "boss_image": "/boss_image/Monster_Chelonethid.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1641,7 +1641,7 @@
       "room": "5-2",
       "weakness": "火、电",
       "resistance": "无",
-      "boss_image": "/boss_image/秽息残兵·盾卫.webp",
+      "boss_image": "/boss_image/Monster_MiasmaWalkerGuardJaeger.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1658,7 +1658,7 @@
       "room": "5-2",
       "weakness": "火、电",
       "resistance": "无",
-      "boss_image": "/boss_image/秽息残兵·炮手.webp",
+      "boss_image": "/boss_image/Monster_MiasmaWalkerGrenadierJaeger.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1675,7 +1675,7 @@
       "room": "5-2",
       "weakness": "电、物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽蚀·「重装侵袭者」.webp",
+      "boss_image": "/boss_image/Monster_MiasmaHeavyStriker.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1692,7 +1692,7 @@
       "room": "5-2",
       "weakness": "火、电",
       "resistance": "以太",
-      "boss_image": "/boss_image/秽蚀·「骇鸟」.webp",
+      "boss_image": "/boss_image/Monster_MiasmaTerrorBird.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1709,7 +1709,7 @@
       "room": "5-3",
       "weakness": "冰、以太",
       "resistance": null,
-      "boss_image": "/boss_image/装甲哈提.webp",
+      "boss_image": "/boss_image/Monster_HatiArmoredGrey.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1726,7 +1726,7 @@
       "room": "5-3",
       "weakness": "冰、以太",
       "resistance": "无",
-      "boss_image": "/boss_image/铁道地精.webp",
+      "boss_image": "/boss_image/Monster_GoblinMetro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1743,7 +1743,7 @@
       "room": "5-3",
       "weakness": "以太、风",
       "resistance": "电",
-      "boss_image": "/boss_image/秽蚀·蛮横力士.webp",
+      "boss_image": "/boss_image/Monster_MiasmaDubiousHero.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1760,7 +1760,7 @@
       "room": "5-1",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/离子体·法布提.webp",
+      "boss_image": "/boss_image/Monster_GiantEnergy.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1777,7 +1777,7 @@
       "room": "5-1",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/离子体·杜拉罕.webp",
+      "boss_image": "/boss_image/Monster_DurahanEnergy.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1794,7 +1794,7 @@
       "room": "5-1",
       "weakness": "以太、风",
       "resistance": "电",
-      "boss_image": "/boss_image/秽蚀·色雷斯人.webp",
+      "boss_image": "/boss_image/Monster_MiasmaThracian.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1811,7 +1811,7 @@
       "room": "5-2",
       "weakness": "电",
       "resistance": "火",
-      "boss_image": "/boss_image/「捷足巡游者Ⅱ型」.webp",
+      "boss_image": "/boss_image/Monster_LightfootRoverPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1828,7 +1828,7 @@
       "room": "5-2",
       "weakness": "电",
       "resistance": "火",
-      "boss_image": "/boss_image/「重装侵袭者Ⅱ型」.webp",
+      "boss_image": "/boss_image/Monster_HeavyStrikerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1845,7 +1845,7 @@
       "room": "5-2",
       "weakness": "电、物理",
       "resistance": "以太",
-      "boss_image": "/boss_image/牲鬼·凶魁愚者.webp",
+      "boss_image": "/boss_image/Monster_HereticHunter.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1862,7 +1862,7 @@
       "room": "5-3",
       "weakness": "火、以太",
       "resistance": "无",
-      "boss_image": "/boss_image/赫斯克龙.webp",
+      "boss_image": "/boss_image/Monster_Huskron.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1879,7 +1879,7 @@
       "room": "5-3",
       "weakness": "冰、以太",
       "resistance": "无",
-      "boss_image": "/boss_image/阿佩卡.webp",
+      "boss_image": "/boss_image/Monster_CyclopsGrey.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1896,7 +1896,7 @@
       "room": "5-3",
       "weakness": "冰、以太",
       "resistance": "无",
-      "boss_image": "/boss_image/杜拉罕.webp",
+      "boss_image": "/boss_image/Monster_DurahanGrey.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1913,7 +1913,7 @@
       "room": "5-3",
       "weakness": "冰、火",
       "resistance": "电",
-      "boss_image": "/boss_image/赫由托.webp",
+      "boss_image": "/boss_image/Monster_Hayyot.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1930,7 +1930,7 @@
       "room": "5-1",
       "weakness": "电",
       "resistance": "火",
-      "boss_image": "/boss_image/「卫士Ⅱ型」.webp",
+      "boss_image": "/boss_image/Monster_GuardianPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1947,7 +1947,7 @@
       "room": "5-1",
       "weakness": "电",
       "resistance": "火",
-      "boss_image": "/boss_image/突击炮手.webp",
+      "boss_image": "/boss_image/Monster_HeavyFirepowerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1964,7 +1964,7 @@
       "room": "5-1",
       "weakness": "物理、电",
       "resistance": "以太",
-      "boss_image": "/boss_image/缄枢.webp",
+      "boss_image": "/boss_image/Monster_BlackMazingerGoldenBomb.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1981,7 +1981,7 @@
       "room": "5-2",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/盛怒恶霸.webp",
+      "boss_image": "/boss_image/Monster_WickedWraithPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -1998,7 +1998,7 @@
       "room": "5-2",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/离子体·塔纳托斯.webp",
+      "boss_image": "/boss_image/Monster_DeathXIIIEnergy.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2015,7 +2015,7 @@
       "room": "5-2",
       "weakness": "以太、风",
       "resistance": "电",
-      "boss_image": "/boss_image/秽蚀·蛮横力士.webp",
+      "boss_image": "/boss_image/Monster_MiasmaDubiousHero.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2032,7 +2032,7 @@
       "room": "5-3",
       "weakness": "冰、物理",
       "resistance": "无",
-      "boss_image": "/boss_image/魁梧打手.webp",
+      "boss_image": "/boss_image/Monster_ThugBulkyEnforcer.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2049,7 +2049,7 @@
       "room": "5-3",
       "weakness": "冰、物理",
       "resistance": "无",
-      "boss_image": "/boss_image/魁梧施虐者.webp",
+      "boss_image": "/boss_image/Monster_ThugBulkyAbuser.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2066,7 +2066,7 @@
       "room": "5-3",
       "weakness": "冰",
       "resistance": "物理",
-      "boss_image": "/boss_image/秽蚀·狛野真斗.webp",
+      "boss_image": "/boss_image/Monster_MiasmaNoranoSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2083,7 +2083,7 @@
       "room": "5-1",
       "weakness": "火、物理",
       "resistance": null,
-      "boss_image": "/boss_image/颂礼赞者.webp",
+      "boss_image": "/boss_image/Monster_HymnistWar.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2100,7 +2100,7 @@
       "room": "5-1",
       "weakness": "火、物理",
       "resistance": null,
-      "boss_image": "/boss_image/颂礼赞者.webp",
+      "boss_image": "/boss_image/Monster_HymnistWar.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2117,7 +2117,7 @@
       "room": "5-1",
       "weakness": "火、物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/多佩冈亚·巴罗姆.webp",
+      "boss_image": "/boss_image/Monster_Doppelganger_Bellum.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2134,7 +2134,7 @@
       "room": "5-1",
       "weakness": "物理、风",
       "resistance": "以太",
-      "boss_image": "/boss_image/秽蚀·简.webp",
+      "boss_image": "/boss_image/Monster_MiasmaJaneSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2151,7 +2151,7 @@
       "room": "5-2",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/盛怒恶霸.webp",
+      "boss_image": "/boss_image/Monster_WickedWraithPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2168,7 +2168,7 @@
       "room": "5-2",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/离子体·塔纳托斯.webp",
+      "boss_image": "/boss_image/Monster_DeathXIIIEnergy.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2185,7 +2185,7 @@
       "room": "5-2",
       "weakness": "以太、风",
       "resistance": "电",
-      "boss_image": "/boss_image/秽蚀·色雷斯人.webp",
+      "boss_image": "/boss_image/Monster_MiasmaThracian.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2202,7 +2202,7 @@
       "room": "5-3",
       "weakness": "火",
       "resistance": null,
-      "boss_image": "/boss_image/恶毒打手.webp",
+      "boss_image": "/boss_image/Monster_ViciousStrikerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2219,7 +2219,7 @@
       "room": "5-3",
       "weakness": "火",
       "resistance": null,
-      "boss_image": "/boss_image/贪婪射手.webp",
+      "boss_image": "/boss_image/Monster_GreedyRangerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2236,7 +2236,7 @@
       "room": "5-3",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/凶心疯汉.webp",
+      "boss_image": "/boss_image/Monster_RuthlessFiendPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2253,7 +2253,7 @@
       "room": "5-3",
       "weakness": "冰、火",
       "resistance": "电",
-      "boss_image": "/boss_image/赫由托.webp",
+      "boss_image": "/boss_image/Monster_Hayyot.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2270,7 +2270,7 @@
       "room": "5-1",
       "weakness": "火、电",
       "resistance": "无",
-      "boss_image": "/boss_image/秽息残兵·盾卫.webp",
+      "boss_image": "/boss_image/Monster_MiasmaWalkerGuardJaeger.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2287,7 +2287,7 @@
       "room": "5-1",
       "weakness": "火、电",
       "resistance": "无",
-      "boss_image": "/boss_image/秽息残兵·炮手.webp",
+      "boss_image": "/boss_image/Monster_MiasmaWalkerGrenadierJaeger.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2304,7 +2304,7 @@
       "room": "5-1",
       "weakness": "电",
       "resistance": "火",
-      "boss_image": "/boss_image/「捷足巡游者Ⅱ型」.webp",
+      "boss_image": "/boss_image/Monster_LightfootRoverPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2321,7 +2321,7 @@
       "room": "5-1",
       "weakness": "物理、电",
       "resistance": "以太",
-      "boss_image": "/boss_image/缄枢.webp",
+      "boss_image": "/boss_image/Monster_BlackMazingerGoldenBomb.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2338,7 +2338,7 @@
       "room": "5-2",
       "weakness": "冰、物理",
       "resistance": "无",
-      "boss_image": "/boss_image/魁梧打手.webp",
+      "boss_image": "/boss_image/Monster_ThugBulkyEnforcer.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2355,7 +2355,7 @@
       "room": "5-2",
       "weakness": "冰、物理",
       "resistance": "无",
-      "boss_image": "/boss_image/魁梧施虐者.webp",
+      "boss_image": "/boss_image/Monster_ThugBulkyAbuser.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2372,7 +2372,7 @@
       "room": "5-2",
       "weakness": "火、物理",
       "resistance": "冰、风",
-      "boss_image": "/boss_image/牲鬼·卫律使者.webp",
+      "boss_image": "/boss_image/Monster_CovenantGuardian.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2389,7 +2389,7 @@
       "room": "5-3",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/离子体·法布提.webp",
+      "boss_image": "/boss_image/Monster_GiantEnergy.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2406,7 +2406,7 @@
       "room": "5-3",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/离子体·杜拉罕.webp",
+      "boss_image": "/boss_image/Monster_DurahanEnergy.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2423,7 +2423,7 @@
       "room": "5-3",
       "weakness": "以太、风",
       "resistance": "电",
-      "boss_image": "/boss_image/秽蚀·蛮横力士.webp",
+      "boss_image": "/boss_image/Monster_MiasmaDubiousHero.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2440,7 +2440,7 @@
       "room": "5-1",
       "weakness": "以太、物理",
       "resistance": "无",
-      "boss_image": "/boss_image/秽息原牲.webp",
+      "boss_image": "/boss_image/Monster_MiasmaSpawn.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2457,7 +2457,7 @@
       "room": "5-1",
       "weakness": "以太、物理",
       "resistance": "无",
-      "boss_image": "/boss_image/秽息原牲.webp",
+      "boss_image": "/boss_image/Monster_MiasmaSpawn.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2474,7 +2474,7 @@
       "room": "5-1",
       "weakness": "火、物理",
       "resistance": "电",
-      "boss_image": "/boss_image/秽蚀·盛怒恶霸.webp",
+      "boss_image": "/boss_image/Monster_MiasmaWickedWraith.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2491,7 +2491,7 @@
       "room": "5-1",
       "weakness": "火、物理",
       "resistance": "冰、风",
-      "boss_image": "/boss_image/牲鬼·卫律使者.webp",
+      "boss_image": "/boss_image/Monster_CovenantGuardian.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2508,7 +2508,7 @@
       "room": "5-2",
       "weakness": "冰、以太",
       "resistance": "无",
-      "boss_image": "/boss_image/萨提尔.webp",
+      "boss_image": "/boss_image/Monster_Satyrus.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2525,7 +2525,7 @@
       "room": "5-2",
       "weakness": "冰、以太",
       "resistance": "无",
-      "boss_image": "/boss_image/萨提尔.webp",
+      "boss_image": "/boss_image/Monster_Satyrus.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2542,7 +2542,7 @@
       "room": "5-2",
       "weakness": "冰、以太",
       "resistance": "无",
-      "boss_image": "/boss_image/铁道地精.webp",
+      "boss_image": "/boss_image/Monster_GoblinMetro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2559,7 +2559,7 @@
       "room": "5-2",
       "weakness": "冰",
       "resistance": "物理",
-      "boss_image": "/boss_image/秽蚀·狛野真斗.webp",
+      "boss_image": "/boss_image/Monster_MiasmaNoranoSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2576,7 +2576,7 @@
       "room": "5-3",
       "weakness": "以太、物理",
       "resistance": "无",
-      "boss_image": "/boss_image/秽息行者·_阿卡沃尔.webp",
+      "boss_image": "/boss_image/Monster_Arcavor.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2593,7 +2593,7 @@
       "room": "5-3",
       "weakness": "冰、以太",
       "resistance": "无",
-      "boss_image": "/boss_image/班尼雷克.webp",
+      "boss_image": "/boss_image/Monster_Banyrek.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2610,7 +2610,7 @@
       "room": "5-3",
       "weakness": "以太、物理",
       "resistance": "火",
-      "boss_image": "/boss_image/秽息行者·蝎骸.webp",
+      "boss_image": "/boss_image/Monster_Chelonethid.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2627,7 +2627,7 @@
       "room": "5-1",
       "weakness": "火、物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/多佩冈亚·莫尔斯.webp",
+      "boss_image": "/boss_image/Monster_Doppelganger_Mors.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2644,7 +2644,7 @@
       "room": "5-1",
       "weakness": "火、物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/多佩冈亚·波可娜.webp",
+      "boss_image": "/boss_image/Monster_Doppelganger_Pulchra.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2661,7 +2661,7 @@
       "room": "5-1",
       "weakness": "电、物理",
       "resistance": "以太",
-      "boss_image": "/boss_image/牲鬼·凶魁愚者.webp",
+      "boss_image": "/boss_image/Monster_HereticHunter.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2678,7 +2678,7 @@
       "room": "5-2",
       "weakness": "电",
       "resistance": "火",
-      "boss_image": "/boss_image/「卫士Ⅱ型」.webp",
+      "boss_image": "/boss_image/Monster_GuardianPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2695,7 +2695,7 @@
       "room": "5-2",
       "weakness": "电",
       "resistance": "火",
-      "boss_image": "/boss_image/突击炮手.webp",
+      "boss_image": "/boss_image/Monster_HeavyFirepowerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2712,7 +2712,7 @@
       "room": "5-2",
       "weakness": "电",
       "resistance": "物理",
-      "boss_image": "/boss_image/格莱特.webp",
+      "boss_image": "/boss_image/Monster_BoringMachine.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2729,7 +2729,7 @@
       "room": "5-3",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/狂乱暴徒.webp",
+      "boss_image": "/boss_image/Monster_FrenziedManiacPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2746,7 +2746,7 @@
       "room": "5-3",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/盛怒恶霸.webp",
+      "boss_image": "/boss_image/Monster_WickedWraithPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2763,7 +2763,7 @@
       "room": "5-3",
       "weakness": "火、以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽息蚀者·阿瓦鲁斯.webp",
+      "boss_image": "/boss_image/Monster_Avarus.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2780,7 +2780,7 @@
       "room": "5-1",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/杜拉罕·蓄能型.webp",
+      "boss_image": "/boss_image/Monster_DurahanGreyPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2797,7 +2797,7 @@
       "room": "5-1",
       "weakness": "冰、物理",
       "resistance": "无",
-      "boss_image": "/boss_image/离子体·普格努斯.webp",
+      "boss_image": "/boss_image/Monster_IonizedPugnus.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2814,7 +2814,7 @@
       "room": "5-1",
       "weakness": "火、物理",
       "resistance": "以太",
-      "boss_image": "/boss_image/秽蚀·多佩冈亚·「变节者」.webp",
+      "boss_image": "/boss_image/Monster_MiasmaIsoldeSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2831,7 +2831,7 @@
       "room": "5-2",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/杜拉罕·蓄能型.webp",
+      "boss_image": "/boss_image/Monster_DurahanGreyPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2848,7 +2848,7 @@
       "room": "5-2",
       "weakness": "火、物理",
       "resistance": "以太",
-      "boss_image": "/boss_image/重装炮手.webp",
+      "boss_image": "/boss_image/Monster_HeavyFirepower.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2865,7 +2865,7 @@
       "room": "5-2",
       "weakness": "物理、风",
       "resistance": "以太",
-      "boss_image": "/boss_image/秽蚀·简.webp",
+      "boss_image": "/boss_image/Monster_MiasmaJaneSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2882,7 +2882,7 @@
       "room": "5-3",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/狂乱暴徒.webp",
+      "boss_image": "/boss_image/Monster_FrenziedManiacPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2899,7 +2899,7 @@
       "room": "5-3",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/盛怒恶霸.webp",
+      "boss_image": "/boss_image/Monster_WickedWraithPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2916,7 +2916,7 @@
       "room": "5-3",
       "weakness": "火、物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/多佩冈亚·暗渊惩戒者.webp",
+      "boss_image": "/boss_image/Monster_HugoVlad_Boss.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2933,7 +2933,7 @@
       "room": "5-1",
       "weakness": "冰、物理",
       "resistance": "无",
-      "boss_image": "/boss_image/魁梧打手.webp",
+      "boss_image": "/boss_image/Monster_ThugBulkyEnforcer.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2950,7 +2950,7 @@
       "room": "5-1",
       "weakness": "冰、物理",
       "resistance": "无",
-      "boss_image": "/boss_image/魁梧施虐者.webp",
+      "boss_image": "/boss_image/Monster_ThugBulkyAbuser.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2967,7 +2967,7 @@
       "room": "5-1",
       "weakness": "以太、物理",
       "resistance": "火",
-      "boss_image": "/boss_image/秽息行者·蝎骸.webp",
+      "boss_image": "/boss_image/Monster_Chelonethid.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -2984,7 +2984,7 @@
       "room": "5-2",
       "weakness": "火、物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/多佩冈亚·莫尔斯.webp",
+      "boss_image": "/boss_image/Monster_Doppelganger_Mors.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -3001,7 +3001,7 @@
       "room": "5-2",
       "weakness": "火、物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/多佩冈亚·波可娜.webp",
+      "boss_image": "/boss_image/Monster_Doppelganger_Pulchra.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -3018,7 +3018,7 @@
       "room": "5-2",
       "weakness": "火、电",
       "resistance": "以太",
-      "boss_image": "/boss_image/秽蚀·「骇鸟」.webp",
+      "boss_image": "/boss_image/Monster_MiasmaTerrorBird.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -3035,7 +3035,7 @@
       "room": "5-3",
       "weakness": "冰、以太",
       "resistance": "无",
-      "boss_image": "/boss_image/萨提尔.webp",
+      "boss_image": "/boss_image/Monster_Satyrus.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -3052,7 +3052,7 @@
       "room": "5-3",
       "weakness": "以太、物理",
       "resistance": "无",
-      "boss_image": "/boss_image/秽息原牲.webp",
+      "boss_image": "/boss_image/Monster_MiasmaSpawn.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -3069,7 +3069,7 @@
       "room": "5-3",
       "weakness": "火、物理",
       "resistance": "电",
-      "boss_image": "/boss_image/秉火领颂.webp",
+      "boss_image": "/boss_image/Monster_FlameCantor.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -3086,7 +3086,7 @@
       "room": "5-3",
       "weakness": "以太、风",
       "resistance": "电",
-      "boss_image": "/boss_image/秽蚀·色雷斯人.webp",
+      "boss_image": "/boss_image/Monster_MiasmaThracian.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -3103,7 +3103,7 @@
       "room": "5-1",
       "weakness": "火、物理",
       "resistance": "电",
-      "boss_image": "/boss_image/秉火领颂.webp",
+      "boss_image": "/boss_image/Monster_FlameCantor.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -3120,7 +3120,7 @@
       "room": "5-1",
       "weakness": "火、物理",
       "resistance": "电",
-      "boss_image": "/boss_image/秽蚀·盛怒恶霸.webp",
+      "boss_image": "/boss_image/Monster_MiasmaWickedWraith.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -3137,7 +3137,7 @@
       "room": "5-1",
       "weakness": "火、物理",
       "resistance": "冰、风",
-      "boss_image": "/boss_image/牲鬼·卫律使者.webp",
+      "boss_image": "/boss_image/Monster_CovenantGuardian.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -3154,7 +3154,7 @@
       "room": "5-2",
       "weakness": "电",
       "resistance": "火",
-      "boss_image": "/boss_image/「捷足巡游者Ⅱ型」.webp",
+      "boss_image": "/boss_image/Monster_LightfootRoverPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -3171,7 +3171,7 @@
       "room": "5-2",
       "weakness": "电",
       "resistance": "火",
-      "boss_image": "/boss_image/「重装侵袭者Ⅱ型」.webp",
+      "boss_image": "/boss_image/Monster_HeavyStrikerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -3188,7 +3188,7 @@
       "room": "5-2",
       "weakness": "电、物理",
       "resistance": "以太",
-      "boss_image": "/boss_image/牲鬼·凶魁愚者.webp",
+      "boss_image": "/boss_image/Monster_HereticHunter.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -3205,7 +3205,7 @@
       "room": "5-3",
       "weakness": "火、以太",
       "resistance": "无",
-      "boss_image": "/boss_image/赫斯克龙.webp",
+      "boss_image": "/boss_image/Monster_Huskron.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -3222,7 +3222,7 @@
       "room": "5-3",
       "weakness": "冰、以太",
       "resistance": "无",
-      "boss_image": "/boss_image/阿佩卡.webp",
+      "boss_image": "/boss_image/Monster_CyclopsGrey.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -3239,7 +3239,7 @@
       "room": "5-3",
       "weakness": "冰、以太",
       "resistance": "无",
-      "boss_image": "/boss_image/杜拉罕.webp",
+      "boss_image": "/boss_image/Monster_DurahanGrey.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"
@@ -3256,7 +3256,7 @@
       "room": "5-3",
       "weakness": "冰",
       "resistance": "物理",
-      "boss_image": "/boss_image/秽蚀·狛野真斗.webp",
+      "boss_image": "/boss_image/Monster_MiasmaNoranoSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "defense"

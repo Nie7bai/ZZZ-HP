@@ -1,6 +1,5 @@
 import type { PanelStats } from '@/types/calculatorPanel'
 import type { AgentPanelSources } from '@/types/damageCalcHistory'
-import type { BaseDamageSource } from '@/types/calculator'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import { buildHitEvalFingerprint } from '@/utils/hitEvalCache'
 import type { ResolvedHit } from '@/utils/resolvedHit'
@@ -20,6 +19,11 @@ import type { ExtraBuffGain } from '@/utils/extraBuffCalc'
  */
 export type SkillFlowPanelSourceMode = 'config' | 'allocation' | 'sweep'
 
+type AnalysisSource = Exclude<SkillFlowPanelSourceMode, 'config'>
+export type SkillFlowPanelOptions = Partial<Record<AnalysisSource, SkillFlowPanelOption | null>> & {
+  expired?: Record<AnalysisSource, boolean>
+}
+
 /** 词条分析侧上报的候选来源（`config` 不需要上报：它就是角色配置面板） */
 export interface SkillFlowPanelOption {
   mode: 'allocation' | 'sweep'
@@ -34,8 +38,6 @@ export interface SkillFlowPanelOption {
   label: string
   /** 算出这份面板时的上下文签名；与当前页级签名不一致 = 过期 */
   signature: string
-  /** 算出这份面板时用的基础伤害来源（展示/排查用；它已含在页级签名里） */
-  baseDamageSource: BaseDamageSource
   /**
    * 该次分配的 `gain:` 条目（局内字段）。不进 `mainExternal`。
    * 选 ②③ 时流程重算必须并入；页级额外 Buff 仍走 `evalCtx.extraGains`。
@@ -79,10 +81,10 @@ export function buildSkillFlowPageSignature(input: {
   skillTalentLevelsByAgent?: SkillFlowHitContextInput['skillTalentLevelsByAgent']
   agentElements?: SkillFlowHitContextInput['agentElements']
   hits?: readonly ResolvedHit[]
+  flowGeneration?: number
   teamSlots: TeamSlot[]
   slotPanels?: Record<string, AgentPanelSources>
   activeSlotPanels: Record<string, PanelStats>
-  convertSlotPanels?: Record<string, Partial<Record<string, number>>>
   mainSlotIndex: number
   selectedBangbooId: string
   bangbooRefine: number
@@ -94,21 +96,19 @@ export function buildSkillFlowPageSignature(input: {
   damageKind?: string
   anomalySubKind?: string
   triggerAnomalyAgentId?: string | null
-  /** 基础伤害来源（页级唯一一份，2026-09-11 起收到页级） */
-  baseDamageSource?: string
 }): string {
   return buildSkillFlowHitContextSignature({
     teamSlots: input.teamSlots, mainSlotIndex: input.mainSlotIndex,
     agentElements: input.agentElements, skillTalentLevelsByAgent: input.skillTalentLevelsByAgent,
-    activeSlotPanels: input.activeSlotPanels, convertSlotPanels: input.convertSlotPanels,
+    activeSlotPanels: input.activeSlotPanels,
     slotBuffSelections: input.slotBuffSelections, buffSelection: null,
     extraGains: input.extraGains, sourceExtraGains: [], enemy: input.enemyInput,
     environmentBuffIds: input.environmentBuffIds, bangbooId: input.selectedBangbooId,
     bangbooRefine: input.bangbooRefine, driveDiscMainStats: null,
-    baseDamageSource: input.baseDamageSource ?? '', damageKind: input.damageKind ?? null,
+    damageKind: input.damageKind ?? null,
     staggerPhase: input.staggerPhase, triggerAnomalyAgentId: input.triggerAnomalyAgentId,
     anomalySubKind: input.anomalySubKind,
-  }) + serializeSignatureFields({ sources: input.slotPanels ?? null, hits: input.hits?.map(buildHitEvalFingerprint) ?? [] })
+  }) + serializeSignatureFields({ flowGeneration: input.flowGeneration ?? 0, sources: input.slotPanels ?? null, hits: input.hits?.map(buildHitEvalFingerprint) ?? [] })
 }
 
 /**
@@ -129,14 +129,12 @@ export interface SkillFlowHitContextInput {
   /** 主槽已解析的勾选状态（`resolveBuffSelectionForSlot`） */
   buffSelection: unknown
   slotBuffSelections: unknown
-  convertSlotPanels: unknown
   /** 已解析的激活局外面板（每人一份） */
   activeSlotPanels: unknown
   environmentBuffIds: readonly string[]
   bangbooId: string
   bangbooRefine: number
   driveDiscMainStats: unknown
-  baseDamageSource: string
   damageKind: string | null
   staggerPhase: string | null | undefined
   /**
@@ -177,13 +175,11 @@ export interface SkillFlowHitContextInput {
 export function buildSkillFlowHitContextSignature(input: SkillFlowHitContextInput): string {
   return serializeSignatureFields({
     v: 1,
-    src: input.baseDamageSource ?? null,
     enemy: input.enemy,
     extra: input.extraGains,
     sourceExtra: input.sourceExtraGains ?? [],
     // 原文里同一份「激活面板」写了两次（anomaly / participants），合并为一个字段
     panels: input.activeSlotPanels ?? null,
-    convert: input.convertSlotPanels ?? null,
     buffs: input.buffSelection ?? null,
     slotBuffs: input.slotBuffSelections ?? null,
     env: [...input.environmentBuffIds],
@@ -197,6 +193,8 @@ export function buildSkillFlowHitContextSignature(input: SkillFlowHitContextInpu
       slot.rank,
       slot.wengineId,
       slot.wengineRefine,
+      slot.usesImportedPanel,
+      slot.discBuild,
       slot.twoPieceDriveDiscId,
       slot.fourPieceDriveDiscId,
     ]),
@@ -257,26 +255,22 @@ export interface ResolvedSkillFlowPanelSource {
  */
 export function resolveSkillFlowPanelSource(input: {
   mode: SkillFlowPanelSourceMode
-  options: Partial<Record<'allocation' | 'sweep', SkillFlowPanelOption | null>>
+  options: SkillFlowPanelOptions
   currentSignature: string
 }): ResolvedSkillFlowPanelSource {
   if (input.mode === 'config') {
     return { mainExternal: null, active: true, reason: null, extraGains: null }
   }
   const option = input.options[input.mode] ?? null
-  if (!option) {
+  const expired = input.options.expired?.[input.mode] || (option && option.signature !== input.currentSignature)
+  if (!option || expired) {
+    const action = input.mode === 'allocation'
+      ? '请在「配装分析 · 最优求解」中求解追加词条'
+      : '请在「配装分析 · 词条配比分析」中计算并选中一根柱'
     return {
       mainExternal: null,
       active: false,
-      reason: '尚未计算，先到「词条配比分析」里算一次',
-      extraGains: null,
-    }
-  }
-  if (option.signature !== input.currentSignature) {
-    return {
-      mainExternal: null,
-      active: false,
-      reason: '配置已改动，请重新计算词条分析',
+      reason: expired ? '结果已过期，请重新计算' : '尚未计算，' + action,
       extraGains: null,
     }
   }

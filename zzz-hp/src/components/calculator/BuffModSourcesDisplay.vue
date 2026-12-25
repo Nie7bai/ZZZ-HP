@@ -9,6 +9,7 @@ import { buffStatDisplayLabel } from '@/utils/buffStatZones'
 
 const props = defineProps<{
   sources: BuffModSource[]
+  arcade?: boolean
 }>()
 
 const visibleSources = computed(() =>
@@ -42,7 +43,7 @@ function statLabel(stat: string) {
         class="buff-source-mods"
         :class="{ 'has-note': source.note?.trim() }"
       >
-        <BuffModsDisplay :mods="source.mods" />
+        <BuffModsDisplay :mods="source.mods" :arcade="arcade" />
       </div>
       <ul v-if="source.effects?.length" class="buff-effect-list">
         <li v-for="effect in source.effects" :key="effect.id">

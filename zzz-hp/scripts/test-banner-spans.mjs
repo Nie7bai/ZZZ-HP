@@ -8,7 +8,6 @@ import {
   formatBannerAgentLabel,
   normalizeBannerDate,
   collectBannerRoster,
-  collectBannerRoster,
   resolveBannerSpans,
   STANDARD_AGENTS,
 } from '../src/data/bannerSchedule.ts'

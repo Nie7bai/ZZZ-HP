@@ -195,7 +195,7 @@ console.log('\n[5] 生产 computeFinalPanel 吃场地往返')
 {
   const add = fixedEffect('e1', 'dmgBonus', 8, { applyTarget: 'team' })
   const env = testEnv(add)
-  const instId = effectInstanceId(env.sourceKey, 'b1', 'e1')
+  const instId = effectInstanceId(env.sourceKey, 'b1', add)
   const ctx = makePanelCtx({
     agents: [testAgent('a')],
     environmentBuffs: [env],

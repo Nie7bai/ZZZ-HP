@@ -1,8 +1,8 @@
 import type { SkillDamageType } from '@/types/calculator'
-import { formatCalcDecimal } from '@/utils/calcNumberFormat'
+import { formatCalcDecimal, formatZoneDecimal } from '@/utils/calcNumberFormat'
 import type { DamageCalcResult } from '@/utils/damageCalc'
-import { EMBER_MARK_ZONE_AGENT_ID, EMBER_MARK_ZONE_KEY, customZoneLabel, customZoneResults, zoneLabel, type ZoneLabelSource } from '@/zones/display'
-import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
+import { EMBER_MARK_ZONE_KEY, customZoneLabel, customZoneResults, zoneLabel, type ZoneLabelSource } from '@/zones/display'
+import { ADDITIONAL_DAMAGE_LABEL, isDirectSkillType } from '@shared/skillDefinition.js'
 
 export interface SkillCalcZoneRow {
   zoneKey?: string
@@ -15,12 +15,28 @@ export interface SkillCalcZoneRow {
 }
 
 
+function retainSmallMultiplier(displayed: number, evaluated: number) {
+  return displayed === 0 && evaluated > 0 && evaluated < 0.00005 ? evaluated : displayed
+}
+
+/** 只在详情中恢复被展示精度舍为零的实际倍率，不重新计算伤害。 */
+export function skillZonesForDisplay(result: DamageCalcResult): DamageCalcResult {
+  const sources = result.skillMultiplierSources
+  if (!sources) return result
+  const direct = retainSmallMultiplier(result.directDmgMultZone, sources.direct.zone)
+  const settlement = result.useSharpenFormula ? 0 : retainSmallMultiplier(result.settlementDmgMultZone, sources.settlement.zone)
+  const release = retainSmallMultiplier(result.anomalyReleaseMultZone, sources.anomalyRelease.zone)
+  if (direct === result.directDmgMultZone && settlement === result.settlementDmgMultZone &&
+    release === result.anomalyReleaseMultZone) return result
+  return { ...result, directDmgMultZone: direct, settlementDmgMultZone: settlement, anomalyReleaseMultZone: release }
+}
+
 function formatZoneValue(value: number, asDamage = false) {
   if (!Number.isFinite(value)) return '—'
   if (asDamage) {
     return Math.round(value).toLocaleString('en-US')
   }
-  return formatCalcDecimal(value)
+  return formatZoneDecimal(value)
 }
 
 function push(
@@ -86,7 +102,7 @@ function pushAnomalyFinalDamages(
   if (isActiveZone(options.finalDmgMultiplier ?? 1)) {
     push(rows, '最终伤害区', options.finalDmgMultiplier ?? 1)
   }
-  pushCustomZoneTail(rows, options.tail, options.expectedDamage)
+  pushCustomZoneTail(rows, options.tail)
   if (options.hasCritZone) {
     push(rows, '暴击伤害', options.critDamage, true)
     push(rows, '期望伤害', options.expectedDamage, true)
@@ -103,8 +119,10 @@ export function pickSkillMultZone(
   result: DamageCalcResult,
   damageType: SkillDamageType,
 ): number | null {
+  result = skillZonesForDisplay(result)
   switch (damageType) {
-    case 'direct':
+    case 'normal':
+    case 'pierce':
     case 'sharpen':
       return result.directDmgMultZone
     case 'attributeAnomaly':
@@ -182,19 +200,11 @@ function pushCommon(rows: SkillCalcZoneRow[], result: DamageCalcResult) {
   push(rows, '特殊乘区', result.specialMultiplier)
 }
 
-/** 「计算过程」的行序选项 */
-export interface SkillCalcZoneRowOptions {
-  /**
-   * 队伍里的角色 id。用来判断烬痕区（挽昼）在不在场：
-   * 缺省（旧调用 / 纯数值测试）时按「在场」处理，保持既有展示。
-   */
-  teamAgentIds?: readonly string[]
-}
-
 interface CustomZoneTail {
   /** 烬痕以外的自定义乘区（一布之力区 / 自定义最终伤害区…） */
   others: SkillCalcZoneRow[]
-  /** 烬痕区：队伍有挽昼、且倍率不是 1 时才有 */
+  /** 烬痕区：倍率不是 1 时才有 */
+  expectedBeforeEmber?: number
   ember?: SkillCalcZoneRow
 }
 
@@ -204,11 +214,7 @@ interface CustomZoneTail {
  */
 function buildCustomZoneTail(
   result: DamageCalcResult,
-  options?: SkillCalcZoneRowOptions,
 ): CustomZoneTail {
-  const teamAgentIds = options?.teamAgentIds
-  const emberInTeam =
-    teamAgentIds == null || teamAgentIds.includes(EMBER_MARK_ZONE_AGENT_ID)
   const rows: SkillCalcZoneRow[] = customZoneResults(result).map((zone) => ({
     zoneKey: zone.key,
     label: customZoneLabel(zone),
@@ -216,10 +222,11 @@ function buildCustomZoneTail(
     // 自定义乘区也带上数值：占比条与「隐藏乘区为 1」都按 zoneValue 判断
     zoneValue: zone.value,
   }))
-  const ember = emberInTeam ? rows.find((row) => row.zoneKey === EMBER_MARK_ZONE_KEY) : undefined
+  const ember = rows.find((row) => row.zoneKey === EMBER_MARK_ZONE_KEY)
   const emberActive = ember != null && typeof ember.zoneValue === 'number' && isActiveZone(ember.zoneValue)
   return {
     others: rows.filter((row) => row.zoneKey !== EMBER_MARK_ZONE_KEY),
+    expectedBeforeEmber: result.beforeEmber?.expected,
     ember: emberActive ? ember : undefined,
   }
 }
@@ -227,22 +234,20 @@ function buildCustomZoneTail(
 /**
  * 公式尾段：自定义乘区 → 实际期望伤害 → 烬痕区，随后才是期望伤害等结果行。
  *
- * 「实际期望伤害」= 期望伤害 ÷ 烬痕区倍率：结果行里的期望伤害**已经乘过**烬痕区，
+ * 「实际期望伤害」直接使用烬痕乘入前的原始计算值：结果行里的期望伤害**已经乘过**烬痕区，
  * 这一格给的是不含烬痕区的那份，便于和理论值对照。没有烬痕区时整格不出现。
  */
 function pushCustomZoneTail(
   rows: SkillCalcZoneRow[],
   tail: CustomZoneTail,
-  expectedDamage: number,
-) {
+ ) {
   rows.push(...tail.others)
   if (!tail.ember) return
-  const factor = tail.ember.zoneValue
-  if (typeof factor === 'number' && Number.isFinite(factor) && factor > 0) {
+  if (tail.expectedBeforeEmber != null) {
     rows.push({
       label: '实际期望伤害',
-      value: formatZoneValue(expectedDamage / factor, true),
-      zoneValue: expectedDamage / factor,
+      value: formatZoneValue(tail.expectedBeforeEmber),
+      zoneValue: tail.expectedBeforeEmber,
       isDamage: true,
     })
   }
@@ -289,10 +294,10 @@ function pushRemielSelfRadianceRows(
 export function buildSkillCalcZoneRows(
   result: DamageCalcResult,
   damageType: SkillDamageType,
-  options?: SkillCalcZoneRowOptions,
 ): SkillCalcZoneRow[] {
+  result = skillZonesForDisplay(result)
   const rows: SkillCalcZoneRow[] = []
-  const tail = buildCustomZoneTail(result, options)
+  const tail = buildCustomZoneTail(result)
 
   if (damageType === 'additionalDamage') {
     // 附加伤害段（Spec §3.2）：基值已含本招固定倍率与修正，只乘异常公共乘区与紊乱增伤/暴击，不重复乘主段倍率。
@@ -331,7 +336,7 @@ export function buildSkillCalcZoneRows(
 
   pushCommon(rows, result)
 
-  if (damageType === 'direct' || damageType === 'sharpen') {
+  if (isDirectSkillType(damageType)) {
     push(rows, '易伤区', result.directVulnerableMultiplier)
     if (result.useSharpenFormula) {
       push(rows, '锐爆区', result.sharpenCritZone)
@@ -356,7 +361,7 @@ export function buildSkillCalcZoneRows(
     if (isActiveZone(result.finalDmgMultiplier)) {
       push(rows, '最终伤害区', result.finalDmgMultiplier)
     }
-    pushCustomZoneTail(rows, tail, result.directDamageExpected)
+    pushCustomZoneTail(rows, tail)
     push(rows, '期望伤害', result.directDamageExpected, true)
     return rows
   }
@@ -667,7 +672,7 @@ const ZONE_HINTS: Record<string, string> = {
   贯穿增伤区: '贯穿伤害路径的独立增伤乘区。',
   锐化伤害提升区: '锐化路径的独立增伤乘区：1 + 锐化伤害提升% / 100；只作用于锐化伤害，命破 / 贯穿走「贯穿增伤区」。',
   浸染增伤区: '直伤体系的独立增伤乘区：1 + 浸染增伤% / 100，普通直伤 / 命破 / 锋御都生效，异常链不受影响。',
-  最终伤害区: '直伤链最后一道独立乘区：1 + 最终伤害% / 100，普通直伤 / 命破 / 锋御都生效，异常链不受影响。',
+  最终伤害区: '直伤和异常类伤害都在最后乘一次（1 + 最终伤害% / 100）。',
   技能倍率区: '招式倍率对应的乘区。',
   直伤倍率区: '直伤倍率对应的乘区。',
   决算倍率区: '决算倍率（结算额外倍率）。',
@@ -684,7 +689,7 @@ const ZONE_HINTS: Record<string, string> = {
   紊乱基础倍率: '紊乱基础倍率（含异常基础伤害，取异常强度提供者）。',
   异常持续时间: '异常效果的实际持续时间（秒，取异常强度提供者）。',
   紊乱补偿倍率: '紊乱补偿倍率 = 1 + 补偿系数 / 100（取异常强度提供者）。',
-  紊乱倍率修正: '紊乱倍率修正（乱流 / 紊乱专用乘区，取异常强度提供者）。',
+  紊乱倍率修正: '紊乱招式的倍率修正计入本次加值后，再乘面板紊乱倍率修正。',
   紊乱倍率区: '紊乱倍率区（取异常强度提供者）。',
   紊乱增伤区: '1 + 紊乱增伤（触发者）。',
   紊乱暴击区: '1 + 紊乱暴击率 × 紊乱爆伤（触发者）。',

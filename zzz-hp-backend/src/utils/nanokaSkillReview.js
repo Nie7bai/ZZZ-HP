@@ -1,10 +1,16 @@
+import { parameterSignature } from '../shared/skillParameters.js'
 const reviewKey = ({ id, segmentKey }) => JSON.stringify([String(id), segmentKey ?? ''])
 
 export function isNanokaSkill(skill) {
   return skill?.creationSource === 'nanoka'
 }
 
+export function canUpdateNanokaSkill(skill) {
+  return isNanokaSkill(skill) && !skill.nanokaProtected
+}
+
 export function nanokaSkillProtectionReason(skill) {
+  if (skill?.nanokaProtected) return '已开启采集保护，保留原值'
   if (skill?.creationSource === 'clone') return '克隆于招式，Nanoka 不更新'
   if (skill?.creationSource === 'manual') return '自建招式，Nanoka 不更新'
   return '创建来源待选择，Nanoka 不更新'
@@ -16,10 +22,15 @@ const multiplierFields = [
 ]
 
 export function snapshotSkillMultipliers(skill) {
-  return Object.fromEntries(multiplierFields.map(field => [field, skill?.[field] ?? null]))
+  const snapshot = Object.fromEntries(multiplierFields.map(field => [field, skill?.[field] ?? null]))
+  if (skill?.skillParameters) snapshot.parameterSignature = parameterSignature(skill.skillParameters)
+  return snapshot
 }
 
 export function assertReviewedSkillMultipliers(expected, current, name) {
+  if ((expected?.parameterSignature ?? null) !== (current?.parameterSignature ?? parameterSignature(current?.skillParameters))) {
+    throw new Error('招式采集参数已变化，请重新采集预览')
+  }
   for (const field of multiplierFields) {
     if ((expected?.[field] ?? null) !== (current?.[field] ?? null)) {
       throw new Error(`招式「${name}」的库值已变化，请重新采集预览`)

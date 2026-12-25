@@ -113,8 +113,7 @@ async function loadSeasons() {
     seasons.value = []
     currentIndex.value = 0
   } finally {
-    if (!seasonsLoadEpoch.isCurrent(token)) return
-    loading.value = false
+    if (seasonsLoadEpoch.isCurrent(token)) loading.value = false
   }
 }
 

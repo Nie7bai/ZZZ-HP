@@ -1,3 +1,5 @@
+import { roundCalc as normalizeValue } from './calcNumberFormat'
+
 const STORAGE_KEY = 'zzz-hp-wengine-stat-suggestions'
 const MAX_SUGGESTIONS = 40
 
@@ -25,10 +27,6 @@ function readStore(): SuggestionMap {
 
 function writeStore(store: SuggestionMap) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(store))
-}
-
-function normalizeValue(value: number) {
-  return Math.round(value * 10000) / 10000
 }
 
 function sortValues(values: number[]) {

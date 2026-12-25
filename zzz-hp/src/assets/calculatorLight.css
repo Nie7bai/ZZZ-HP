@@ -84,12 +84,6 @@
   color: #6b511a !important;
 }
 
-.calculator-page.theme-light .team-slot-sticky .editing-dot {
-  border-color: color-mix(in srgb, #c9a55c 55%, #b7d3e8) !important;
-  background: color-mix(in srgb, #fff8ea 80%, #ffffff) !important;
-  color: #7a5a1f !important;
-}
-
 .calculator-page.theme-light .team-slot-sticky .convert-dot {
   border-color: #9fc4df !important;
   background: color-mix(in srgb, #e7f4fc 75%, #ffffff) !important;
@@ -1046,36 +1040,6 @@ body:has(.calculator-page.theme-light) .history-summary-bar .loaded-clear:hover 
   color: var(--calc-text) !important;
 }
 
-/*
- * 「最优分配」的二选一按钮（`.alloc-mode-btn`）：深色值写在组件里，这里给浅色一套。
- * 选中态沿用 `.calc-run-btn` 那套强调色，保证与「正在跑/最近跑过」的含义一致。
- */
-.calculator-page.theme-light .opt-section .alloc-mode-btn {
-  border-color: var(--calc-border) !important;
-  background: var(--calc-surface-2) !important;
-  color: var(--calc-text) !important;
-}
-
-.calculator-page.theme-light .opt-section .alloc-mode-btn:hover:not(:disabled) {
-  border-color: #b8944a !important;
-}
-
-.calculator-page.theme-light .opt-section .alloc-mode-btn.is-active {
-  border-color: var(--calc-accent) !important;
-  background: var(--calc-accent-bg) !important;
-  color: #5c4818 !important;
-}
-
-.calculator-page.theme-light .opt-section .alloc-mode-label,
-.calculator-page.theme-light .opt-section .alloc-mode-notes,
-.calculator-page.theme-light .opt-section .alloc-note {
-  color: var(--calc-muted) !important;
-}
-
-.calculator-page.theme-light .opt-section .alloc-mode-notes b {
-  color: var(--calc-text) !important;
-}
-
 .calculator-page.theme-light .opt-section .detail {
   border-top-color: var(--calc-border) !important;
 }
@@ -1796,11 +1760,12 @@ body:has(.calculator-page.theme-light) .history-summary-bar .loaded-clear,
 /*
  * Teleport 鍒?body 鐨?Buff 閫夋嫨寮圭獥涓嶅湪 .calculator-page 鍐咃紝
  * 蹇呴』鐢?html[data-theme] 瑕嗙洊銆? */
-[data-theme='light'] .buff-picker-overlay {
+/* 新版导入内的「自身增益」独立配色，其他 Buff 弹窗继续使用经典主题。 */
+[data-theme='light'] .buff-picker-overlay:where(:not(.arc-team-effects, .arc-team-effects *)) {
   background: rgba(15, 23, 42, 0.35) !important;
 }
 
-[data-theme='light'] .buff-picker-modal {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) {
   border-color: #d5dae3 !important;
   background: linear-gradient(180deg, #ffffff 0%, #f6f8fb 100%) !important;
   color: #1c212a !important;
@@ -1809,111 +1774,110 @@ body:has(.calculator-page.theme-light) .history-summary-bar .loaded-clear,
   color-scheme: light;
 }
 
-[data-theme='light'] .buff-picker-header {
+[data-theme='light'] .buff-picker-header:where(:not(.arc-team-effects, .arc-team-effects *)) {
   border-bottom-color: #e4e7ec !important;
 }
 
-[data-theme='light'] .buff-picker-modal .slot-tab {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .slot-tab {
   border-color: #d5dae3 !important;
   background: #f6f8fb !important;
   color: #475467 !important;
 }
 
-[data-theme='light'] .buff-picker-modal .slot-tab:hover {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .slot-tab:hover {
   border-color: #c9a55c !important;
   background: #fff8eb !important;
   color: #1c212a !important;
 }
 
-[data-theme='light'] .buff-picker-modal .slot-tab.active {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .slot-tab.active {
   border-color: #c9a55c !important;
   background: #fff8eb !important;
   color: #1c212a !important;
 }
 
-[data-theme='light'] .buff-picker-header h3 {
+[data-theme='light'] .buff-picker-header:where(:not(.arc-team-effects, .arc-team-effects *)) h3 {
   color: #1c212a !important;
 }
 
-[data-theme='light'] .buff-picker-header p,
-[data-theme='light'] .buff-picker-footer .muted,
-[data-theme='light'] .buff-copy small,
-[data-theme='light'] .title-sep,
-[data-theme='light'] .rule-coverage-control,
-[data-theme='light'] .empty {
+[data-theme='light'] .buff-picker-header:where(:not(.arc-team-effects, .arc-team-effects *)) p,
+[data-theme='light'] .buff-picker-footer:where(:not(.arc-team-effects, .arc-team-effects *)) .muted,
+[data-theme='light'] .buff-copy:where(:not(.arc-team-effects, .arc-team-effects *)) small,
+[data-theme='light'] .title-sep:where(:not(.arc-team-effects, .arc-team-effects *)),
+[data-theme='light'] .rule-coverage-control:where(:not(.arc-team-effects, .arc-team-effects *)),
+[data-theme='light'] .empty:where(:not(.arc-team-effects, .arc-team-effects *)) {
   color: #667085 !important;
 }
 
-[data-theme='light'] .buff-picker-modal .close-btn {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .close-btn {
   color: #667085 !important;
 }
 
-[data-theme='light'] .buff-picker-modal .search,
-[data-theme='light'] .buff-picker-modal .ghost,
-[data-theme='light'] .buff-picker-modal .group-tab,
-[data-theme='light'] .buff-picker-modal .count,
-[data-theme='light'] .buff-picker-modal .convert-clear {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .search,
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .ghost,
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .group-tab,
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .count {
   border-color: #d5dae3 !important;
   background: #ffffff !important;
   color: #1c212a !important;
   color-scheme: light;
 }
 
-[data-theme='light'] .buff-picker-modal .group-tabs {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .group-tabs {
   background: #eef1f5 !important;
 }
 
-[data-theme='light'] .buff-picker-modal .env-filter-slot {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .env-filter-slot {
   border-color: #d5dae3 !important;
   background: #f6f8fb !important;
 }
 
-[data-theme='light'] .buff-picker-modal .env-buff-filter .env-field span,
-[data-theme='light'] .buff-picker-modal .env-buff-hint {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .env-buff-filter .env-field span,
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .env-buff-hint {
   color: #667085 !important;
   opacity: 1 !important;
 }
 
-[data-theme='light'] .buff-picker-modal .env-buff-filter .env-field select {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .env-buff-filter .env-field select {
   border-color: #d5dae3 !important;
   background: #ffffff !important;
   color: #1c212a !important;
   color-scheme: light;
 }
 
-[data-theme='light'] .buff-picker-modal .group-tab.active,
-[data-theme='light'] .buff-picker-modal .primary {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .group-tab.active,
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .primary {
   border-color: #98a2b3 !important;
   background: #fff8eb !important;
   color: #1c212a !important;
 }
 
-[data-theme='light'] .buff-row {
+[data-theme='light'] .buff-row:where(:not(.arc-team-effects, .arc-team-effects *)) {
   border-color: #d5dae3 !important;
   background: #ffffff !important;
 }
 
-[data-theme='light'] .buff-row.selected,
-[data-theme='light'] .buff-row.partial {
+[data-theme='light'] .buff-row:where(:not(.arc-team-effects, .arc-team-effects *)).selected,
+[data-theme='light'] .buff-row:where(:not(.arc-team-effects, .arc-team-effects *)).partial {
   border-color: #c9a55c !important;
   background: #fff8eb !important;
 }
 
-[data-theme='light'] .buff-row-toggle:hover {
+[data-theme='light'] .buff-row-toggle:where(:not(.arc-team-effects, .arc-team-effects *)):hover {
   border-color: rgba(201, 165, 92, 0.45) !important;
   background: rgba(255, 248, 235, 0.7) !important;
 }
 
-[data-theme='light'] .buff-copy strong,
-[data-theme='light'] .buff-effect-text {
+[data-theme='light'] .buff-copy:where(:not(.arc-team-effects, .arc-team-effects *)) strong,
+[data-theme='light'] .buff-effect-text:where(:not(.arc-team-effects, .arc-team-effects *)) {
   color: #1c212a !important;
 }
 
-[data-theme='light'] .buff-effect-row {
+[data-theme='light'] .buff-effect-row:where(:not(.arc-team-effects, .arc-team-effects *)) {
   border-bottom-color: #e4e7ec !important;
 }
 
-[data-theme='light'] .buff-picker-footer {
+[data-theme='light'] .buff-picker-footer:where(:not(.arc-team-effects, .arc-team-effects *)) {
   border-top-color: #d5dae3 !important;
 }
 
@@ -2067,28 +2031,28 @@ body:has(.calculator-page.theme-light) .history-summary-bar .loaded-clear,
   color: #1c212a !important;
 }
 
-[data-theme='light'] .buff-picker-modal .num-stepper {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .num-stepper {
   border-color: #d5dae3 !important;
   background: #ffffff !important;
 }
 
-[data-theme='light'] .buff-picker-modal .step-input,
-[data-theme='light'] .buff-picker-modal .step-btn {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .step-input,
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .step-btn {
   color: #1c212a !important;
 }
 
-[data-theme='light'] .buff-picker-modal .step-btns,
-[data-theme='light'] .buff-picker-modal .step-btn {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .step-btns,
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .step-btn {
   border-color: #d5dae3 !important;
 }
 
-[data-theme='light'] .buff-picker-modal .chip {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .chip {
   border-color: #d5dae3 !important;
   background: #f5f7fa !important;
   color: #344054 !important;
 }
 
-[data-theme='light'] .buff-picker-modal .chip.muted {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .chip.muted {
   color: #667085 !important;
 }
 
@@ -3959,70 +3923,15 @@ body:has(.calculator-page.theme-light) .preset-preview li,
   color: #5c4818 !important;
 }
 
-/* 技能组详情 / 组内细调（Teleport 到 body，须用 [data-theme] + !important） */
+/* 招式详情弹窗 */
 [data-theme='light'] .skill-detail-body {
   background: #ffffff !important;
   color: #1c212a !important;
 }
 [data-theme='light'] .skill-detail-panel .muted,
 [data-theme='light'] .skill-detail-panel .empty-hint,
-[data-theme='light'] .skill-detail-panel .col-desc,
-[data-theme='light'] .group-tune-panel .col-desc {
+[data-theme='light'] .skill-detail-panel .col-desc {
   color: #5c6570 !important;
-}
-[data-theme='light'] .calc-member-col {
-  border-color: #d5dae3 !important;
-  background: #f5f7fa !important;
-}
-[data-theme='light'] .calc-member-col-head {
-  border-color: #eef1f5 !important;
-  background: #ffffff !important;
-}
-[data-theme='light'] .calc-member-col-head h4,
-[data-theme='light'] .calc-member-main strong,
-[data-theme='light'] .calc-member-name {
-  color: #1c212a !important;
-}
-[data-theme='light'] .calc-member-count,
-[data-theme='light'] .calc-member-controls,
-[data-theme='light'] .calc-member-main .muted {
-  color: #5c6570 !important;
-}
-[data-theme='light'] .calc-member-card {
-  border-color: #d5dae3 !important;
-  background: #ffffff !important;
-}
-[data-theme='light'] .skill-detail-panel .order-btn,
-[data-theme='light'] .group-tune-panel .order-btn {
-  border-color: #d5dae3 !important;
-  background: #ffffff !important;
-  color: #1c212a !important;
-}
-[data-theme='light'] .group-tune-panel .sf-card {
-  border-color: #d5dae3 !important;
-  background: #ffffff !important;
-}
-[data-theme='light'] .group-tune-panel .sf-card .sf-name {
-  color: #1c212a !important;
-}
-[data-theme='light'] .skill-detail-panel .group-member-detail {
-  border-color: #d5dae3 !important;
-  background: #f5f7fa !important;
-}
-[data-theme='light'] .skill-detail-panel .group-note-banner {
-  border-color: #9a7318 !important;
-  background: transparent !important;
-  color: #12161d !important;
-  font-weight: 700 !important;
-}
-[data-theme='light'] .skill-detail-panel .group-total-mult {
-  color: #3a4250 !important;
-}
-[data-theme='light'] .skill-detail-panel .group-total-mult strong {
-  color: #12161d !important;
-}
-[data-theme='light'] .skill-detail-panel .group-total-mult .muted {
-  color: #5a6575 !important;
 }
 [data-theme='light'] .skill-detail-panel .field-block {
   color: #1c212a !important;
@@ -4177,8 +4086,7 @@ body:has(.calculator-page.theme-light) .preset-preview li,
 }
 
 [data-theme='light'] .affix-library-modal .entry-fields input,
-[data-theme='light'] .affix-library-modal .entry-fields select,
-[data-theme='light'] .affix-library-modal .branch-select {
+[data-theme='light'] .affix-library-modal .entry-fields select {
   border-color: #d5dae3 !important;
   background: #ffffff !important;
   color: #1c212a !important;
@@ -4246,90 +4154,9 @@ body:has(.calculator-page.theme-light) .preset-preview li,
   color: #8a6d28 !important;
 }
 
-/*
- * 游戏专用分配规则弹窗：Teleport 到 body，用 [data-theme='light'] 覆盖。
- * 配色与词条库弹窗同一套。
- */
-[data-theme='light'] .game-rules-overlay {
-  background: rgba(15, 23, 42, 0.35) !important;
-}
-
-[data-theme='light'] .game-rules-modal {
-  border-color: #d5dae3 !important;
-  background: linear-gradient(180deg, #ffffff 0%, #f6f8fb 100%) !important;
-  color: #1c212a !important;
-  box-shadow: 0 18px 48px rgba(16, 24, 40, 0.12) !important;
-}
-
-[data-theme='light'] .game-rules-modal .modal-header {
-  border-bottom-color: #e4e7ec !important;
-}
-
-[data-theme='light'] .game-rules-modal .modal-header h2 {
-  color: #1c212a !important;
-}
-
-[data-theme='light'] .game-rules-modal .close-btn {
-  color: #667085 !important;
-}
-
-[data-theme='light'] .game-rules-modal .close-btn:hover {
-  color: #1c212a !important;
-}
-
-[data-theme='light'] .game-rules-modal .x-field,
-[data-theme='light'] .game-rules-modal .toolbar-note,
-[data-theme='light'] .game-rules-modal .group-head,
-[data-theme='light'] .game-rules-modal .target-cell,
-[data-theme='light'] .game-rules-modal .empty {
-  color: #667085 !important;
-}
-
-[data-theme='light'] .game-rules-modal .x-field input {
-  border-color: #d5dae3 !important;
-  background: #ffffff !important;
-  color: #1c212a !important;
-}
-
-[data-theme='light'] .game-rules-modal .chip {
-  border-color: #d5dae3 !important;
-  background: #f5f7fa !important;
-  color: #344054 !important;
-}
-
-[data-theme='light'] .game-rules-modal .chip:hover:not(:disabled) {
-  border-color: #c9a55c !important;
-  color: #1c212a !important;
-}
-
-[data-theme='light'] .game-rules-modal .chip.active {
-  border-color: #c9a55c !important;
-  background: #fff8eb !important;
-  color: #1c212a !important;
-}
-
-[data-theme='light'] .game-rules-modal .group-head strong {
-  color: #8a6d28 !important;
-}
-
-[data-theme='light'] .game-rules-modal .rules-table th {
-  background: #f1efe9 !important;
-  color: #667085 !important;
-  border-bottom-color: #e4e7ec !important;
-}
-
-[data-theme='light'] .game-rules-modal .rules-table td {
-  border-bottom-color: #f0f1f4 !important;
-  color: #1c212a !important;
-}
-
-[data-theme='light'] .game-rules-modal .rules-table .target-cell {
-  color: #667085 !important;
-}
-
 /**
  * 求最优分配 · 高级设置弹窗（`AffixSearchAdvancedModal.vue`）
- * 与游戏规则弹窗同一套：默认（深色）在组件里，白天主题在这里覆盖。
+ * 默认（深色）在组件里，白天主题在这里覆盖。
  */
 [data-theme='light'] .search-advanced-overlay {
   background: rgba(15, 23, 42, 0.35) !important;

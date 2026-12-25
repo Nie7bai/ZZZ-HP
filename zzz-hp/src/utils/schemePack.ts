@@ -1,9 +1,5 @@
-import { normalizeFlowEventElements } from '@/utils/resolvedHit'
-import {
-  migrateAttributeAnomalyNamingDeep,
-  migrateAttributeAnomalyNoteText,
-  migrateAttributeAnomalyTypeValue,
-} from '@/utils/attributeAnomalyMigration'
+import { collectSchemeRefs as collectReferences } from '@shared/skillFlowArchive.js'
+import { allEditableSchemeSlots, normalizeStoredFlows } from './skillFlowVariants'
 /**
  * 方案包：收集引用、招式/组指纹、合并改写。
  * 不读写 localStorage；IO 在 damageCalcHistory.ts。
@@ -11,13 +7,10 @@ import {
 import type { BuffEffect, Skill, SkillGroup, SkillGroupMember } from '@/types/calculator'
 import type {
   DamageCalcHistoryEntry,
-  FlowEntry,
-  FlowGroupMemberOverride,
-  PreparedSkill,
-  SchemeFolderMeta,
-  SchemeStore,
+  DamageCalcWorkingDraft,
 } from '@/types/damageCalcHistory'
-import { normalizeSkillIntrinsicMultipliers } from '@shared/skillDefinition.js'
+import { groupFingerprint, skillDefinitionFingerprint } from '@shared/schemeValidation.js'
+import { stableJson } from '@shared/personalSkill.js'
 import { createCustomSkillGroupId, normalizeSkillGroup } from '@/utils/skillGroup'
 
 const SCHEME_KEY_PREFIX = 's:'
@@ -41,94 +34,9 @@ export function schemeStorageKey(folder: string, name: string): string {
   return SCHEME_KEY_PREFIX + schemePath(folder, name)
 }
 
-function schemeKeyToPath(key: string): string {
-  let path = key || ''
-  while (path.startsWith(SCHEME_KEY_PREFIX)) path = path.slice(SCHEME_KEY_PREFIX.length)
-  return path.replace(/\/?s:\/?/g, '/')
-}
-
-function parentFolder(path: string): string {
-  const i = String(path || '').lastIndexOf('/')
-  if (i <= 0) return ''
-  return path.slice(0, i)
-}
-
-function baseName(path: string): string {
-  const i = String(path || '').lastIndexOf('/')
-  return i >= 0 ? path.slice(i + 1) : path
-}
-
-function stableJson(value: unknown): string {
-  if (value == null || typeof value !== 'object') return JSON.stringify(value ?? null)
-  if (Array.isArray(value)) return `[${value.map((item) => stableJson(item)).join(',')}]`
-  const record = value as Record<string, unknown>
-  // 显式 undefined 与 JSON 落盘后的缺失键等价：否则同一份方案重读后指纹会变，重导被当成新方案。
-  const keys = Object.keys(record).filter((key) => record[key] !== undefined).sort()
-  return `{${keys.map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`).join(',')}}`
-}
-
-function normalizedOptionalNumber(value: unknown): number | null {
-  if (value == null) return null
-  const num = Number(value)
-  return Number.isFinite(num) ? num : null
-}
-
-function normalizedPositiveNumber(value: unknown): number | null {
-  const num = normalizedOptionalNumber(value)
-  return num != null && num > 0 ? num : null
-}
-
-function intrinsicMultipliersFingerprint(value: Skill['intrinsicMultipliers']): unknown {
-  const normalized = normalizeSkillIntrinsicMultipliers(value)
-  return normalized ?? null
-}
-
-/**
- * 招式定义身份（Spec v0.10 §3.4.1）：不含 `id`、来源、归属组与旧锚点。
- * 同定义不同 ID 仍是不同招式；全默认 `intrinsicMultipliers` 与省略不同。
- */
-export function skillFingerprint(
-  skill: Pick<
-    Skill,
-    | 'name'
-    | 'agentId'
-    | 'element'
-    | 'damageType'
-    | 'skillTypes'
-    | 'note'
-    | 'baseMult'
-    | 'settlementMult'
-    | 'intrinsicMultipliers'
-    | 'multSource'
-    | 'damagePercentage'
-    | 'damagePercentageGrowth'
-    | 'radianceTalentKey'
-    | 'multiplierMode'
-    | 'multiplierTalentLevelKey'
-    | 'multiplierCorrectionPercent'
-    | 'isPolarDisorder'
-  >,
-): string {
-  const types = [...new Set((skill.skillTypes ?? []).map(String))].sort()
-  return stableJson({
-    name: String(skill.name ?? '').trim(),
-    agentId: String(skill.agentId ?? ''),
-    element: String(skill.element ?? ''),
-    damageType: String(migrateAttributeAnomalyTypeValue(skill.damageType ?? 'direct')),
-    skillTypes: types,
-    note: migrateAttributeAnomalyNoteText(String(skill.note ?? '').trim()),
-    baseMult: Number(skill.baseMult) || 0,
-    settlementMult: normalizedOptionalNumber(skill.settlementMult),
-    intrinsicMultipliers: intrinsicMultipliersFingerprint(skill.intrinsicMultipliers),
-    multSource: skill.multSource ?? null,
-    damagePercentage: normalizedOptionalNumber(skill.damagePercentage),
-    damagePercentageGrowth: normalizedOptionalNumber(skill.damagePercentageGrowth),
-    radianceTalentKey: skill.radianceTalentKey ?? null,
-    multiplierMode: skill.multiplierMode ?? null,
-    multiplierTalentLevelKey: skill.multiplierMode === 'growth' ? skill.multiplierTalentLevelKey ?? null : null,
-    multiplierCorrectionPercent: normalizedPositiveNumber(skill.multiplierCorrectionPercent) ?? 100,
-    isPolarDisorder: skill.isPolarDisorder === true,
-  })
+/** 自建招式比较复用方案校验的定义指纹，包含私有归属。 */
+export function skillFingerprint(skill: Skill): string {
+  return skillDefinitionFingerprint(skill)
 }
 
 function fnv1a32(text: string): number {
@@ -148,26 +56,7 @@ function remapCandidateSkillId(incomingId: string, fingerprint: string, attempt:
   return `skill-${first}-${second}`
 }
 
-function normalizedOwnerGroupId(value: unknown): string | null {
-  const text = value == null ? '' : String(value).trim()
-  return text ? text : null
-}
-
-export function groupFingerprint(group: SkillGroup): string {
-  const members = [...(group.members ?? [])]
-    .map((item) => ({
-      skillId: String(item.skillId ?? ''),
-      order: Number(item.order) || 0,
-      count: Number(item.count) || 1,
-    }))
-    .sort((a, b) => a.order - b.order || a.skillId.localeCompare(b.skillId))
-  return stableJson({
-    name: String(group.name ?? '').trim(),
-    agentId: String(group.agentId ?? ''),
-    note: String(group.note ?? '').trim(),
-    members,
-  })
-}
+export { groupFingerprint }
 
 export function schemeContentFingerprint(entry: DamageCalcHistoryEntry): string {
   const {
@@ -179,7 +68,7 @@ export function schemeContentFingerprint(entry: DamageCalcHistoryEntry): string 
     sharedPresetId: _sharedPresetId,
     ...rest
   } = entry
-  return stableJson(migrateAttributeAnomalyNamingDeep(rest))
+  return stableJson(rest)
 }
 
 export function parseSkillGroupList(raw: unknown): SkillGroup[] | null {
@@ -191,94 +80,13 @@ export function parseSkillGroupList(raw: unknown): SkillGroup[] | null {
     .filter((item): item is SkillGroup => item != null)
 }
 
-export function collectSchemeRefs(schemes: Record<string, DamageCalcHistoryEntry>): {
+export function collectSchemeRefs(schemes: Record<string, DamageCalcHistoryEntry | DamageCalcWorkingDraft>): {
   skillIds: Set<string>
-  groupIds: Set<string>
+  customSkillIds: Set<string>
+  presetSkillIds: Set<string>
 } {
-  const skillIds = new Set<string>()
-  const groupIds = new Set<string>()
-  for (const entry of Object.values(schemes)) {
-    if (!entry?.slots) continue
-    for (const slot of entry.slots) {
-      for (const prepared of slot.prepared ?? []) {
-        const skillId = String(prepared.skillId ?? '').trim()
-        const groupId = String(prepared.skillGroupId ?? '').trim()
-        if (skillId) skillIds.add(skillId)
-        if (groupId) groupIds.add(groupId)
-        for (const member of prepared.memberAgents ?? []) {
-          const memberSkillId = String(member.skillId ?? '').trim()
-          if (memberSkillId) skillIds.add(memberSkillId)
-        }
-      }
-      for (const flow of slot.flow ?? []) {
-        for (const override of flow.memberOverrides ?? []) {
-          const skillId = String(override.skillId ?? '').trim()
-          if (skillId) skillIds.add(skillId)
-        }
-      }
-    }
-    const extraGains = entry.panelState?.extraGains
-    for (const gain of Array.isArray(extraGains) ? extraGains : []) {
-      for (const effect of Array.isArray(gain?.effects) ? gain.effects : []) {
-        for (const target of Array.isArray(effect?.skillTargets) ? effect.skillTargets : []) {
-          const record = target as { kind?: unknown; skillId?: unknown }
-          if (record?.kind !== 'skill') continue
-          const skillId = String(record.skillId ?? '').trim()
-          if (skillId) skillIds.add(skillId)
-        }
-      }
-    }
-  }
-  return { skillIds, groupIds }
-}
-
-export function collectExportWarnings(input: {
-  schemes: Record<string, DamageCalcHistoryEntry>
-  customSkills: Skill[]
-  knownGroups: SkillGroup[]
-}): string[] {
-  const { skillIds, groupIds } = collectSchemeRefs(input.schemes)
-  const customIds = new Set(input.customSkills.map((item) => item.id))
-  const groupById = new Map(input.knownGroups.map((item) => [item.id, item]))
-  const warnings: string[] = []
-  for (const [path, entry] of Object.entries(input.schemes)) {
-    const label = entry?.name || path
-    for (const slot of entry?.slots ?? []) {
-      for (const prepared of slot.prepared ?? []) {
-        const skillId = String(prepared.skillId ?? '').trim()
-        const groupId = String(prepared.skillGroupId ?? '').trim()
-        if (prepared.skillSource === 'custom' && skillId && !customIds.has(skillId)) {
-          warnings.push(`方案「${label}」引用自建招式 ${skillId}，本机库没有`)
-        }
-        if (groupId && !groupById.has(groupId)) {
-          warnings.push(`方案「${label}」引用技能组 ${groupId}，本机找不到组文档`)
-        }
-      }
-    }
-  }
-  for (const groupId of groupIds) {
-    const group = groupById.get(groupId)
-    if (!group) continue
-    for (const member of group.members ?? []) {
-      const skillId = String(member.skillId ?? '').trim()
-      if (skillId) skillIds.add(skillId)
-    }
-  }
-  return [...new Set(warnings)]
-}
-
-export function buildExportedSkillGroups(input: {
-  customGroups: SkillGroup[]
-  knownGroups: SkillGroup[]
-  schemes: Record<string, DamageCalcHistoryEntry>
-}): SkillGroup[] {
-  const { groupIds } = collectSchemeRefs(input.schemes)
-  const byId = new Map<string, SkillGroup>()
-  for (const group of input.customGroups) byId.set(group.id, group)
-  for (const group of input.knownGroups) {
-    if (groupIds.has(group.id) && !byId.has(group.id)) byId.set(group.id, group)
-  }
-  return [...byId.values()]
+  const { skillIds, customSkillIds, presetSkillIds } = collectReferences(schemes)
+  return { skillIds, customSkillIds, presetSkillIds }
 }
 
 function mintGroupId(agentId: string, used: Set<string>): string {
@@ -289,31 +97,6 @@ function mintGroupId(agentId: string, used: Set<string>): string {
   }
   used.add(id)
   return id
-}
-
-/** 同包重复 ID 预校验（Spec §3.4.4）：定义及 ownerGroupId 一致才折叠。 */
-export function dedupeIncomingCustomSkills(incoming: Skill[]): {
-  skills: Skill[]
-  conflictIds: string[]
-} {
-  const byId = new Map<string, Skill>()
-  const skills: Skill[] = []
-  const conflictIds: string[] = []
-  for (const skill of incoming) {
-    const id = String(skill.id ?? '').trim()
-    if (!id) continue
-    const existing = byId.get(id)
-    if (!existing) {
-      byId.set(id, skill)
-      skills.push(skill)
-      continue
-    }
-    const sameDefinition = skillFingerprint(existing) === skillFingerprint(skill)
-    const sameOwner =
-      normalizedOwnerGroupId(existing.ownerGroupId) === normalizedOwnerGroupId(skill.ownerGroupId)
-    if (!sameDefinition || !sameOwner) conflictIds.push(id)
-  }
-  return { skills, conflictIds: [...new Set(conflictIds)] }
 }
 
 function selectRemappedSkillId(
@@ -340,24 +123,26 @@ function selectRemappedSkillId(
 export function mergeCustomSkills(
   local: Skill[],
   incoming: Skill[],
+  presetIds: ReadonlySet<string> = new Set(),
 ): {
   skills: Skill[]
   idMap: Record<string, string>
   added: number
   remapped: number
-  writtenIds: string[]
+  privateGroupIds: Set<string>
 } {
   const idMap: Record<string, string> = Object.create(null) as Record<string, string>
   const byId = new Map(local.map((item) => [item.id, item]))
-  const reservedIds = new Set(incoming.map((skill) => skill.id.trim()))
+  const reservedIds = new Set([...presetIds, ...incoming.map((skill) => skill.id.trim())])
   const selectedIds = new Set<string>()
   const next = [...local]
-  const writtenIds: string[] = []
+  const privateGroupIds = new Set<string>()
   let added = 0
   let remapped = 0
   for (const skill of incoming) {
     const incomingId = String(skill.id ?? '').trim()
     if (!incomingId) continue
+    if (skill.ownerGroupId) privateGroupIds.add(skill.ownerGroupId)
     const fingerprint = skillFingerprint(skill)
     const occupant = byId.get(incomingId)
     if (occupant) {
@@ -373,7 +158,6 @@ export function mergeCustomSkills(
       const written = { ...skill, id: newId, source: 'custom' as const }
       next.push(written)
       byId.set(newId, written)
-      writtenIds.push(newId)
       added++
       continue
     }
@@ -381,10 +165,9 @@ export function mergeCustomSkills(
     next.push(written)
     byId.set(incomingId, written)
     idMap[incomingId] = incomingId
-    writtenIds.push(incomingId)
     added++
   }
-  return { skills: next, idMap, added, remapped, writtenIds }
+  return { skills: next, idMap, added, remapped, privateGroupIds }
 }
 
 function rewriteGroupMembers(group: SkillGroup, skillIdMap: Record<string, string>): SkillGroup {
@@ -401,14 +184,13 @@ export function mergeCustomGroups(input: {
   skillIdMap: Record<string, string>
   presetIds: Set<string>
 }): { groups: SkillGroup[]; idMap: Record<string, string>; added: number; remapped: number } {
-  const idMap: Record<string, string> = {}
+  const idMap: Record<string, string> = Object.create(null)
   const used = new Set([...input.local.map((item) => item.id), ...input.presetIds])
-  const localOnly = input.local.filter((item) => !input.presetIds.has(item.id))
   const byFp = new Map<string, string>()
-  const byId = new Map(localOnly.map((item) => [item.id, item]))
-  for (const group of localOnly) byFp.set(groupFingerprint(group), group.id)
+  const byId = new Map(input.local.map((item) => [item.id, item]))
+  for (const group of input.local) byFp.set(groupFingerprint(group), group.id)
   for (const presetId of input.presetIds) idMap[presetId] = presetId
-  const next = [...localOnly]
+  const next = [...input.local]
   let added = 0
   let remapped = 0
   for (const raw of input.incoming) {
@@ -420,12 +202,17 @@ export function mergeCustomGroups(input: {
     }
     const group = rewriteGroupMembers(raw, input.skillIdMap)
     const fp = groupFingerprint(group)
+    const occupant = byId.get(incomingId)
+    if (occupant && groupFingerprint(occupant) === fp) {
+      idMap[incomingId] = incomingId
+      continue
+    }
     const existingFpId = byFp.get(fp)
     if (existingFpId) {
       idMap[incomingId] = existingFpId
       continue
     }
-    if (byId.has(incomingId) || used.has(incomingId)) {
+    if (used.has(incomingId)) {
       const newId = mintGroupId(group.agentId, used)
       const written = { ...group, id: newId, source: 'custom' as const }
       next.push(written)
@@ -453,50 +240,6 @@ function mapId(map: Record<string, string>, id: string | null | undefined): stri
   return map[raw] || raw
 }
 
-function rewriteMemberKey(memberKey: string | undefined, skillId: string): string {
-  const order = String(memberKey ?? '').split(':')[0] || '0'
-  return `${Number(order) || 0}:${skillId}`
-}
-
-function rewritePrepared(prepared: PreparedSkill, skillIdMap: Record<string, string>, groupIdMap: Record<string, string>): PreparedSkill {
-  return {
-    ...prepared,
-    skillId: prepared.skillId ? mapId(skillIdMap, prepared.skillId) : prepared.skillId,
-    skillGroupId: prepared.skillGroupId ? mapId(groupIdMap, prepared.skillGroupId) : prepared.skillGroupId,
-    memberAgents: prepared.memberAgents
-      ? prepared.memberAgents.map((item) => {
-          const skillId = mapId(skillIdMap, item.skillId)
-          return {
-            ...item,
-            skillId,
-            memberKey: rewriteMemberKey(item.memberKey, skillId),
-          }
-        })
-      : prepared.memberAgents,
-  }
-}
-
-function rewriteOverride(
-  override: FlowGroupMemberOverride,
-  skillIdMap: Record<string, string>,
-): FlowGroupMemberOverride {
-  const skillId = mapId(skillIdMap, override.skillId)
-  return {
-    ...override,
-    skillId,
-    memberKey: rewriteMemberKey(override.memberKey, skillId),
-  }
-}
-
-function rewriteFlow(flow: FlowEntry, skillIdMap: Record<string, string>): FlowEntry {
-  flow = normalizeFlowEventElements(flow)
-  return {
-    ...flow,
-    memberOverrides: flow.memberOverrides
-      ? flow.memberOverrides.map((item) => rewriteOverride(item, skillIdMap))
-      : flow.memberOverrides,
-  }
-}
 function rewriteEffectSkillTargets(
   effect: BuffEffect,
   skillIdMap: Record<string, string>,
@@ -543,13 +286,11 @@ function rewritePanelExtraGains(
 export function rewriteScheme(
   entry: DamageCalcHistoryEntry,
   skillIdMap: Record<string, string>,
-  groupIdMap: Record<string, string>,
 ): DamageCalcHistoryEntry {
-  const slots = (entry.slots ?? []).map((slot) => ({
-    prepared: (slot.prepared ?? []).map((item) => rewritePrepared(item, skillIdMap, groupIdMap)),
-    flow: (slot.flow ?? []).map((item) => rewriteFlow(item, skillIdMap)),
-  }))
-  return { ...entry, panelState: rewritePanelExtraGains(entry.panelState, skillIdMap), slots }
+  const scheme = normalizeStoredFlows(entry, { skillIdMap })
+  if (scheme.flowVariants === undefined) scheme.slots ??= []
+  scheme.panelState = rewritePanelExtraGains(entry.panelState, skillIdMap)
+  return scheme
 }
 
 export function uniqueSchemeName(existing: Set<string>, desired: string): string {
@@ -565,123 +306,13 @@ export function uniqueSchemeName(existing: Set<string>, desired: string): string
   return candidate
 }
 
-export function mergeSchemeStores(input: {
-  local: SchemeStore
-  incomingDirs: Record<string, SchemeFolderMeta>
-  incomingSchemes: Record<string, DamageCalcHistoryEntry>
-  skillIdMap: Record<string, string>
-  groupIdMap: Record<string, string>
-}): { store: SchemeStore; added: number; renamed: number; skippedIdentical: number; skippedInvalid: number } {
-  const store: SchemeStore = {
-    version: input.local.version,
-    dirs: { ...input.local.dirs },
-    schemes: { ...input.local.schemes },
-  }
-  for (const [path, meta] of Object.entries(input.incomingDirs)) {
-    const folder = normFolder(path)
-    if (!folder) continue
-    if (!store.dirs[folder]) store.dirs[folder] = meta
-  }
-  const namesByFolder = new Map<string, Set<string>>()
-  const namesIn = (folder: string) => {
-    let set = namesByFolder.get(folder)
-    if (!set) {
-      set = new Set(
-        Object.values(store.schemes)
-          .filter((item) => (item.folder || '') === folder)
-          .map((item) => item.name),
-      )
-      namesByFolder.set(folder, set)
-    }
-    return set
-  }
-  let added = 0
-  let renamed = 0
-  let skippedIdentical = 0
-  let skippedInvalid = 0
-  for (const [rawKey, raw] of Object.entries(input.incomingSchemes)) {
-    if (!raw || typeof raw !== 'object') {
-      skippedInvalid++
-      continue
-    }
-    const rewritten = rewriteScheme(raw, input.skillIdMap, input.groupIdMap)
-    const path = schemeKeyToPath(rawKey)
-    const folder = normFolder(rewritten.folder || parentFolder(path))
-    let name = (rewritten.name || baseName(path)).trim()
-    if (!name) {
-      skippedInvalid++
-      continue
-    }
-    const names = namesIn(folder)
-    let key = schemeStorageKey(folder, name)
-    const occupant = store.schemes[key]
-    const incomingFp = schemeContentFingerprint({ ...rewritten, folder })
-    const sameContent = Object.values(store.schemes).some(
-      (item) => (item.folder || '') === folder && schemeContentFingerprint(item) === incomingFp,
-    )
-    if (sameContent) {
-      skippedIdentical++
-      continue
-    }
-    if (occupant) {
-      name = uniqueSchemeName(names, name)
-      key = schemeStorageKey(folder, name)
-      renamed++
-    }
-    store.schemes[key] = {
-      ...rewritten,
-      id: key,
-      folder,
-      name,
-      order: typeof rewritten.order === 'number' ? rewritten.order : 0,
-    }
-    names.add(name)
-    added++
-  }
-  return { store, added, renamed, skippedIdentical, skippedInvalid }
-}
-
-export function applyOwnerGroupMap(
-  skills: Skill[],
-  groupIdMap: Record<string, string>,
-  onlySkillIds?: Iterable<string>,
-): Skill[] {
-  const allow = onlySkillIds ? new Set([...onlySkillIds]) : null
-  return skills.map((skill) => {
-    if (allow && !allow.has(skill.id)) return skill
-    const owner = skill.ownerGroupId
-    if (!owner) return skill
-    const mapped = groupIdMap[owner]
-    if (!mapped || mapped === owner) return skill
-    return { ...skill, ownerGroupId: mapped }
-  })
-}
-
 export function groupsForCustomStore(groups: SkillGroup[], presetIds: Set<string>): SkillGroup[] {
   return groups
     .filter((item) => !presetIds.has(item.id))
     .map((item) => ({ ...item, source: 'custom' as const }))
 }
 
-export function countMissingCustomRefs(input: {
-  schemes: Record<string, DamageCalcHistoryEntry>
-  customSkills: Skill[]
-  groups: SkillGroup[]
-  presetGroupIds: Set<string>
-}): { missingSkillCount: number; missingGroupCount: number } {
-  const skillIds = new Set(input.customSkills.map((item) => item.id))
-  const groupIds = new Set([...input.groups.map((item) => item.id), ...input.presetGroupIds])
-  let missingSkillCount = 0
-  let missingGroupCount = 0
-  for (const entry of Object.values(input.schemes)) {
-    for (const slot of entry.slots ?? []) {
-      for (const prepared of slot.prepared ?? []) {
-        const skillId = String(prepared.skillId ?? '').trim()
-        const groupId = String(prepared.skillGroupId ?? '').trim()
-        if (prepared.skillSource === 'custom' && skillId && !skillIds.has(skillId)) missingSkillCount++
-        if (groupId && !groupIds.has(groupId)) missingGroupCount++
-      }
-    }
-  }
-  return { missingSkillCount, missingGroupCount }
+export function countUnboundPreparations(entries: DamageCalcHistoryEntry[]) {
+  return entries.reduce((count, entry) => count + allEditableSchemeSlots(entry).reduce(
+    (total, slot) => total + slot.prepared.filter(item => item.unboundReason).length, 0), 0)
 }

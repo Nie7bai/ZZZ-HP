@@ -1,0 +1,362 @@
+/* 常规目录与双招对照共用同一份编辑表单。标题、筛选、页签和提交栏不参与内容滚动。 */
+.calculator-admin .skill-library {
+  --skill-green: #00614a;
+  --skill-mint: #ccebdd;
+  --skill-number: Bahnschrift, "DIN Alternate", Arial, sans-serif;
+  --skill-foot: 62px;
+  --skill-pad: clamp(14px,1.55vw,28px);
+  --skill-space: clamp(12px,1.8vh,20px);
+}
+[data-theme=dark] .calculator-admin .skill-library { --skill-green: #93efc9; --skill-mint: #193e35 }
+.skill-library .editor-form { padding: 0; gap: 0 }
+.skill-library .primary-btn { min-width: 0 }
+.skill-library :is(button,input,select) { font-family: inherit }
+.skill-library :is(button,svg) { flex-shrink: 0 }
+.skill-library :is(h2,h3,p,ol,ul,fieldset) { margin: 0 }
+.skill-library :is(ul,ol) { list-style: none; padding: 0 }
+.skill-library small { font-size: 13px; color: var(--sub); line-height: 1.45 }
+.skill-library h3 { font-weight: 850; font-size: 16px; display: flex; align-items: center; gap: 10px }
+.skill-library .warn { color: var(--warning) }
+.skill-library :is(.admin-actions,.admin-tools) button, .skill-library .text-action, .skill-library .admin-card-title .dark-action {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
+.skill-library .admin-card-title .dark-action {
+  margin-left: 0; padding: 6px 13px; min-height: 34px; border-radius: 20px; font-weight: 750;
+  font-size: 14px; white-space: nowrap; color: white; border-color: #ffffff52; background: #191b1d;
+}
+.skill-library .admin-card-title .dark-action:enabled:hover { border-color: var(--yellow); color: var(--yellow) }
+.skill-library .text-action { background: none; border: 0; padding: 4px; color: inherit; font-size: 14px; font-weight: 750 }
+.skill-library .text-action:hover { text-decoration: underline }
+.skill-library .text-action.warn { color: var(--warning); font-size: 13px }
+.skill-library .agent-fuzzy-select { min-width: 0; width: 100% }
+.calculator-admin .skill-library :is(.skill-pane,.skill-info-dialog) .agent-fuzzy-select .suggest-list {
+  max-height: min(23dvh,184px); min-width: min(245px,100%); overscroll-behavior: contain;
+}
+.calculator-admin .skill-library .agent-fuzzy-select .search-input { padding-right: 26px }
+.calculator-admin .skill-library .admin-skill-toolbar { flex-wrap: nowrap; height: 62px; gap: 12px }
+.skill-library .admin-skill-toolbar .agent-fuzzy-select { width: clamp(158px,19vw,300px) }
+.calculator-admin .skill-library .admin-skill-toolbar :is(.search-input,.field-input,.skill-select) {
+  background: #303134; color: #fff; border: 1px solid #ffffff4a; border-radius: 24px;
+  padding-left: 17px; height: 39px; font-size: 15px; font-weight: 700; color-scheme: dark;
+}
+.calculator-admin .skill-library .admin-skill-toolbar .field-input { flex: 1; max-width: 490px }
+.calculator-admin .skill-library .admin-skill-toolbar .agent-fuzzy-select::after { color: #eee }
+.skill-library .admin-skill-toolbar input::placeholder { color: #bfc2c6; font-weight: 500 }
+.skill-library .admin-skill-toolbar strong { color: var(--yellow); white-space: nowrap; font-weight: 800 }
+.skill-library .group-switch { margin-left: auto }
+.skill-library .admin-skill-toolbar .skill-select { min-width: 0; flex: 1; gap: 10px; padding-right: 14px }
+.skill-library .skill-select b { color: var(--yellow); font-size: 13px }
+.skill-library .skill-select span { flex: 1; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.calculator-admin .skill-library .admin-skill-toolbar :is(.skill-select:hover,input:focus) { border-color: var(--yellow) }
+.skill-library .level-control, .skill-library .skill-stepper {
+  display: flex; flex: none; align-items: center; border-radius: 24px; border: 1px solid #ffffff42; background: #101113;
+}
+.skill-library .level-control { margin-left: auto; gap: 1px }
+.skill-library .level-control span { padding-left: 13px; font-size: 13px; color: #d8dadd }
+.skill-library .level-control :is(button,select) {
+  border: none; color: white; font-size: 16px; background: none; font-weight: 800; height: 36px; min-width: 33px;
+}
+.skill-library .level-control select { color: var(--yellow); text-align: center; appearance: none; width: 53px; color-scheme: dark }
+.skill-library .level-control option { background: #232528; color: #fff }
+.skill-library .level-control button:enabled:hover { color: var(--yellow) }
+.calculator-admin .skill-library .compact-catalog, .calculator-admin .skill-library .mobile-only { display: none }
+.skill-library > :is(.form-error,.field-hint) { padding: 6px 14px; background: var(--paper) }
+.skill-library .skill-work {
+  display: grid; grid-template-columns: clamp(290px,30%,460px) minmax(0,1fr);
+  grid-template-rows: minmax(0,1fr); gap: var(--gap);
+}
+.skill-library .skill-work.comparing { grid-template-columns: minmax(0,1fr) }
+.skill-library .admin-sheet { display: flex; flex-direction: column; min-width: 0; min-height: 0 }
+.skill-library .admin-card-title { height: 58px; gap: 10px; white-space: nowrap }
+.skill-library .admin-card-title h2 {
+  flex: 1; min-width: 0; color: white; font-size: 20px; font-weight: 900; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; padding-right: 3px;
+}
+.skill-library .admin-card-title small { margin-left: auto; color: var(--yellow); font: 800 14px var(--skill-number) }
+.skill-library .skill-scroll {
+  flex: 1; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-gutter: stable; overflow-anchor: none;
+}
+.skill-library .skill-catalog .skill-scroll { scroll-padding-top: 36px }
+.skill-library .skill-catalog h3 {
+  position: sticky; top: 0; z-index: 1; height: 35px; font-size: 14px; padding: 0 15px;
+  background: var(--wash); color: var(--sub); border-block: 1px solid var(--line);
+}
+.skill-library .skill-catalog h3 small { font: 750 13px var(--skill-number) }
+.skill-library .list-item, .skill-library .member-row {
+  width: 100%; min-width: 0; min-height: 65px; display: flex; align-items: center; gap: 11px;
+  padding: 9px 15px; font-size: 15px; border: 0; border-bottom: 1px solid var(--line);
+  text-align: left; color: var(--ink); background: transparent;
+}
+.skill-library .list-item { flex-direction: row; border-radius: 0; content-visibility: auto; contain-intrinsic-block-size: auto 46px }
+.skill-library :is(.list-item,.member-row):hover { background: var(--wash) }
+.skill-library .list-item:focus-visible { outline-offset: -3px }
+.skill-library .list-item.active { box-shadow: inset 5px 0 var(--skill-green); background: var(--skill-mint) }
+.skill-library .skill-line { flex: 1; min-width: 0; display: grid; gap: 3px }
+.skill-library .skill-line > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.skill-library .skill-line :is(.list-name,strong) { font-size: 15px; font-weight: 800; line-height: 1.45 }
+.skill-library .list-item > strong { font: 850 15px var(--skill-number); max-width: 34%; overflow-wrap: anywhere }
+.skill-library .list-item.active > strong { color: var(--skill-green) }
+.skill-library .skill-line em { font-weight: 750; font-style: normal; margin-inline: 6px }
+.skill-library .empty { text-align: center; color: var(--sub); padding: 40px 12px; line-height: 2.5 }
+
+.skill-library .skill-provenance, .skill-library .skill-tabs, .skill-library .pane-caption {
+  flex: none; display: flex; align-items: center; white-space: nowrap; padding-inline: var(--skill-pad);
+  gap: 14px; height: 44px; font-size: 14px; background: var(--wash); border-bottom: 1px solid var(--line);
+  overflow-x: auto; scrollbar-width: none;
+}
+.skill-library .skill-provenance :is(strong,.chosen) { color: var(--skill-green); font-weight: 800 }
+.skill-library .skill-provenance label, .skill-library .check { display: inline-flex; align-items: center; gap: 6px; font-weight: 700 }
+.skill-library .skill-provenance .text-action { margin-left: auto; color: var(--sub); font-size: 13px }
+.skill-library .skill-provenance select { background: var(--field); color: var(--ink); border: 1px solid var(--line); padding: 4px 9px; border-radius: 12px }
+.skill-library input:is([type=checkbox],[type=radio]) { width: 16px; height: 16px; margin: 0; accent-color: #c49b00 }
+.skill-library .skill-tabs { height: 53px; gap: 5px; background: var(--paper) }
+.skill-library .skill-tabs button {
+  position: relative; height: 100%; padding: 0 12px; border: 0; color: var(--sub); background: none; font-weight: 800; font-size: 15px;
+}
+.skill-library .skill-tabs button:is(:hover,[aria-pressed=true]) { color: var(--ink) }
+.skill-library .skill-tabs button[aria-pressed=true]::after {
+  content: ''; position: absolute; inset: auto 4px 0; height: 5px; transform: skew(-30deg); background: #f6c700;
+}
+.skill-library .skill-tabs strong { margin-left: auto; font-size: 14px; color: var(--skill-green); font-weight: 850 }
+.skill-library .skill-panes { display: grid; grid-template-columns: minmax(0,1fr); align-content: start }
+.skill-library .comparing .skill-panes { grid-template-columns: repeat(2,minmax(0,1fr)); align-content: stretch }
+.skill-library .skill-pane { min-width: 0; padding: var(--skill-pad); container: pane / inline-size }
+.skill-library .readonly { background: color-mix(in srgb,var(--wash) 65%,var(--paper)); border-left: 1px solid var(--line) }
+.skill-library .pane-caption { padding: 0; background: none; border: 0; height: 35px; margin-bottom: var(--skill-space); gap: 10px; --mark-size: 29px }
+.skill-library .pane-caption b { color: #151617; background: var(--accent); padding: 4px 10px; font-size: 13px; border-radius: 20px; font-weight: 850 }
+.skill-library .readonly .pane-caption b { color: #fff; background: #303134 }
+.skill-library .pane-caption button { flex: 1; min-width: 0; font-size: 16px; padding: 0; justify-content: start }
+.skill-library .pane-caption button span { text-overflow: ellipsis; overflow: hidden; font-weight: 850 }
+.skill-library .pane-origin { display: block; margin-top: var(--skill-space); overflow-wrap: anywhere }
+.skill-library .skill-definition-fields { min-width: 0; border: none; padding: 0 }
+.skill-library .skill-fields { display: grid; gap: var(--skill-space); min-width: 0 }
+.skill-library .field-row, .skill-library .rate-settings {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; min-width: 0;
+}
+.skill-library .skill-pane > .field-row { margin-bottom: var(--skill-space) }
+.skill-library .rate-settings { grid-template-columns: repeat(3,minmax(0,1fr)) }
+.skill-library .skill-multiplier-settings { display: contents }
+.skill-library .field { min-width: 0; display: flex; flex-direction: column; gap: 6px }
+.calculator-admin .skill-library .field > span:first-child { font-size: 14px; font-weight: 750; color: var(--sub) }
+.calculator-admin .skill-library .field .field-input {
+  font-weight: 650; font-size: 15px; padding: 8px 12px; min-height: 40px; font-variant-numeric: tabular-nums;
+}
+.calculator-admin .skill-library .field input[type=number] { font: 750 17px var(--skill-number) }
+.calculator-admin .skill-library :is(.field-input,.search-input):is(:read-only:not(select),:disabled) {
+  background: var(--wash); color: var(--ink); opacity: 1; -webkit-text-fill-color: currentColor;
+}
+.calculator-admin .skill-library .different :is(input,select,output), .skill-library :is(fieldset,.check).different { border-color: #d8ae20; background-color: color-mix(in srgb,var(--mark) 40%,var(--field)) }
+.skill-library .skill-pane .type-checks { display: flex; align-items: center; flex-wrap: wrap; gap: 9px }
+.skill-library .skill-pane .type-checks h3 { flex-basis: 100%; margin-bottom: 4px }
+.skill-library .check {
+  padding: 6px 12px; border: 1px solid var(--line); border-radius: 22px; background: var(--field); font-size: 14px; cursor: pointer;
+}
+.skill-library .check:has(:checked) { background: var(--accent); color: #141518; border-color: #17181a }
+.skill-library .check input { accent-color: #17181a }
+
+.skill-library .rate-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; color: white;
+  background: linear-gradient(124deg,#fff1,transparent 53%,#ffffff08 53.2% 60%,transparent 60.2%),var(--head);
+  height: clamp(80px,10vh,110px); padding: 10px 21px; border-radius: 15px; border: 2px solid #101113; box-shadow: 0 2px #111;
+}
+.skill-library .rate-banner > div { min-width: 0; display: grid; gap: 3px; flex: 1 }
+.skill-library .rate-banner span { font-size: 14px; font-weight: 750; color: #e4e4e7 }
+.skill-library .rate-banner > span { max-width: 46%; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.skill-library .rate-banner strong {
+  color: var(--yellow); font: italic 950 clamp(28px,5cqi,42px)/1.1 var(--skill-number);
+  text-shadow: 0 3px #111; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 3px;
+}
+.skill-library .skill-growth-preview { margin-top: var(--skill-space) }
+.skill-library .skill-growth-preview header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px }
+.skill-library .skill-growth-levels { display: grid; grid-template-columns: repeat(8,minmax(0,1fr)); gap: 6px }
+.skill-library .skill-growth-levels button {
+  display: grid; width: 100%; gap: 3px; padding: 7px 2px; color: var(--ink);
+  background: var(--wash); border-radius: 10px; border: 1px solid var(--line);
+}
+.skill-library .skill-growth-levels button span { color: var(--sub); font: 650 13px var(--skill-number) }
+.skill-library .skill-growth-levels button strong { font: 800 clamp(13px,1.9cqi,17px) var(--skill-number); overflow-wrap: anywhere }
+.skill-library .skill-growth-levels button:hover { border-color: #d5aa16 }
+.skill-library .skill-growth-levels button[aria-pressed=true] {
+  background: var(--accent); color: #151618; border-color: #131416; box-shadow: 0 2px #151618;
+}
+.skill-library .skill-growth-levels button[aria-pressed=true] span { color: #282817 }
+.skill-library .skill-growth-zero-note { margin-top: 12px; color: var(--sub); font-size: 13px }
+
+.skill-library .skill-foot, .skill-library .pool-foot, .skill-library .dialog-actions {
+  flex: none; display: flex; align-items: center; justify-content: end; white-space: nowrap; gap: 8px;
+  height: var(--skill-foot); padding-inline: var(--gap); color: var(--sub); border-top: 1px solid var(--line); font-size: 14px;
+}
+.skill-library .skill-foot { background: var(--wash) }
+.skill-library .skill-feedback { margin-right: auto; max-height: 100%; min-width: 0; white-space: normal; overflow: auto; overflow-wrap: anywhere; font-weight: 700 }
+.skill-library .dialog-actions { padding: 12px 0 0; height: auto }
+.skill-library .skill-work.groups { grid-template-columns: minmax(310px,38%) minmax(0,1fr) }
+.skill-library .pool-tools, .skill-library .order-tools {
+  display: flex; align-items: center; gap: 14px; flex: none; height: 57px; padding: 8px var(--gap);
+  border-bottom: 1px solid var(--line); background: var(--wash); white-space: nowrap;
+}
+.skill-library .order-tools span { font-size: 14px; color: var(--sub); overflow: hidden; text-overflow: ellipsis }
+.skill-library .pool-foot { white-space: normal; font-size: 13px; justify-content: flex-start }
+.skill-library .member-row > b { font: italic 850 16px var(--skill-number); color: var(--sub) }
+.skill-library .member-row .skill-line em { color: var(--skill-green); margin-left: 0 }
+.skill-library .member-actions, .skill-library .member-actions button { display: flex; align-items: center; justify-content: center; gap: 5px }
+.skill-library .member-actions button {
+  background: transparent; width: 33px; height: 33px; border-radius: 50%; border: none;
+  color: var(--sub); padding: 0; font-size: 17px; font-weight: 750;
+}
+.skill-library .member-actions :is(button:enabled:hover,button:focus-visible) { background: var(--accent); color: #161718 }
+.skill-library .member-actions .warn:enabled:hover { background: #a92f15; color: white }
+.skill-library .member-actions .up { transform: rotate(180deg) }
+.skill-library .skill-stepper { border-color: var(--line); background: var(--field); margin-right: 7px }
+.skill-library .skill-stepper input {
+  width: 48px; height: 32px; appearance: textfield; background: transparent; border: none; color: var(--ink);
+  text-align: center; font: 750 16px var(--skill-number); padding: 0;
+}
+.skill-library .skill-stepper input::-webkit-inner-spin-button { appearance: none }
+.skill-library .skill-order, .skill-library .skill-pool { container: member-list / inline-size }
+
+.calculator-admin .skill-library .skill-info-dialog { width: min(540px,94vw) }
+.skill-library .skill-info-dialog :is(code,p,strong) { overflow-wrap: anywhere }
+.skill-library .confirmation-copy { white-space: pre-line; margin-bottom: 18px; max-height: 47dvh; overflow-y: auto }
+.skill-library .picker-tools { display: grid; grid-template-columns: 35% minmax(0,1fr); gap: 10px; padding: 14px }
+.skill-library .skill-picker .skill-scroll { flex: 1; border-top: 1px solid var(--line) }
+.skill-library .skill-picker > section { height: min(72dvh,670px) }
+.skill-library .skill-picker .agent-fuzzy-select { z-index: 2 }
+.calculator-admin .skill-library .skill-level-dialog { width: min(700px,94vw) }
+.skill-library .skill-level-dialog .admin-dialog-body { padding: 0 }
+.skill-library .level-table :is(header,button) {
+  display: grid; align-items: center; grid-template-columns: 70px minmax(0,1fr) minmax(0,1fr); gap: 7px; width: 100%;
+  padding: 7px 15px; text-align: left; font-size: 14px; color: var(--ink); border: none; border-bottom: 1px solid var(--line); background: transparent;
+}
+.skill-library .level-table header { background: var(--wash); position: sticky; top: 0 }
+.skill-library .level-table header div { min-width: 0; text-align: right }
+.skill-library .level-table header small { font-size: 12px; font-weight: 700 }
+.skill-library .level-table header strong { display: block }
+/* 截掉长名称左端的共同前缀，bdi 保持数字、英文和段数的原始顺序。 */
+.skill-library .compare-name { direction: rtl }
+.skill-library .level-table strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: right; font-weight: 800 }
+.skill-library .level-table button:hover { background: var(--mark) }
+.skill-library .level-table button[aria-pressed=true] { background: var(--accent); color: #101113 }
+.calculator-admin .skill-library .intrinsic-multipliers {
+  background: var(--wash); border-color: var(--line); border-radius: 13px; padding: 14px; font-size: 15px; color: var(--ink);
+}
+.calculator-admin .skill-library .intrinsic-multipliers legend { color: var(--ink); font-weight: 850; font-size: 16px }
+.skill-library .private-skill > section { height: min(90dvh,735px) }
+.skill-library .private-skill .admin-dialog-body { flex: 1; scrollbar-gutter: stable; overscroll-behavior: contain }
+.calculator-admin .skill-library .custom-form { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 15px }
+.calculator-admin .skill-library .custom-form :is(label,.type-checks,.multiplier-source) { color: var(--sub); font-size: 14px; font-weight: 750; gap: 6px; min-width: 0 }
+.calculator-admin .skill-library .custom-form :is(.type-checks,.intrinsic-multipliers,label:last-child) { grid-column: 1/-1 }
+.calculator-admin .skill-library .custom-form .chip-row { gap: 6px; flex-wrap: wrap }
+.calculator-admin .skill-library .custom-form .chip { padding: 5px 12px; min-height: 32px; color: var(--ink); background: var(--field); border-color: var(--line) }
+.calculator-admin .skill-library .custom-form .chip.active { background: var(--accent); color: #17181a; border-color: #191a1c }
+.calculator-admin .skill-library .custom-form .type-checks { align-items: stretch }
+.calculator-admin .skill-library .custom-form .multiplier-source { grid-column: 2; align-self: end; min-height: 37px; display: flex; align-items: center }
+.calculator-admin .skill-library :is(.custom-form,.intrinsic-multipliers) :is(select,input:not([type=checkbox]),.multiplier-readout) {
+  border: 1px solid var(--line); border-radius: 10px; min-width: 0; font-size: 15px; min-height: 37px;
+  color: var(--ink); background: var(--field); padding: 7px 10px;
+}
+.calculator-admin .skill-library .custom-form .intrinsic-toggle { flex-direction: row; justify-content: flex-start }
+
+@supports (appearance: base-select) {
+  .calculator-admin .skill-library select, .skill-library select::picker(select) { appearance: base-select }
+  .calculator-admin .skill-library select.field-input { background-image: none; padding-right: 10px }
+  .skill-library select::picker(select) {
+    background: #1d1f21; color: white; border: 2px solid var(--yellow); border-radius: 14px; padding: 5px;
+    box-shadow: 0 8px 24px #0006; max-height: min(370px,50dvh); scrollbar-width: thin; margin-block: 4px;
+  }
+  .calculator-admin .skill-library select option { color: #fff; background: transparent; padding: 8px 10px; font-weight: 700; border-radius: 10px }
+  .skill-library select option::checkmark { order: 1; margin-left: auto }
+  .calculator-admin .skill-library select option:hover { background: #35373a; color: var(--yellow) }
+  .calculator-admin .skill-library select option:checked { color: #151618; background: var(--accent) }
+  .skill-library .level-control select::picker-icon { display: none }
+  .skill-library .level-control select::picker(select) { min-width: 110px }
+  .calculator-admin .skill-library .level-control select { display: inline-flex; justify-content: center; align-items: center; padding: 0 }
+}
+@container pane (max-width: 630px) {
+  .skill-library .skill-growth-levels { grid-template-columns: repeat(4,minmax(0,1fr)) }
+}
+@container pane (max-width: 488px) {
+  .skill-library .rate-settings { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .skill-library .rate-settings > .field { grid-column: 1/-1 }
+}
+@container pane (max-width: 410px) {
+  .skill-library .rate-banner { padding: 10px 12px; gap: 5px }
+  .skill-library .rate-banner span { font-size: 12px }
+  .skill-library .rate-banner strong { font-size: 24px }
+  .skill-library :is(.field-row,.rate-settings) { grid-template-columns: 1fr }
+  .skill-library .agent-fuzzy-select .suggest-list { min-width: min(240px,100%) }
+}
+@container member-list (max-width: 500px) {
+  .skill-library .member-row { padding: 8px 10px; gap: 7px; --mark-size: 26px }
+  .skill-library .member-actions { gap: 0 }
+  .skill-library .member-actions button { width: 29px }
+  .skill-library .skill-stepper { margin-right: 2px }
+  .skill-library .skill-stepper input { width: 35px }
+  .calculator-admin .skill-library .member-row .primary-btn { font-size: 13px; padding: 4px 9px; min-height: 32px }
+}
+@container member-list (max-width: 435px) {
+  .skill-library .skill-order .member-row { flex-wrap: wrap }
+  .skill-library .member-actions { flex-basis: 100%; justify-content: end }
+  .skill-library .member-actions button { width: 34px }
+}
+@media(max-height:820px) {
+  .calculator-admin .skill-library { --skill-pad: 13px; --skill-space: 11px; --skill-foot: 54px }
+  .skill-library .admin-card-title { height: 50px; min-height: 50px }
+  .skill-library .skill-provenance { height: 38px }
+  .skill-library .skill-tabs { height: 43px }
+  .skill-library .rate-banner { height: 72px }
+  .skill-library .rate-banner strong { font-size: 29px }
+  .skill-library .skill-growth-levels button { padding-block: 5px }
+}
+@media(max-width:1150px) {
+  .skill-library .skill-catalog .list-item { padding: 9px 10px; gap: 8px; --mark-size: 27px }
+  .skill-library .admin-card-title h2 { font-size: 17px }
+  .skill-library .skill-tabs button { font-size: 14px; padding-inline: 8px }
+  .skill-library .skill-feedback { font-size: 13px }
+  .skill-library .skill-foot button:is(.primary-btn,.secondary-btn,.danger-btn) { padding-inline: 10px }
+  .skill-library .admin-skill-toolbar .level-control > span { display: none }
+}
+@media(max-width:750px) {
+  .skill-library .level-table .compare-prefix { display: none }
+  .skill-library .level-table :is(header,button) {
+    grid-template-columns: 44px repeat(2,minmax(0,1fr)); gap: 6px; padding: 6px 10px; font-size: 13px;
+  }
+  .calculator-admin .skill-library { --skill-pad: 12px; --skill-space: 12px; --skill-foot: 75px }
+  .calculator-admin .skill-library .admin-skill-toolbar { gap: 6px; padding: 6px 9px; height: 54px }
+  .calculator-admin .skill-library .admin-skill-toolbar :is(.search-input,.field-input,.skill-select,.secondary-btn) {
+    font-size: 13px; padding-left: 10px; height: 35px; min-height: 32px;
+  }
+  .skill-library .admin-skill-toolbar .agent-fuzzy-select { width: 30% }
+  .skill-library .admin-skill-toolbar :is(strong,.swap span,.level-control button) { display: none }
+  .calculator-admin .skill-library .admin-skill-toolbar .secondary-btn { padding-inline: 9px }
+  .skill-library .admin-skill-toolbar .skill-select { gap: 5px; padding-right: 6px }
+  .skill-library .level-control select { height: 32px; width: 46px; font-size: 13px }
+  .calculator-admin .skill-library :is(.compact-catalog,.mobile-only) { display: inline-flex }
+  .skill-library :is(.skill-work,.skill-work.groups) { grid-template-columns: minmax(0,1fr) }
+  .skill-library .skill-work .skill-catalog { display: none }
+  .skill-library .groups:not(.show-pool) .skill-pool, .skill-library .groups.show-pool .skill-order { display: none }
+  .skill-library .comparing .skill-panes { grid-template-columns: minmax(0,1fr); align-content: start }
+  .skill-library .readonly { border-left: 0; border-top: 2px solid var(--line) }
+  .skill-library .admin-card-title { gap: 6px; height: 49px; min-height: 49px }
+  .skill-library .admin-card-title .dark-action { gap: 3px; padding: 5px 8px; font-size: 12px }
+  .skill-library .skill-tabs, .skill-library .skill-provenance { height: 41px; font-size: 13px; gap: 7px }
+  .skill-library .skill-tabs button { padding-inline: 6px; font-size: 13px }
+  .skill-library .skill-foot { display: grid; gap: 3px 6px; grid-template-columns: 1fr auto auto; grid-template-rows: 24px 36px; align-content: center }
+  .skill-library .skill-foot .danger-btn { justify-self: start }
+  .skill-library .skill-feedback { grid-column: 1/-1; font-size: 12px }
+  .skill-library .skill-foot button:is(.primary-btn,.secondary-btn,.danger-btn) { padding: 5px 9px; min-height: 32px; font-size: 13px }
+  .skill-library .order-tools .primary-btn { margin-left: auto }
+  .skill-library .picker-tools { padding: 9px; gap: 7px }
+  .calculator-admin .skill-library .custom-form { grid-template-columns: minmax(0,1fr) }
+  .calculator-admin .skill-library .custom-form .multiplier-source { grid-column: 1 }
+  .skill-library .skill-picker .list-item { gap: 6px; padding-inline: 10px; --mark-size: 26px }
+  .skill-library .skill-picker .list-item > strong { font-size: 13px }
+}
+
+.skill-library .rate-difference { display: none }
+@media(max-width: 1150px) {
+  .skill-library .skill-tabs strong { display: none }
+  .skill-library .rate-banner .rate-difference { display: block; color: var(--yellow); font-size: 13px; max-width: 49%; text-align: right; overflow-wrap: anywhere }
+  .skill-library .rate-difference small { display: block; color: #f4f4f4; font-size: 13px }
+  .skill-library .rate-banner:has(.rate-difference) > span { display: none }
+}

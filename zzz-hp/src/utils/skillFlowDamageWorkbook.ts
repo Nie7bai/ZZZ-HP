@@ -93,7 +93,7 @@ function reportSheet(
         const backgroundColor = highlight ? '#E6F0FF' : rowIndex % 2 ? '#F1F5FA' : '#FFFFFF'
         const lineCount = values.reduce<number>((lines, value, index) => {
           if (typeof value !== 'string') return lines
-          const width = value.replace(/[^\x00-\x7F]/g, 'xx').length
+          const width = value.replace(/[\u0080-\uFFFF]/g, 'xx').length
           return Math.max(lines, Math.ceil(width / (columns[index]!.width - 4)))
         }, 1)
         return columns.map((column, index): CellObject => {

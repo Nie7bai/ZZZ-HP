@@ -6,7 +6,7 @@ import { resolveFlow } from '../src/utils/resolvedHit.ts'
 import { createDefaultAffixDriveDiscMainStats } from '../src/types/calculatorPanel.ts'
 import { testAgent, testSlot, makePanel, makePanelCtx, mindscapeWithEffects, dummyBangboo } from './_effectPipelineHarness.mjs'
 
-export function eventFixture({ mode = 'ordinary', damageType = 'anomalyRelease', effects, agents, sourceSlot = 0, flow, prepared, group, enemyInput, panels, skillDefinition } = {}) {
+export function eventFixture({ mode = 'ordinary', damageType = 'anomalyRelease', effects, agents, sourceSlot = 0, flow, prepared, enemyInput, panels, skillDefinition } = {}) {
   agents ??= [testAgent('owner'), testAgent('power')]
   panels ??= { owner: makePanel({ atk: 1000, anomalyReleaseMult: 50 }), power: makePanel({ atk: 2000 }) }
   if (mode === 'ordinary') {
@@ -20,13 +20,13 @@ export function eventFixture({ mode = 'ordinary', damageType = 'anomalyRelease',
   const panelContext = makePanelCtx({ teamSlots, agents, mainSlotIndex: 0, extraGains, activeSlotPanels: panels,
     mainExternalPanel: panels.owner, skillTalentLevelsByAgent: { power: { basic: 12 } } })
   const items = collectAllBuffEffects(panelContext)
-  const skill = { id: 'event-skill', name: 'event', agentId: 'owner', source: 'custom', damageType, skillTypes: ['basic'],
+  const skill = { id: 'event-skill', name: 'event', agentId: agents[0].id, source: 'custom', damageType, skillTypes: ['basic'],
     multiplierMode: 'event', baseMult: 0, ...skillDefinition }
   const resolvedFlow = resolveFlow({ teamSlots, slots: [{ prepared: prepared ?? [{ id: 'prepared', skillId: skill.id, skillSource: 'custom',
-    anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }],
-    flow: flow ?? ['A', 'B'].map(id => ({ id, ownerAgentId: 'owner', preparedId: 'prepared', count: 1, staggerPhase: 'stagger', critMode: 'expected',
+    anomalyPowerAgentId: 'power', triggerAgentId: agents[0].id }],
+    flow: flow ?? ['A', 'B'].map(id => ({ id, ownerAgentId: agents[0].id, preparedId: 'prepared', count: 1, staggerPhase: 'stagger', critMode: 'expected',
       ...(id === 'A' && effects.some(effect => effect.id === 'fixed') ? { buffOverrides: { disabledEffectIds: [items.find(item => item.effect.id.endsWith('fixed')).effect.id] } } : {}) })) }],
-    findSkill: () => skill, findSkillGroup: () => group })
+    findSkill: () => skill })
   const context = buildOptimalEvalContext({ isMb: false, teamSlots, agents, wengines: [], bangboo: dummyBangboo(), bangbooRefine: 1,
     driveDiscs: [], mainSlotIndex: 0, driveDiscMainStats: createDefaultAffixDriveDiscMainStats(), baseDamageSource: 'atk',
     enemyInput: { level: 60, defense: 953, resistanceType: 'normal', vulnerableMultiplier: 1, staggerMultiplier: 2, specialMultiplier: 1, ...enemyInput },
@@ -43,7 +43,7 @@ export function r3Fixture(mode) {
 export function r5Fixture(mode, damageType = 'anomalyRelease', options = {}) {
   return eventFixture({ mode, damageType, effects: [
     createEmptyBuffEffect({ id: 'fixed', stat: 'atk', value: 500, enabledDefault: true }),
-    createEmptyBuffEffect({ id: 'convert', kind: 'convert', stat: damageType === 'direct' ? 'dmgBonus' : 'anomalyReleaseMult', enabledDefault: true,
+    createEmptyBuffEffect({ id: 'convert', kind: 'convert', stat: damageType === 'normal' ? 'dmgBonus' : 'anomalyReleaseMult', enabledDefault: true,
       convert: { from: 'atk', panelSource: 'final', ratioPercent: 10, initialBase: 0, cap: null } }),
   ], ...options })
 }

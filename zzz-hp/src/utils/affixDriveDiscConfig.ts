@@ -1,51 +1,33 @@
 import type {
+  AffixDriveDiscMainStats,
   DriveDiscSlot4StatId,
   DriveDiscSlot5StatId,
   DriveDiscSlot6StatId,
 } from '@/types/calculatorPanel'
 
-export const AFFIX_DRIVE_DISC_SLOT_1_HP = 2200
-export const AFFIX_DRIVE_DISC_SLOT_2_ATK = 316
-/** S 级满级 3 号位固定防御力 */
-export const AFFIX_DRIVE_DISC_SLOT_3_DEF = 184
+export { AFFIX_DRIVE_DISC_SLOT_1_HP, AFFIX_DRIVE_DISC_SLOT_2_ATK, AFFIX_DRIVE_DISC_SLOT_3_DEF } from '@shared/driveDiscRules.js'
+import * as discRules from '@shared/driveDiscRules.js'
 
-export const DRIVE_DISC_SLOT_4_OPTIONS: {
-  id: DriveDiscSlot4StatId
-  label: string
-  value: number
-}[] = [
-  { id: 'critDmg', label: '爆伤 48%', value: 48 },
-  { id: 'critRate', label: '暴击 24%', value: 24 },
-  { id: 'externalAtkPercent', label: '局外攻击力 30%', value: 30 },
-  { id: 'externalHpPercent', label: '局外生命值 30%', value: 30 },
-  { id: 'mastery', label: '精通 92', value: 92 },
-  { id: 'externalDefPercent', label: '局外防御力 48%', value: 48 },
+export const DRIVE_DISC_SLOT_4_OPTIONS: { id: DriveDiscSlot4StatId; label: string; value: number }[] = [
+  ...discRules.DRIVE_DISC_SLOT_4_OPTIONS,
+]
+export const DRIVE_DISC_SLOT_5_OPTIONS: { id: DriveDiscSlot5StatId; label: string; value: number }[] = [
+  ...discRules.DRIVE_DISC_SLOT_5_OPTIONS,
+]
+export const DRIVE_DISC_SLOT_6_OPTIONS: { id: DriveDiscSlot6StatId; label: string; value: number }[] = [
+  ...discRules.DRIVE_DISC_SLOT_6_OPTIONS,
 ]
 
-export const DRIVE_DISC_SLOT_5_OPTIONS: {
-  id: DriveDiscSlot5StatId
-  label: string
-  value: number
-}[] = [
-  { id: 'externalAtkPercent', label: '局外攻击力 30%', value: 30 },
-  { id: 'externalHpPercent', label: '局外生命值 30%', value: 30 },
-  { id: 'externalDefPercent', label: '局外防御力 48%', value: 48 },
-  { id: 'penRate', label: '穿透率 24%', value: 24 },
-  { id: 'dmgBonus', label: '增伤 30%', value: 30 },
-]
-
-export const DRIVE_DISC_SLOT_6_OPTIONS: {
-  id: DriveDiscSlot6StatId
-  label: string
-  value: number
-}[] = [
-  { id: 'externalAtkPercent', label: '局外攻击力 30%', value: 30 },
-  { id: 'externalHpPercent', label: '局外生命值 30%', value: 30 },
-  { id: 'externalDefPercent', label: '局外防御力 48%', value: 48 },
-  { id: 'anomalyControl', label: '异常掌控 30%', value: 30 },
-  { id: 'impact', label: '冲击力 18%', value: 18 },
-  { id: 'energyRegen', label: '能量恢复 60%', value: 60 },
-]
+/** 空位不提供主属性。只报告有值、却不属于该号位的配置。 */
+export function getInvalidAffixDriveDiscMainSlots(mains?: Partial<AffixDriveDiscMainStats> | null): number[] {
+  const slots: number[] = []
+  const invalid = (id: string | undefined, options: readonly { id: string }[]) =>
+    id != null && id !== '' && !options.some(option => option.id === id)
+  if (invalid(mains?.slot4MainStat, DRIVE_DISC_SLOT_4_OPTIONS)) slots.push(4)
+  if (invalid(mains?.slot5MainStat, DRIVE_DISC_SLOT_5_OPTIONS)) slots.push(5)
+  if (invalid(mains?.slot6MainStat, DRIVE_DISC_SLOT_6_OPTIONS)) slots.push(6)
+  return slots
+}
 
 export interface AffixDriveDiscMainStatContribution {
   externalHpPercent: number
@@ -58,12 +40,7 @@ export interface AffixDriveDiscMainStatContribution {
   mastery: number
   anomalyControl: number
   energyRegen: number
-  /**
-   * 冲击力 18%（6 号位）。
-   *
-   * 口径（用户 2026-09-12：**没填的一律按 0**）：与同组的异常掌控 / 能量恢复一样
-   * **按点数加**。不是「基础冲击力 × 18%」—— 角色基础冲击力没有入库，那样算不出来。
-   */
+  /** 冲击力加成，单位为百分点。 */
   impact: number
 }
 

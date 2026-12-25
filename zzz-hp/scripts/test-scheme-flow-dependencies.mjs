@@ -1,0 +1,364 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { IDBFactory } from 'fake-indexeddb'
+import { createPinia, disposePinia } from 'pinia'
+import { useCalculatorBuffStore } from '../src/stores/calculatorBuffs.ts'
+import { SCHEME_STORE_VERSION } from '../src/types/damageCalcHistory.ts'
+import { schemeContentFingerprint } from '../src/utils/schemePack.ts'
+import { getDefaultCalculatorStorage, createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
+import {
+  buildDamageCalcHistoryPack, previewSchemeImport, importDamageCalcHistoryIntoStorage, useSharedSchemeIntoStorage,
+} from '../src/utils/damageCalcHistory.ts'
+import { resolveFlow, resolveSkillPreviews } from '../src/utils/resolvedHit.ts'
+import { activeSchemeSlots } from '../src/utils/skillFlowVariants.ts'
+
+const skill = { id: 's', name: '出招', agentId: 'yixuan', source: 'custom', damageType: 'normal',
+  baseMult: 123, multiplierMode: 'fixed', skillTypes: ['basic'] }
+const localSkill = { ...skill, id: 'local', name: '本机招式', baseMult: 777 }
+const spare = { ...skill, id: 'x', name: '备用招式', baseMult: 456 }
+const privateGroup = { id: 'private', name: '本机组', source: 'custom', agentId: skill.agentId,
+  members: [{ skillId: spare.id, count: 1, order: 0 }] }
+const privateSkill = { ...spare, ownerGroupId: privateGroup.id, baseMult: 999 }
+
+function slots(used, preparedId = 'p') {
+  return [{
+    prepared: [{ id: 'p', skillId: used.id, skillSource: used.source }],
+    flow: [{ id: 'strike', count: 1, preparedId, ownerAgentId: used.agentId }],
+  }]
+}
+
+// 先用正式写出器生成合法文件，问题样本只改变待测引用或依赖。
+function pack(name, flows, customSkills, customGroups = []) {
+  const entry = { id: name, name, folder: '', savedAt: 1, order: 0,
+    teamSlots: [{ agentId: skill.agentId }], panelState: {}, ...flows }
+  return buildDamageCalcHistoryPack({
+    store: { version: SCHEME_STORE_VERSION, dirs: {}, schemes: { [name]: entry } },
+    currentSchemeId: name, customSkills, customGroups,
+  })
+}
+
+const single = (used = skill) => pack('来件', { slots: slots(used) }, [used])
+
+async function importAndReopen(t, mode, incoming, {
+  presetSkills = [], local = pack('本机', { slots: slots(localSkill) }, [localSkill]),
+} = {}) {
+  globalThis.indexedDB = new IDBFactory()
+  const storage = getDefaultCalculatorStorage()
+  const pinia = createPinia()
+  t.after(() => {
+    storage.close()
+    disposePinia(pinia)
+    delete globalThis.indexedDB
+  })
+  const options = { storage, presetSkills, presetGroups: [] }
+  const seed = await importDamageCalcHistoryIntoStorage(JSON.stringify(local), { ...options, mode: 'replace' })
+  assert.deepEqual(seed.errors, [])
+  const before = await storage.readFullSnapshot()
+  assert.equal(before.store.schemes[before.currentSchemeId].name, '本机')
+  const payload = incoming.schemes[incoming.currentId]
+  const preview = await previewSchemeImport(JSON.stringify(incoming), { ...options, mode: mode === 'shared' ? 'merge' : mode })
+  assert.deepEqual(await storage.readFullSnapshot(), before)
+  const report = mode === 'shared'
+    ? await useSharedSchemeIntoStorage({ version: incoming.version, id: 'shared', name: payload.name, folder: '', payload,
+      dependencies: { customSkills: incoming.customSkills, skillGroups: incoming.skillGroups } }, options)
+    : await importDamageCalcHistoryIntoStorage(JSON.stringify(incoming), { ...options, mode })
+  assert.deepEqual(report.errors, preview.errors)
+  storage.close()
+  const after = await storage.readFullSnapshot()
+  const catalog = useCalculatorBuffStore(pinia)
+  catalog.presetSkills = presetSkills
+  await catalog.reloadCustomSkillsFromStorage()
+  const entry = Object.values(after.store.schemes).find(item => item.name === payload.name)
+  const optionsFor = slots => ({ slots, teamSlots: entry.teamSlots, findSkill: catalog.findSkill })
+  const active = entry && optionsFor(activeSchemeSlots(entry))
+  return { before, after, report, catalog, entry, optionsFor, active }
+}
+
+function assertRejected({ before, after, report, catalog, active }, reason) {
+  const result = active && resolveFlow(active)
+  const evidence = { added: report.added, missingSkillCount: report.missingSkillCount, errors: report.errors,
+    stored: Object.values(after.store.schemes).map(entry => entry.name), hits: result?.hits.map(hit => hit.id),
+    missing: result?.missingSkillIds, record: catalog.findSkillRecord(skill.id)?.id,
+    available: catalog.findSkill(skill.id)?.id ?? null, relation: catalog.skillRelationState(skill.id) }
+  const errors = report.errors.join('；')
+  assert.match(errors, reason, JSON.stringify(evidence))
+  assert.match(errors, /槽位?\s*1/)
+  assert.match(errors, /strike/)
+  assert.match(errors, /准备项.*\bp\b/)
+  assert.equal(report.added, 0)
+  assert.deepEqual(after, before)
+}
+
+function assertStrike(options, expected) {
+  const result = resolveFlow(options)
+  assert.deepEqual(result.missingSkillIds, [])
+  assert.deepEqual(result.hits.map(hit => [hit.id, hit.skill.id, hit.skill.baseMult]),
+    [['strike', expected.id, expected.baseMult]])
+}
+
+for (const [label, breakReference, reason] of [
+  ['准备项不存在', slot => { slot.prepared = [] }, /准备项.*(?:不存在|缺失)|缺少准备项/],
+  ['准备项缺少招式编号', slot => { delete slot.prepared[0].skillId }, /缺少招式编号|招式编号.*(?:缺失|为空)|skillId/],
+]) {
+  await test('唯一出招的' + label + '时保留原库和选择', async t => {
+    const incoming = single()
+    breakReference(incoming.schemes[incoming.currentId].slots[0])
+    assertRejected(await importAndReopen(t, 'replace', incoming), reason)
+  })
+}
+
+const source = { ...skill, id: 'origin', name: '源招式', source: 'preset', baseMult: 321, definitionRevision: 'rev' }
+const follow = { ...skill, creationSource: 'clone', cloneRelationMode: 'follow', clonedFromSkillId: source.id }
+const snapshot = { ...follow, cloneRelationMode: 'snapshot', cloneSourceRevision: source.definitionRevision }
+
+for (const mode of ['replace', 'shared']) {
+  await test(mode + ' 明确的 custom 引用和合法定义重开后正常出招', async t => {
+    const { report, active } = await importAndReopen(t, mode, single())
+    assert.deepEqual(report.errors, [])
+    assertStrike(active, skill)
+  })
+  await test(mode + ' 出招来源 CUSTOM 不能接到同号 custom 定义', async t => {
+    const incoming = single()
+    incoming.schemes[incoming.currentId].slots[0].prepared[0].skillSource = 'CUSTOM'
+    const outcome = await importAndReopen(t, mode, incoming)
+    assertRejected(outcome, /来源.*(?:非法|无效|错误|不合法|必须)|非法来源/)
+    assert.match(outcome.report.errors.join(), /CUSTOM/)
+  })
+  await test(mode + ' 跟随副本有记录但缺源，拒绝写入并指出源编号', async t => {
+    const outcome = await importAndReopen(t, mode, single(follow))
+    assertRejected(outcome, /源招式|跟随源|克隆源|源定义/)
+    assert.match(outcome.report.errors.join(), /origin/)
+  })
+  await test(mode + ' 跟随副本重开后使用源倍率', async t => {
+    const { report, active, catalog } = await importAndReopen(t, mode, single(follow), { presetSkills: [source] })
+    assert.deepEqual(report.errors, [])
+    assert.equal(catalog.skillRelationState(skill.id), 'following')
+    assertStrike(active, { ...follow, baseMult: source.baseMult })
+  })
+  await test(mode + ' 快照缺源仍可用并保留缺源提示', async t => {
+    const { report, active, catalog } = await importAndReopen(t, mode, single(snapshot))
+    assert.deepEqual(report.errors, [])
+    assert.equal(catalog.skillRelationState(skill.id), 'missing')
+    assertStrike(active, snapshot)
+  })
+}
+
+function variant(id, preparedId) {
+  const rows = slots(skill, preparedId)
+  rows[0].prepared.push({ id: 'standby', skillId: spare.id, skillSource: spare.source })
+  return { kind: 'editable', id, name: id, slots: rows }
+}
+
+for (const [label, includeSecond, includeDefinition] of [
+  ['备用缺定义不阻断本套', false, false],
+  ['仅隔离实际使用缺失招式的另一套', true, false],
+  ['合法备用可调用来件定义', true, true],
+]) {
+  await test('合并时本机有同号私有招式，' + label, async t => {
+    const local = pack('本机', { slots: slots(localSkill) }, [localSkill, privateSkill], [privateGroup])
+    const variants = [variant('正常套', 'p')]
+    if (includeSecond) variants.push(variant('另一套', 'standby'))
+    const incoming = pack('来件', { flowVariants: { activeId: '正常套', variants } }, [skill, spare])
+    if (!includeDefinition) incoming.customSkills = [skill]
+    const { report, entry, catalog, active, optionsFor } = await importAndReopen(t, 'merge', incoming, { local })
+    assert.deepEqual(report.errors, [])
+    assert.equal(entry.flowVariants.activeId, '正常套')
+    assertStrike(active, skill)
+    assert.equal(catalog.findSkillRecord(spare.id).baseMult, privateSkill.baseMult)
+    const [first, second] = entry.flowVariants.variants
+    const standby = first.slots[0].prepared.find(item => item.id === 'standby')
+    if (includeDefinition) {
+      assert.notEqual(standby.skillId, privateSkill.id)
+      assertStrike(optionsFor(second.slots), { ...spare, id: standby.skillId })
+    } else {
+      assert.equal(standby.skillId, spare.id)
+      assert.equal(standby.skillSource, spare.source)
+      assert.deepEqual(resolveSkillPreviews(active).map(hit => hit.skill.id), [skill.id])
+      const attempt = structuredClone(first.slots)
+      attempt[0].flow[0].preparedId = standby.id
+      assert.deepEqual(resolveFlow(optionsFor(attempt)).hits, [])
+      if (includeSecond) {
+        assert.equal(second.kind, 'isolated')
+        assert.match(second.reason, /缺少|缺失|不存在/)
+        assert.match(second.reason, /\bx\b/)
+        assert.deepEqual(JSON.parse(second.rawJson), variants[1])
+        assert.match(report.isolatedFlowWarnings.join(), /另一套/)
+      }
+    }
+  })
+}
+
+const { buildSkillDirectory, inspectSchemeFlows } = await import('../../zzz-hp-backend/src/shared/skillFlowArchive.js')
+await test('计伤与存档均拒绝异常次数，合法零次可用',()=>{
+  const directory=buildSkillDirectory([], [skill])
+  for(const count of [-1,1.3,0,1]){
+    const entry=Object.values(single().schemes)[0]
+    entry.slots[0].flow[0].count=count
+    const inspected=inspectSchemeFlows(entry,directory)
+    const hit=resolveFlow({...entry,findSkill:id=>directory.available.get(id)})
+    assert.equal(Boolean(inspected.blockingReason), count===-1||count===1.3)
+    assert.equal(!!hit.referenceProblem,!!inspected.blockingReason)
+  }
+})
+await test('断源跟随在计算、恢复和发布都保留相同原因，草稿仍能补录',()=>{
+  const entry=Object.values(single().schemes)[0]
+  const directory=buildSkillDirectory([], [follow])
+  const report=inspectSchemeFlows(entry,directory)
+  const hit=resolveFlow({...entry,findSkill:directory.lookup ?? (id=>directory.available.get(id))})
+  assert.match(hit.referenceProblem,/源招式 origin/)
+  assert.ok(report.blockingReason.includes('源招式 origin'))
+  assert.equal(report.editableArchive.variants[0].kind,'editable')
+  assert.equal(report.entry.flowVariants.variants[0].kind,'isolated')
+})
+
+for (const mode of ['merge', 'replace', 'shared']) {
+  await test(mode + ' 不把合法的自建招式 ID 当成旧属性名改写', async t => {
+    const named = { ...skill, id: 'anomalyDmgBonus', name: 'anomalyDmgBonus' }
+    const { report, active, catalog } = await importAndReopen(t, mode, single(named))
+    assert.deepEqual(report.errors, [])
+    assertStrike(active, named)
+    assert.equal(catalog.findSkill(named.id)?.name, named.name)
+  })
+}
+
+await test('方案指纹按原招式 ID 区分内容，不借改名合并不同出招', () => {
+  const entry = id => ({ slots: slots({ ...skill, id }), teamSlots: [{ agentId: skill.agentId }] })
+  assert.notEqual(schemeContentFingerprint(entry('anomalyDmgBonus')),
+    schemeContentFingerprint(entry('attributeAnomalyDmgBonus')))
+})
+
+await test('预览后跟随源倍率改变，确认时不能用新倍率直接写入，重新预览后才可提交', async t => {
+  const storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'preset-version' })
+  t.after(() => storage.close())
+  const options = { mode: 'replace', storage, presetSkills: [{ ...source }] }
+  const json = JSON.stringify(single(follow))
+  const preview = await previewSchemeImport(json, options)
+  assert.deepEqual(preview.errors, [])
+  const before = await storage.readFullSnapshot()
+  options.presetSkills[0].baseMult += 1
+  const changed = await importDamageCalcHistoryIntoStorage(json, { ...options, expected: preview.expected })
+  assert.match(changed.errors.join(), /招式目录已变化/)
+  storage.close()
+  assert.deepEqual(await storage.readFullSnapshot(), before)
+  const next = await previewSchemeImport(json, options)
+  assert.deepEqual(next.errors, [])
+  const ok = await importDamageCalcHistoryIntoStorage(json, { ...options, expected: next.expected })
+  assert.deepEqual(ok.errors, [])
+  assert.equal(ok.added, 1)
+})
+
+await test('专属招式按所属槽校验，允许公共招式，备用不可借用其他角色专属招式', () => {
+  const wrong = { ...skill, agentId: 'billy' }
+  const entry = Object.values(single().schemes)[0]
+  for (const def of [wrong, { ...skill, agentId: '' }, skill]) {
+    const directory = buildSkillDirectory([], [def])
+    const args = { ...entry, findSkill: directory.lookup }
+    const inspected = inspectSchemeFlows(entry, directory)
+    const resolved = resolveFlow(args)
+    if (def === wrong) {
+      assert.match(inspected.blockingReason, /billy.*yixuan|yixuan.*billy/)
+      assert.match(resolved.referenceProblem, /billy.*yixuan|yixuan.*billy/)
+      assert.deepEqual(resolveSkillPreviews(args), [])
+      assert.deepEqual(resolved.hits, [])
+    } else {
+      assert.equal(inspected.blockingReason, '')
+      assertStrike(args, def)
+    }
+  }
+})
+
+await test('异放指定离队的强度提供者，不能用另一个正常招式生成完整结论', () => {
+  const release = { ...skill, id: 'r', damageType: 'anomalyRelease' }
+  const directory = buildSkillDirectory([], [skill, release])
+  const entry = Object.values(single().schemes)[0]
+  const slot = entry.slots[0]
+  slot.prepared.push({ id: 'pr', skillId: release.id, skillSource: 'custom', anomalyPowerAgentId: 'out' })
+  slot.flow.push({ id: 'release', count: 1, preparedId: 'pr' })
+  const args = { ...entry, findSkill: directory.lookup }
+  assert.match(inspectSchemeFlows(entry, directory).blockingReason, /release.*提供者.*out/)
+  assert.match(resolveFlow(args).referenceProblem, /release.*提供者.*out/)
+  slot.flow[1].anomalyPowerAgentId = skill.agentId
+  assert.equal(inspectSchemeFlows(entry, directory).blockingReason, '')
+  assert.equal(resolveFlow(args).hits.length, 2)
+  slot.flow[1].triggerAgentId = 'not-in-team'
+  assert.match(resolveFlow(args).referenceProblem, /release.*触发者.*not-in-team/)
+  slot.flow[1].count = 0
+  assert.equal(inspectSchemeFlows(entry, directory).blockingReason, '')
+})
+
+for (const mode of ['merge', 'replace']) {
+  await test(mode + ' 同包的坏出招单独隔离，保留 A/C 和原件，不借用本机同号招式', async t => {
+    const storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: mode })
+    t.after(() => storage.close())
+    const seeded = await importDamageCalcHistoryIntoStorage(JSON.stringify(single(spare)), { storage, mode: 'replace' })
+    assert.equal(seeded.added, 1)
+    const incoming = single()
+    const raw = incoming.schemes[incoming.currentId]
+    const broken = { ...raw, id: 'B', name: 'B', slots: slots(spare) }
+    incoming.schemes = { A: { ...raw, id: 'A', name: 'A' }, B: broken,
+      C: { ...raw, id: 'C', name: 'C', selectedBangbooId: 'other' } }
+    incoming.currentId = 'A'
+    const json = JSON.stringify(incoming)
+    const preview = await previewSchemeImport(json, { storage, mode })
+    assert.deepEqual(preview.errors, [])
+    assert.match(preview.notices.join(), /B.*strike.*缺少.*x/)
+    const result = await importDamageCalcHistoryIntoStorage(json, { storage, mode, expected: preview.expected })
+    assert.deepEqual(result.errors, [])
+    assert.equal(result.added, 2)
+    storage.close()
+    const stored = await storage.readCatalogSnapshot()
+    const [rejected] = stored.quarantinedSchemes
+    const recovery = await storage.readQuarantineRecord(rejected.id)
+    assert.deepEqual(recovery.raw, broken)
+    assert.deepEqual(recovery.dependencies.customSkills, [])
+    assert.deepEqual(recovery.dependencies.referencedSkillIds, ['x'])
+  })
+}
+
+await test('坏的环境选择不能覆盖当前草稿，合法同形表能往返',async t=>{
+  const storage = createCalculatorStorage({ factory:new IDBFactory(), databaseName:'env' })
+  t.after(()=>storage.close())
+  const base = single()
+  const checks = { team: [{sourceKey:'k',effects:[{id:'e',stacks:0,enabled:false,manual:true}]}], bySlot: {} }
+  base.schemes[base.currentId].envBuffChecks = checks
+  const options = { storage, mode:'replace' }
+  assert.equal((await importDamageCalcHistoryIntoStorage(JSON.stringify(base),options)).added,1)
+  const before = await storage.readFullSnapshot()
+  assert.deepEqual(before.store.schemes[before.currentSchemeId].envBuffChecks, checks)
+  for (const broken of [{}, {team:[{}],bySlot:{}}, {...checks,bySlot:{3:[]}},
+    {team:[],bySlot:{0:[{sourceKey:'k',effects:[{id:'e',manual:true,enabled:'false'}]}]}}]) {
+    const incoming = structuredClone(base)
+    incoming.schemes[incoming.currentId].envBuffChecks = broken
+    const json = JSON.stringify(incoming)
+    const preview = await previewSchemeImport(json,options)
+    assert.match(preview.errors.join(), /环境/)
+    const result = await importDamageCalcHistoryIntoStorage(json,options)
+    assert.match(result.errors.join(), /环境/)
+    await assert.rejects(storage.saveWorkingDraftV4({draft:incoming.schemes[incoming.currentId],expectedDraftRevision:before.draftRevision}),/环境/)
+    storage.close()
+    assert.deepEqual(await storage.readFullSnapshot(),before)
+  }
+})
+
+await test('乙先改草稿或新建方案，甲的旧页面不能用预览时读到的最新版本换掉乙的资料', async t => {
+  const factory = new IDBFactory()
+  const open = () => createCalculatorStorage({ factory, databaseName:'stale-replace' })
+  const a = open(), b = open()
+  t.after(()=>{a.close();b.close()})
+  const expected = await a.readVersion()
+  const json = JSON.stringify(single())
+  const preview = mode=>previewSchemeImport(json,{storage:a,mode,expected})
+  await b.saveWorkingDraftV4({draft:{savedAt:1,slots:[],teamSlots:[],panelState:{}},expectedDraftRevision:0})
+  const draftOnly = await b.readFullSnapshot()
+  assert.match((await preview('replace')).errors.join(), /草稿/)
+  assert.deepEqual((await preview('merge')).errors,[])
+  assert.deepEqual(await a.readFullSnapshot(), draftOnly)
+  await importDamageCalcHistoryIntoStorage(json,{storage:b,mode:'merge'})
+  const latest = await b.readFullSnapshot()
+  for(const mode of ['merge','replace']) {
+    assert.match((await preview(mode)).errors.join(),/目录/)
+    assert.deepEqual((await previewSchemeImport(json,{storage:a,mode,expected:await a.readVersion()})).errors,[])
+  }
+  a.close()
+  assert.deepEqual(await a.readFullSnapshot(),latest)
+})

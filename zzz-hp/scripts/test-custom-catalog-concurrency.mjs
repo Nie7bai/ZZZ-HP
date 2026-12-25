@@ -1,3 +1,4 @@
+import { seedCalculatorStorage } from './_seedCalculatorStorage.mjs'
 /**
  * 自建招式/组目录事务与并发回归（P4A2 收尾）
  *
@@ -63,7 +64,7 @@ function skillDoc(overrides = {}) {
     id: 'skill-a',
     name: '自建招式A',
     agentId: 'agent-1',
-    damageType: 'direct',
+    damageType: 'normal',
     skillTypes: ['basic'],
     baseMult: 250,
     multiplierMode: 'fixed',
@@ -110,7 +111,7 @@ async function withPutFault(storeName, run) {
 }
 
 const defaultStorage = getDefaultCalculatorStorage()
-await defaultStorage.initializeMigration({
+await seedCalculatorStorage(defaultStorage, {
   data: {
     store: { version: 4, dirs: {}, schemes: {} },
     customSkills: [],
@@ -161,7 +162,7 @@ console.log('[2] 更新招式保留上一条已有字段')
     id: 'skill-a',
     name: '自建招式A改',
     agentId: 'agent-1',
-    damageType: 'direct',
+    damageType: 'normal',
     skillTypes: ['basic'],
     baseMult: 300,
     multiplierMode: 'fixed',
@@ -234,22 +235,20 @@ console.log('[6] 两实例同版本拒绝陈旧提交')
   const databaseName = 'zzz-hp-test-custom-catalog-concurrency'
   const storageA = createCalculatorStorage({ factory, databaseName })
   const storageB = createCalculatorStorage({ factory, databaseName })
-  await storageA.initializeMigration({
+  await seedCalculatorStorage(storageA, {
     data: { store: { version: 4, dirs: {}, schemes: {} }, customGroups: [groupDoc()] },
   })
   const readA = await storageA.readCustomSkillsAndGroups()
   const readB = await storageB.readCustomSkillsAndGroups()
   check('两实例读到同一内部版本', readA.customCatalogRevision === readB.customCatalogRevision)
-  await storageA.commitChanges({
-    changes: { customSkills: { put: [{ id: 'skill-from-a', name: '来自A' }] } },
+  await storageA.commitCustomCatalogV4({
+    customSkills: { put: [{ id: 'skill-from-a', damageType: 'normal', name: '来自A' }] },
     expected: { customCatalogRevision: readA.customCatalogRevision },
   })
   let conflict = null
   try {
-    await storageB.commitChanges({
-      changes: {
-        customGroups: { put: [{ id: 'g1', name: 'B改', note: '', source: 'custom', members: [] }] },
-      },
+    await storageB.commitCustomCatalogV4({
+      customGroups: { put: [{ id: 'g1', name: 'B改', note: '', source: 'custom', members: [] }] },
       expected: { customCatalogRevision: readB.customCatalogRevision },
     })
   } catch (err) {
@@ -274,6 +273,186 @@ console.log('[6] 两实例同版本拒绝陈旧提交')
   )
   storageA.close()
   storageB.close()
+}
+
+// 组删除已成功、仅提交后的重读失败：不能把错误当成删库失败。
+{
+  const groupId = 'post-commit-read-fault'
+  const memberId = 'post-commit-private'
+  await store.upsertCustomSkillGroupDoc(groupDoc({ id: groupId }))
+  await store.upsertCustomSkillDoc(skillDoc({ id: memberId, ownerGroupId: groupId }))
+  const previous = defaultStorage.readCustomSkillsAndGroups
+  let reads = 0
+  defaultStorage.readCustomSkillsAndGroups = async function () {
+    if (++reads === 2) throw new DOMException('synthetic post-commit failure', 'NotAllowedError')
+    return previous.call(this)
+  }
+  let removed
+  try {
+    removed = await store.removeCustomSkillGroupDoc(groupId)
+  } finally {
+    defaultStorage.readCustomSkillsAndGroups = previous
+  }
+  const reopened = await defaultStorage.readCustomSkillsAndGroups()
+  check('删除已提交、目录重读失败时仍可确认组与私有招式已删除',
+    reads === 2 && removed?.includes(memberId)
+    && !store.findSkillGroup(groupId) && !store.findSkill(memberId)
+    && !reopened.customGroups.some(g => g.id === groupId)
+    && !reopened.customSkills.some(s => s.id === memberId))
+}
+
+console.log('[7] 同页两笔删组：先提交 G，后失败的 H 不阻断 G 目录')
+{
+  const groupG = groupDoc({ id: 'concurrent-g', name: '并发组G' })
+  const groupH = groupDoc({ id: 'concurrent-h', name: '并发组H' })
+  const privateSkillId = 'concurrent-g-private'
+  await store.upsertCustomSkillGroupDoc(groupG)
+  await store.upsertCustomSkillGroupDoc(groupH)
+  await store.upsertCustomSkillWithGroupMembership(
+    skillDoc({ id: privateSkillId, name: 'G私有', ownerGroupId: groupG.id, agentId: '' }),
+    groupG.id,
+  )
+  const before = await defaultStorage.readCustomSkillsAndGroups()
+  const originalRead = defaultStorage.readCustomSkillsAndGroups
+  const commitMethod = 'commitCustomCatalogV4'
+  const originalCommit = defaultStorage[commitMethod]
+  let releaseReads
+  const readGate = new Promise((resolve) => { releaseReads = resolve })
+  let initialReads = 0
+  let readySnapshots = 0
+  let gCommitStarted
+  const gCommitGateReached = new Promise((resolve) => { gCommitStarted = resolve })
+  let hCommitStarted
+  const hCommitGateReached = new Promise((resolve) => { hCommitStarted = resolve })
+  let releaseGCommit
+  const gCommitGate = new Promise((resolve) => { releaseGCommit = resolve })
+  let gCommitted
+  const gCommittedReached = new Promise((resolve) => { gCommitted = resolve })
+  const expectedByDelete = new Map()
+  defaultStorage.readCustomSkillsAndGroups = async function () {
+    const initialRead = ++initialReads <= 2
+    const snapshot = await originalRead.call(this)
+    if (initialRead) {
+      if (++readySnapshots === 2) releaseReads()
+      await readGate
+    }
+    return snapshot
+  }
+  defaultStorage[commitMethod] = async function (input) {
+    const deletedId = (input.changes ?? input).customGroups?.delete?.[0]
+    if (deletedId === groupG.id) {
+      expectedByDelete.set(deletedId, input.expected.customCatalogRevision)
+      gCommitStarted()
+      await gCommitGate
+      const result = await originalCommit.call(this, input)
+      gCommitted()
+      return result
+    }
+    if (deletedId === groupH.id) {
+      expectedByDelete.set(deletedId, input.expected.customCatalogRevision)
+      hCommitStarted()
+      await gCommittedReached
+      return originalCommit.call(this, input)
+    }
+    return originalCommit.call(this, input)
+  }
+  let gRemoved
+  let hError = null
+  let gateTimeout
+  try {
+    const gTask = store.removeCustomSkillGroupDoc(groupG.id)
+    const hTask = store.removeCustomSkillGroupDoc(groupH.id).catch((error) => { hError = error })
+    await Promise.race([
+      Promise.all([gCommitGateReached, hCommitGateReached]),
+      new Promise((_, reject) => {
+        gateTimeout = setTimeout(() => reject(new Error('未进入两笔删除的事务闸门')), 5000)
+      }),
+    ])
+    releaseGCommit()
+    gRemoved = await gTask
+    await hTask
+  } finally {
+    clearTimeout(gateTimeout)
+    releaseReads()
+    releaseGCommit()
+    gCommitted()
+    defaultStorage.readCustomSkillsAndGroups = originalRead
+    defaultStorage[commitMethod] = originalCommit
+  }
+  const after = await defaultStorage.readCustomSkillsAndGroups()
+  check('两笔删除携带同一预期目录版本', expectedByDelete.get(groupG.id) === before.customCatalogRevision
+    && expectedByDelete.get(groupH.id) === before.customCatalogRevision)
+  check('G 删除先提交并推进目录版本', after.customCatalogRevision === before.customCatalogRevision + 1,
+    'revision=' + after.customCatalogRevision)
+  check('H 因版本冲突失败', hError instanceof StorageVersionConflictError)
+  check('库内已无 G 及其私有成员', !after.customGroups.some((item) => item.id === groupG.id)
+    && !after.customSkills.some((item) => item.id === privateSkillId))
+  check('库内保留 H', after.customGroups.some((item) => item.id === groupH.id))
+  check('当前 Pinia 目录已同步 G 删除',
+    !store.findSkillGroup(groupG.id) && !store.findSkill(privateSkillId) && store.findSkillGroup(groupH.id) != null)
+  check('G 删除返回值包含私有成员', Array.isArray(gRemoved) && gRemoved.includes(privateSkillId))
+}
+
+console.log('[8] 成功删除后延迟返回的旧快照不覆盖新目录')
+{
+  const groupId = 'stale-read-group'
+  const memberId = 'stale-read-private'
+  await store.upsertCustomSkillGroupDoc(groupDoc({ id: groupId, name: '旧快照组' }))
+  await store.upsertCustomSkillWithGroupMembership(
+    skillDoc({ id: memberId, ownerGroupId: groupId, agentId: '' }),
+    groupId,
+  )
+  const staleSnapshot = await defaultStorage.readCustomSkillsAndGroups()
+  const originalRead = defaultStorage.readCustomSkillsAndGroups
+  let reads = 0
+  let releaseStale
+  const staleGate = new Promise((resolve) => { releaseStale = resolve })
+  let staleRequested
+  const staleReadReached = new Promise((resolve) => { staleRequested = resolve })
+  defaultStorage.readCustomSkillsAndGroups = async function () {
+    reads += 1
+    if (reads === 2) {
+      staleRequested()
+      await staleGate
+      return staleSnapshot
+    }
+    return originalRead.call(this)
+  }
+  try {
+    const removeTask = store.removeCustomSkillGroupDoc(groupId)
+    await staleReadReached
+    await store.reloadCustomSkillsFromStorage()
+    releaseStale()
+    await removeTask
+  } finally {
+    releaseStale()
+    defaultStorage.readCustomSkillsAndGroups = originalRead
+  }
+  check('删除已提交且旧快照延迟返回时仍保留删除结果', reads === 3
+    && !store.findSkillGroup(groupId) && !store.findSkill(memberId))
+}
+
+// 同版本重开不能靠写入新组为原来没有归属依据的私有招式补证。
+{
+  const orphan = skillDoc({ id: 'dangling', baseMult: 999, ownerGroupId: 'gone' })
+  await defaultStorage.commitCustomCatalogV4({ customSkills: { put: [orphan] } })
+  const fresh = useCalculatorBuffStore(createPinia())
+  await fresh.initializeLocalArchive()
+  check('初始化仅可追溯孤立私有招式', !fresh.findSkill(orphan.id) && fresh.localArchiveConflict.includes(orphan.id))
+  await fresh.upsertCustomSkillDoc(skillDoc({ id: 'normal-independent' }))
+  check('保存健康定义后孤立私有招式仍不可用', !!fresh.findSkill('normal-independent') && !fresh.findSkill(orphan.id))
+  await fresh.reloadCustomSkillsFromStorage()
+  check('同页刷新仍不可用', !fresh.findSkill(orphan.id))
+  let refused = false
+  try { await fresh.upsertCustomSkillGroupDoc(groupDoc({ id: orphan.ownerGroupId })) }
+  catch (error) { refused = String(error).includes(orphan.id) }
+  check('重建同号组不能接管孤立招式', refused)
+  const copy = useCalculatorBuffStore(createPinia())
+  await copy.initializeLocalArchive()
+  const saved = await defaultStorage.readCustomSkillsAndGroups()
+  check('重新初始化后原文保留且不会激活', !copy.findSkill(orphan.id)
+    && saved.customSkills.some(item => item.id === orphan.id && item.baseMult === 999)
+    && !saved.customGroups.some(item => item.id === orphan.ownerGroupId))
 }
 
 console.log('')

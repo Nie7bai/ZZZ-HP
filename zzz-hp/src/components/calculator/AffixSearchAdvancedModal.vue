@@ -1,128 +1,97 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import type { AffixSearchParams } from '@/utils/affixOptimizer'
+import InfoTip from '@/components/common/InfoTip.vue'
+import { theoryModeNames, type TheoryMode } from '@/utils/theoryLoadout'
+import { AFFIX_SEARCH_PRESET_LABELS, searchDepthBounds, type AffixSearchParams, type AffixSearchPresetId } from '@/utils/affixOptimizer'
 
-/**
- * 词条「求最优分配」高级设置弹窗（2026-09-16；2026-09-17 定稿「比例 + 最小/最大保留路线」三件套）。
- *
- * 五件事：初始候选门槛（%）、候选兜底（每组前 N 名）、路线保留比例（%）、保留路线（最小 / 最大成对）。
- * 只负责编辑与回传，存盘在主区块（`affixSearchSettings`）——这里不碰 localStorage。
- */
 const props = defineProps<{
   open: boolean
+  inline?: boolean
+  mode: TheoryMode
+  preset: AffixSearchPresetId
   params: AffixSearchParams
 }>()
+const emit = defineEmits<{ close: []; update: [patch: Partial<AffixSearchParams>] }>()
 
-const emit = defineEmits<{
-  close: []
-  update: [patch: Partial<AffixSearchParams>]
-}>()
+type Field = readonly [keyof AffixSearchParams, string, number, number, string?]
+const sections: { title: string; notes: string[]; fields: Field[]; sets?: boolean }[] = [
+  {
+    title: '候选词条筛选',
+    notes: ['按组内最佳单档收益筛选，低于门槛仍保留前几名正收益条目。', '防御区、主属性和影响约束的条目另行保留。'],
+    fields: [
+      ['initialCandidateThreshold', '单档收益门槛', 0, 100, '%'],
+      ['initialCandidateFloor', '每组保底条目数', 0, 64],
+    ],
+  },
+  {
+    title: '词条组合求解',
+    notes: ['每轮按预测提升筛选组合，再用实际流程复算。', '逐档搜索每加一档就实算，保留的路线越多，耗时越长。保留 2 条及以上时，还会在固定穿透临界档重配双暴。填 0 关闭逐档搜索。', '精修时逐档试换，重建配装还会一起调整主副词条。填 0 跳过精修。'],
+    fields: [
+      ['fitRounds', '最多预测轮数', ...searchDepthBounds.fitRounds],
+      ['routeRetentionRatio', '复算门槛', 0, 100, '%'],
+      ['minRetainedRoutes', '每轮最少复算数', 1, 64],
+      ['maxRetainedRoutes', '每轮最多复算数', 1, 64],
+      ['polishPasses', '最多精修轮数', ...searchDepthBounds.polishPasses],
+      ['beamWidth', '逐档搜索保留路线数', ...searchDepthBounds.beamWidth],
+    ],
+  },
+  {
+    title: '套装联合求解', sets: true,
+    notes: ['四件套和两件套分别取前几名交叉比较。', '再给领先的挑战组合各试分配一次词条，胜出后完整求解。'],
+    fields: [
+      ['setTop', '每类套装入围数', ...searchDepthBounds.setTop],
+      ['setRefits', '每轮试分配组合数', ...searchDepthBounds.setRefits],
+      ['setRounds', '最多优化轮数', ...searchDepthBounds.setRounds],
+    ],
+  },
+]
 
-/** 百分比输入：存盘值 0..1 ↔ 界面 %（保留一位小数） */
-const thresholdPercent = computed({
-  get: () => Math.round(props.params.initialCandidateThreshold * 1000) / 10,
-  set: (value: number) => emit('update', { initialCandidateThreshold: (Number(value) || 0) / 100 }),
-})
-const retentionPercent = computed({
-  get: () => Math.round(props.params.routeRetentionRatio * 1000) / 10,
-  set: (value: number) => emit('update', { routeRetentionRatio: (Number(value) || 0) / 100 }),
-})
-const floorCount = computed({
-  get: () => props.params.initialCandidateFloor,
-  set: (value: number) => emit('update', { initialCandidateFloor: Math.max(0, Math.round(Number(value) || 0)) }),
-})
-const minRoutes = computed({
-  get: () => props.params.minRetainedRoutes,
-  set: (value: number) => emit('update', { minRetainedRoutes: Math.max(1, Math.round(Number(value) || 1)) }),
-})
-const maxRoutes = computed({
-  get: () => props.params.maxRetainedRoutes,
-  set: (value: number) => emit('update', { maxRetainedRoutes: Math.max(1, Math.round(Number(value) || 1)) }),
-})
+function displayValue([key, , , , unit]: Field) {
+  const value = props.params[key]
+  return unit === '%' ? Math.round(value * 1000) / 10 : value
+}
+
+function change(field: Field, event: Event) {
+  const input = event.target as HTMLInputElement
+  const [key, , min, max, unit] = field
+  if (!Number.isFinite(input.valueAsNumber)) {
+    input.value = String(displayValue(field))
+    return
+  }
+  const value = Math.min(max, Math.max(min, input.valueAsNumber))
+  const next = unit === '%' ? Math.round(value * 10) / 1000 : Math.round(value)
+  input.value = String(key === 'minRetainedRoutes' ? Math.min(next, props.params.maxRetainedRoutes)
+    : unit === '%' ? Math.round(next * 1000) / 10 : next)
+  if (next !== props.params[key]) emit('update', { [key]: next })
+}
 </script>
 
 <template>
-  <Teleport to="body">
-    <div v-if="open" class="search-advanced-overlay" role="presentation" @mousedown.self="emit('close')">
-      <div class="search-advanced-modal" role="dialog" aria-modal="true" aria-label="求最优分配 · 高级设置">
-        <header class="modal-header">
-          <h2>求最优分配 · 高级设置</h2>
+  <Teleport to="body" :disabled="inline">
+    <div v-if="open" :class="inline ? 'arc-search-fields' : 'search-advanced-overlay'" role="presentation" @mousedown.self="emit('close')">
+      <div :class="{ 'search-advanced-modal': !inline }" :role="inline ? 'group' : 'dialog'" :aria-modal="inline ? undefined : true" aria-label="理论求解 · 高级设置">
+        <header v-if="!inline" class="modal-header">
+          <h2>理论求解 · 高级设置</h2>
+          <strong>{{ theoryModeNames[mode] }} · {{ AFFIX_SEARCH_PRESET_LABELS[preset] }}</strong>
           <button type="button" class="close-btn" aria-label="关闭" @click="emit('close')">×</button>
         </header>
 
         <div class="modal-body">
-          <div class="field-grid">
-            <label class="field">
-              <span>初始候选门槛</span>
-              <span class="field-input-with-suffix">
-                <input v-model.lazy.number="thresholdPercent" type="number" min="0" max="100" step="1" />
-                <span class="field-suffix">%</span>
-              </span>
-            </label>
-            <label class="field">
-              <span>候选兜底（每组前 N 名）</span>
-              <input v-model.lazy.number="floorCount" type="number" min="0" max="64" step="1" />
-            </label>
-            <label class="field">
-              <span>路线保留比例</span>
-              <span class="field-input-with-suffix">
-                <input v-model.lazy.number="retentionPercent" type="number" min="0" max="100" step="1" />
-                <span class="field-suffix">%</span>
-              </span>
-            </label>
-            <div class="field">
-              <span>保留路线（最小 / 最大）</span>
-              <div class="field-pair">
-                <input
-                  v-model.lazy.number="minRoutes"
-                  type="number"
-                  min="1"
-                  max="64"
-                  step="1"
-                  aria-label="最小保留路线"
-                  title="最小保留路线：比例筛完不足这么多条时按累计提升补足"
-                />
-                <input
-                  v-model.lazy.number="maxRoutes"
-                  type="number"
-                  min="1"
-                  max="64"
-                  step="1"
-                  aria-label="最大保留路线"
-                  title="最大保留路线：比例筛完超过这么多条时按累计提升截顶"
-                />
-              </div>
+          <section v-for="section in sections.filter(s => !s.sets || mode === 'rebuild')" :key="section.title">
+            <h3>{{ section.title }}<InfoTip v-if="inline" :label="section.title + '说明'"
+              :title="section.title" :items="section.notes" /></h3>
+            <p v-if="!inline" class="modal-note">{{ section.notes.join('') }}</p>
+            <div class="field-grid">
+              <label v-for="field in section.fields" :key="field[0]" class="field">
+                <span>{{ field[1] }}</span>
+                <span class="field-input-with-suffix">
+                  <input type="number" :name="field[0]" :value="displayValue(field)" :min="field[2]"
+                    :max="field[3]" :step="field[4] ? 0.1 : 1" @change="change(field, $event)" />
+                  <span v-if="field[4]" class="field-suffix">{{ field[4] }}</span>
+                </span>
+              </label>
             </div>
-          </div>
-
-          <p class="modal-note">
-            <strong>初始候选门槛</strong>：每条词条先「只加 1 档」看总伤涨多少（单档收益），只跟<strong>自己组内的最高值</strong>比；
-            低于「组内最高 × 门槛」的直接出局，后面不再回头捡（越高越激进；0 = 只丢负收益）。
-          </p>
-          <p class="modal-note">
-            <strong>候选兜底</strong>：每组按单档收益排<strong>前 N 名</strong>的条目<strong>一定保留</strong>（只救有正收益的）；
-            专门挡住「基线上不值钱、终局里最值钱」的条目（典型：副词条爆伤）被门槛线误剪。0 = 关掉。
-            ⚠️ 每组 ≤ N 条时门槛基本失效（默认库上真正被筛的是副词条这种大组）。
-          </p>
-          <p class="modal-note">
-            <strong>路线保留比例</strong>：Beam 每一层只留「累计提升 ≥ 本层最佳 × 比例」的分法（低于线当场丢掉，
-            除非被「最小保留路线」保底补回来）。
-            它和门槛的区别：门槛筛<strong>条目</strong>（开跑前一次），比例筛<strong>分法</strong>（每层反复）。
-          </p>
-          <p class="modal-note">
-            <strong>最小保留路线</strong>：比例筛之后每组（每层）<strong>至少保留</strong>这么多条路线，防止被筛空
-            —— 只从「有正提升」的路线里按累计提升从高到低补。
-          </p>
-          <p class="modal-note">
-            <strong>最大保留路线</strong>：比例筛之后每组（每层）<strong>最多保留</strong>这么多条，超出的按累计提升从高到低丢掉
-            （只从「有正提升」的路线里补）。
-            为什么必须有它：比例线是「相对本层最佳」的，同层常常有一大批路线都在这条线以内
-            ——<strong>比例管不住宽度，上限才是防爆宽度的保险</strong>（实测去上限后 34 档只走完 9 层、预算只花掉两成）。
-            上限截顶是设计内行为，不算「搜索被截断」。上限恒 ≥ 下限（存档里写反了时压低下限）。
-          </p>
-          <p class="modal-note dim">
-            空组（临时）条目不参与最优计算，也不显示收益表。
-          </p>
+          </section>
+          <p v-if="!inline" class="modal-note">修改后自动保存为自定义。候选不足、没有进一步提升或预算耗尽时会提前结束。</p>
         </div>
       </div>
     </div>
@@ -141,7 +110,7 @@ const maxRoutes = computed({
 }
 
 .search-advanced-modal {
-  width: 640px;
+  width: min(740px, 100%);
   max-width: calc(100vw - 2rem);
   max-height: calc(100vh - 2rem);
   border: 1px solid #2d323a;
@@ -186,8 +155,9 @@ const maxRoutes = computed({
 
 .field-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
   gap: 0.7rem 1rem;
+  margin-top: 0.5rem;
 }
 
 .field {
@@ -199,6 +169,7 @@ const maxRoutes = computed({
 }
 
 .field input {
+  box-sizing: border-box;
   width: 100%;
   padding: 0.3rem 0.45rem;
   border: 1px solid #3a4049;
@@ -227,12 +198,22 @@ const maxRoutes = computed({
   pointer-events: none;
 }
 
-/* 最小 / 最大成对出现，两格等宽 */
-.field-pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.5rem;
+.modal-header strong {
+  margin: 0 auto 0 1rem;
+  font-size: 0.8rem;
+  color: inherit;
 }
+
+section + section {
+  border-top: 1px solid #8884;
+  padding-top: 0.75rem;
+}
+
+h3 {
+  font-size: 0.92rem;
+  margin: 0 0 0.25rem;
+}
+.arc-search-fields h3 .info-tip-host { margin-left: 8px; vertical-align: middle; font-style: normal }
 
 .modal-note {
   margin: 0;
@@ -241,11 +222,4 @@ const maxRoutes = computed({
   color: #9aa3b0;
 }
 
-.modal-note strong {
-  color: #d7dde7;
-}
-
-.modal-note.dim {
-  color: #7b838f;
-}
 </style>

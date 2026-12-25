@@ -7,7 +7,6 @@ import {
   formatSkillTargetBracket,
   normalizeBuffEffect,
   registerSkillNameLookup,
-  SKILL_CATEGORY_LABELS,
 } from '../src/utils/buffEffect.ts'
 import {
   alignRow,

@@ -7,6 +7,12 @@ export function roundCalc(value: number, precision = CALC_NUMBER_PRECISION): num
   return Math.round(value * factor) / factor
 }
 
+/** 面板展示、属性校验与配装写回共用相同的取整边界。未录入的属性不能视作 0。 */
+export function sameCalcValue(a: number | null | undefined, b: number | null | undefined): boolean {
+  if (a == null || b == null) return a == null && b == null
+  return Number.isFinite(a) && Number.isFinite(b) && (a === b || roundCalc(a) === roundCalc(b))
+}
+
 /**
  * 明确展示到指定小数位（默认 4 位）。
  * 整数且绝对值 < 1000 时不补小数位。
@@ -43,5 +49,14 @@ export function formatCalcSigned(value: number, precision = CALC_NUMBER_PRECISIO
  */
 export function formatCalcPlain(value: number, precision = 3): string {
   if (!Number.isFinite(value)) return String(value)
-  return String(roundCalc(value, precision))
+  return retainNonzeroText(value, String(roundCalc(value, precision)))
+}
+
+/** 常规精度下会被误读为零的倍率用有效数字表示。 */
+export function formatZoneDecimal(value: number, precision = CALC_NUMBER_PRECISION): string {
+  return retainNonzeroText(value, formatCalcDecimal(value, precision))
+}
+
+function retainNonzeroText(value: number, text: string): string {
+  return value !== 0 && (text === '0' || text === '-0') ? String(Number(value.toPrecision(4))) : text
 }

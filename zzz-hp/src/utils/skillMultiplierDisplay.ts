@@ -9,7 +9,8 @@ export const SKILL_MULTIPLIER_MODE_LABELS = {
 /** 招式未结算时说明事件的倍率取值。已结算视图使用事件结果。 */
 export function skillEventMultiplierSource(damageType: SkillDamageType): string {
   switch (damageType) {
-    case 'direct':
+    case 'normal':
+    case 'pierce':
     case 'sharpen':
       return '本次事件的直伤面板倍率'
     case 'attributeAnomaly':

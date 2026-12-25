@@ -1,3 +1,4 @@
+import { registeredFormula } from '@shared/damageZoneRegistry.js'
 import type { PanelStats } from '@/types/calculatorPanel'
 import { multFactorPercentToRatio } from '@/utils/multFactorPercent'
 import { computeRadianceMultZone, computeSpecialMultZone } from '@/utils/remielUtils'
@@ -101,7 +102,7 @@ export function computeAttributeAnomalyZones(options: {
     readFactor(panel.attributeAnomalyMultFactor) *
     options.correctionFactor
   const crit = computeAnomalyCritZones(panel.attributeAnomalyCritRate, panel.attributeAnomalyCritDmg)
-  const preCrit = options.anomalyBaseExpected * dmgBonusZone * multZone
+  const preCrit = registeredFormula('attributeAnomaly').combine(options.anomalyBaseExpected, dmgBonusZone, multZone)
   return {
     dmgBonusZone,
     multZone,
@@ -138,7 +139,7 @@ export function computeAnomalyReleaseZones(options: {
   const dmgBonusZone = 1 + panel.anomalyReleaseDmgBonus / 100
   const multZone = options.multZone
   const crit = computeAnomalyCritZones(panel.anomalyReleaseCritRate, panel.anomalyReleaseCritDmg)
-  const preCrit = options.anomalyBaseExpected * dmgBonusZone * multZone
+  const preCrit = registeredFormula('anomalyRelease').combine(options.anomalyBaseExpected, dmgBonusZone, multZone)
   return {
     dmgBonusZone,
     multZone,
@@ -206,7 +207,7 @@ export function computeDisorderZones(options: {
   }
 
   const crit = computeAnomalyCritZones(panel.disorderCritRate, panel.disorderCritDmg)
-  const preCrit = options.anomalyBaseExpected * zone * dmgBonusZone
+  const preCrit = registeredFormula('disorder').combine(options.anomalyBaseExpected, dmgBonusZone, zone)
   return {
     dmgBonusZone,
     baseMultRatio,
@@ -240,7 +241,7 @@ export function computeAdditionalDamageZones(options: {
     options.panel.disorderCritRate,
     options.panel.disorderCritDmg,
   )
-  const preCrit = options.baseDamage * options.anomalyCommonFactor * dmgBonusZone
+  const preCrit = registeredFormula('additionalDamage').combine(options.baseDamage, dmgBonusZone, options.anomalyCommonFactor)
   return {
     dmgBonusZone,
     ...crit,
@@ -300,7 +301,7 @@ export function computeTurbulenceZones(options: {
   }
 
   const crit = computeAnomalyCritZones(panel.turbulenceCritRate, panel.turbulenceCritDmg)
-  const preCrit = options.anomalyBaseExpected * zone * dmgBonusZone
+  const preCrit = registeredFormula('turbulence').combine(options.anomalyBaseExpected, dmgBonusZone, zone)
   return {
     dmgBonusZone,
     baseMultRatio,
@@ -357,17 +358,9 @@ export function computeRadianceZones(options: {
   const crit = computeAnomalyCritZones(panel.radianceCritRate, panel.radianceCritDmg)
 
   const chain = options.selfRadianceChain
-  const preCrit = chain
-    ? options.anomalyBaseExpected *
-      chain.defenseMultiplier *
-      chain.resistanceMultiplier *
-      Math.max(0, chain.anomalyVulnerableMultiplier) *
-      Math.max(0, chain.staggerMultiplier) *
-      dmgBonusZone *
-      multZone *
-      specialMultZone *
-      Math.max(0, chain.specialMultiplier)
-    : options.anomalyBaseExpected * dmgBonusZone * multZone
+  const preCrit = registeredFormula('radiance').combine(
+    options.anomalyBaseExpected, dmgBonusZone, multZone, chain ?? undefined, specialMultZone,
+  )
 
   return {
     dmgBonusZone,

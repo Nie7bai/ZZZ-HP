@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="tone" x1=".35" y1="0" x2=".65" y2="1">
+      <stop stop-color="#fff1ed"/>
+      <stop offset=".45" stop-color="#ffa1cd"/>
+      <stop offset="1" stop-color="#ff458e"/>
+    </linearGradient>
+  </defs>
+  <circle cx="50" cy="50" r="50" fill="#101012"/>
+  <circle cx="50" cy="50" r="42.5" fill="none" stroke="url(#tone)" stroke-width="7" stroke-dasharray="124 9.52" transform="rotate(-38 50 50)"/>
+  <g fill="url(#tone)">
+    <path d="M50 13C55 38 59 44 85 50C59 55 55 62 50 87C45 62 41 55 15 50C41 44 45 38 50 13Z"/>
+    <path id="ray" d="M23 23 40 31 32 39Z"/>
+    <use href="#ray" transform="rotate(90 50 50)"/>
+    <use href="#ray" transform="rotate(180 50 50)"/>
+    <use href="#ray" transform="rotate(270 50 50)"/>
+  </g>
+</svg>

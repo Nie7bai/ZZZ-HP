@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { reactive } from 'vue'
-import { normalizeBuffEffect } from '../src/utils/buffEffect.ts'
+import { simplifyText } from '../../zzz-hp-backend/src/services/nanoka/nanokaBuffExtractor.js'
+import { normalizeBuffEffect, resolveConvertValueDetail } from '../src/utils/buffEffect.ts'
 import { buildEffectRows, splitRow, toggleRowDamageType } from '../src/utils/buffEffectRows.ts'
-import { createNanokaBuffDraft, nanokaDraftApplyRows, refreshNanokaBuffDraft, rememberNanokaDraftEdits, replaceNanokaKeywordSkillTargets } from '../src/utils/nanokaBuffDraft.ts'
+import { createNanokaBuffDraft, nanokaDraftApplyRows, refreshNanokaBuffDraft, rememberNanokaDraftEdits, replaceNanokaKeywordSkillTargets, setNanokaConvertNumber } from '../src/utils/nanokaBuffDraft.ts'
 
 const keyword = (patch = {}) => ({
   key: 'core#0', itemSlot: 'core', itemSlotLabel: '核心被动', source: 'passive.core', containerIndex: 0,
@@ -92,5 +93,52 @@ assert.deepEqual(confirmedPayload.anchors.skillTargets, [basic, named])
 replaceNanokaKeywordSkillTargets(unresolved, [], skillNames)
 assert.deepEqual(unresolved.anchors.skillTargets, [])
 assert.equal(unresolved.slots.scope, '锐化')
+
+// 直接用抽取器生成的效果验证计算器，避免测试手填正确参数掩盖字段传递错误。
+const convertCases = [
+  {
+    text: '若初始异常掌控大于155点，每点超过的异常掌控会使得暴击率额外提升0.7%。当初始异常掌控达到255点时，暴击率达到最大值。',
+    from: 'anomalyControl', inputs: [150, 155, 205, 255, 300], expected: [0, 0, 35, 70, 70],
+  },
+  {
+    text: '攻击力提升280点，当初始能量自动回复大于等于1.6点时，超过的部分每拥有0.1点初始能量自动回复，攻击力额外提升20点，初始提升与额外提升总共不超过700点。',
+    // 计算器面板中能量自动回复 1.6 点以 160 表示。
+    from: 'energyRegen', inputs: [160, 170, 370, 400], expected: [280, 300, 700, 700],
+  },
+]
+for (const { text, from, inputs, expected } of convertCases) {
+  const { effects } = simplifyText({ text })
+  const parsed = effects.find((item) => item.layerC?.kind === 'convert')
+  assert.ok(parsed, text)
+  const fixed = effects.filter((item) => item.layerC?.kind === 'fixed')
+    .reduce((sum, item) => sum + item.layerC.value, 0)
+  const current = [keyword({ convert: parsed.convert, gain: normalizeBuffEffect(parsed.layerC) })]
+  const draft = createNanokaBuffDraft('agent', current)
+  const [preview] = nanokaDraftApplyRows('agent', draft, current)
+  assert.equal(preview.effect.convert.from, from)
+  assert.equal(preview.effect.convert.initialBase, parsed.convert.convertInitialBase)
+  assert.equal(preview.effect.convert.defaultBase, undefined)
+  assert.deepEqual(inputs.map((base) => fixed + resolveConvertValueDetail(preview.effect, {}, {
+    external: { [from]: base }, final: { [from]: 9999 },
+  }).amount), expected)
+
+  const edited = draft['0'][0].effects[0].convert
+  edited.panelSource = 'final'
+  rememberNanokaDraftEdits(draft, current)
+  current[0].gain = normalizeBuffEffect(parsed.layerC)
+  refreshNanokaBuffDraft('agent', draft, current)
+  const [again] = nanokaDraftApplyRows('agent', draft, current)
+  assert.equal(fixed + resolveConvertValueDetail(again.effect, {}, { final: { [from]: inputs[2] } }).amount, expected[2])
+  assert.equal(fixed + resolveConvertValueDetail(again.effect, {}, { final: { [from]: inputs[0] } }).amount, expected[0])
+}
+
+const conversion = { convertCap: 70, convertBase: 155 }
+setNanokaConvertNumber(conversion, 'convertCap', '')
+setNanokaConvertNumber(conversion, 'convertDefaultBase', '0')
+setNanokaConvertNumber(conversion, 'convertInitialBase', '100.5')
+setNanokaConvertNumber(conversion, 'convertRatio', '')
+assert.deepEqual(conversion, {
+  convertCap: null, convertBase: 155, convertInitialBase: 100.5, convertRatio: '无法提取',
+})
 
 console.log('nanoka 采集编辑草稿回归通过')

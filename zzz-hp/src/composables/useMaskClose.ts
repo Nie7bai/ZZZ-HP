@@ -7,13 +7,13 @@
  * 于是「按下在弹窗内部、拖到遮罩上松开」（拖选文字、拖滑块出界松手、拖滚动条出界松手）
  * 时，`click` 的 target 是遮罩 —— `@click.self` 成立 → 弹窗被误关。
  *
- * 换成「记下 `pointerdown` 落在哪、`click` 时再看松开落在哪」：两次都在遮罩上才算
- * 「真的点了一下遮罩」，从弹窗里拖出去松手不再误关。
+ * 记下 pointerdown 的目标。反向拖入弹窗时 click 的目标也可能是遮罩，
+ * 所以还要用松手坐标核对实际落点。
  *
  * ## 状态为什么不用 `ref`
  *
- * 这两个标记只参与事件回调里的判断，不参与渲染，用普通变量即可（`ref` 反而多一层解包
- * 与依赖收集）。同一个遮罩**必须**独占一个 `useMaskClose()` 实例；一个组件里有多个遮罩时
+ * 按下标记只参与事件回调里的判断，不参与渲染，用普通变量即可。
+ * 同一个遮罩**必须**独占一个 `useMaskClose()` 实例；一个组件里有多个遮罩时
  * 各调一次，否则两处的按下态会互相串。
  */
 
@@ -34,23 +34,27 @@ export function shouldCloseOnMaskClick({ pressedOnMask, releasedOnMask }: MaskCl
   return pressedOnMask && releasedOnMask
 }
 
-/**
- * 遮罩关窗手势。
- *
- * @param onClose 确认是真的点了遮罩之后要做的事（即原来写在 `@click.self` 里的那句）
- */
-export function useMaskClose(onClose: () => void) {
+function releasedOnMask(event: MouseEvent) {
+  const mask = event.currentTarget as Element
+  const doc = mask.ownerDocument
+  // 内存 DOM 不提供布局命中测试，此时沿用事件目标。
+  return !doc?.elementFromPoint || doc.elementFromPoint(event.clientX, event.clientY) === mask
+}
+
+/** 原生 dialog 的背景和内容区可能共用同一个事件目标，可传入额外的边界判断。 */
+export function useMaskClose(onClose: () => void, outsideDialog?: (event: MouseEvent) => boolean) {
   /** 本次手势按下的位置是不是遮罩（一次手势的生命周期：pointerdown → click） */
   let pressedOnMask = false
 
   function onMaskPointerDown(e: PointerEvent) {
-    pressedOnMask = e.target === e.currentTarget
+    pressedOnMask = e.target === e.currentTarget && (outsideDialog?.(e) ?? true)
   }
 
   function onMaskClick(e: MouseEvent) {
     const shouldClose = shouldCloseOnMaskClick({
       pressedOnMask,
-      releasedOnMask: e.target === e.currentTarget,
+      releasedOnMask: pressedOnMask && e.target === e.currentTarget &&
+        (outsideDialog ? outsideDialog(e) : releasedOnMask(e)),
     })
     // 先复位再关：即使 onClose 抛错，也不会把「已按下」的记忆留到下一次点击（那样会误关）
     pressedOnMask = false

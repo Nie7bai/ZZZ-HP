@@ -1,6 +1,5 @@
 // Run: npx vite-node scripts/test-buff-conversions.mjs
-// 前置：仓库外方案库 fixture 不需要；但 ZZZ_DEV_ROOT 默认指向 D:/WB_agent_out/ZZZ-HP，
-// 换机跑这个脚本请设 ZZZ_DEV_ROOT（见 scripts/_paths.mjs）。
+// 直接读取仓库内的增益库快照。
 // 口径：external 面板里 atk/hp 是绝对值，energyRegen 等百分比属性是「百分点」（1 = 1%）。
 import assert from 'node:assert/strict'
 import { BUFFS_JSON, readJson } from './_paths.mjs'
@@ -27,14 +26,6 @@ function check(name, actual, expected) {
     failed += 1
     console.error(`FAIL ${name}: expected ${expected}, got ${actual}`)
   }
-}
-
-function manualInputs(effects, base) {
-  return Object.fromEntries(
-    effects
-      .filter((effect) => effect.kind === 'convert' && effect.convert.panelSource === 'manual')
-      .map((effect) => [effect.id, base]),
-  )
 }
 
 // 两种存储表示都走实际标准化与求值入口，避免只修 blocks 后旧 effects 仍带错值。
@@ -140,7 +131,7 @@ for (const representation of ['effectBlocks', 'effects']) {
 
 const conversion = {
   id: 'test-signed-cap', kind: 'convert', scope: 'general', applyTarget: 'self', stat: 'atk',
-  convert: { from: 'atk', panelSource: 'manual', ratioPercent: 35, cap: 1200 },
+  convert: { from: 'atk', panelSource: 'external', ratioPercent: 35, cap: 1200 },
 }
 for (const [ratioPercent, cap, base, expected] of [
   [35, 1200, 3000, 1050],
@@ -155,7 +146,7 @@ for (const [ratioPercent, cap, base, expected] of [
 ]) {
   const effect = { ...conversion, convert: { ...conversion.convert, ratioPercent, cap } }
   check(`通用转模 ratio=${ratioPercent} cap=${cap} base=${base}`,
-    resolveConvertValue(effect, {}, base), expected)
+    resolveConvertValue(effect, { atk: base }), expected)
 }
 
 console.log(`buff conversions: ${passed} passed, ${failed} failed`)

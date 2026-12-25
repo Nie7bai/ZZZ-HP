@@ -1,3 +1,4 @@
+import { damageZoneRegistry, registeredFormula } from '@shared/damageZoneRegistry.js'
 import type {
   AnomalyDamageSubKind,
   BaseDamageSource,
@@ -6,6 +7,7 @@ import type {
   SkillIntrinsicMultipliers,
 } from '@/types/calculator'
 import type { PanelStats } from '@/types/calculatorPanel'
+import { isDirectSkillType } from '@shared/skillDefinition.js'
 import { effectiveAnomalyDuration, type AgentElement } from '@/utils/calculatorUi'
 import {
   normalizeDamageEnemyInput,
@@ -35,9 +37,8 @@ import {
 import type { DamageInputUsage } from '@/utils/panelBuffCalc'
 import { buildZoneResults } from '@/zones/results'
 import { evaluateCoreZones } from '@/zones/builtins'
-import type { CustomZoneFactor } from '@/zones/customZones'
-import { buildStageTrace, resolveDamageChainId, type StageDefinition, type StageTraceEntry } from '@/zones/pipeline'
-import { evaluateStageValue } from '@/zones/stageEval'
+import { evaluateZoneProducts, type ZoneInputs } from '@/zones/customZones'
+import { buildStageTrace, resolveDamageChainId, type StageTraceEntry } from '@/zones/pipeline'
 import {
   applyMutationZone,
   computeAdditionalDamageZones,
@@ -117,16 +118,8 @@ export interface DamageCalcInput {
    * 弱伤%：仅直伤 / 命破 / 锐化终链从增伤区扣减；不进异常 general。
    */
   combatDmgPenalty?: number
-  /**
-   * 自定义乘区增益（Phase 3b）：键由乘区定义登记，值按百分点加总。
-   * 数据通路已接通；Phase 4b 接入方案求值后参与计算。
-   */
   combatCustom?: Record<string, number>
-  /**
-   * 自定义乘区因子（Phase 3c）：由方案解析 + `evaluateCustomZoneFactors` 得到。
-   * 与该次伤害的其他乘区连乘，并写入 `zones` 展示；默认空 = 不影响结果。
-   */
-  customZoneFactors?: readonly CustomZoneFactor[]
+  zoneInputs?: ZoneInputs | null
   /**
    * 锐化路径：防御力基础 + 锐爆区（可溢出）+ 不乘决算/贯穿增伤；
    * 锋御职业或招式 damageType=sharpen 时为 true。
@@ -231,16 +224,6 @@ export interface DamageCalcInput {
   eventDamageType?: SkillDamageType
   eventCritMode?: DamageEventCritMode
   /**
-   * 已按运行时配置解析的链路阶段（Phase 4f）。
-   * 决定轨迹里「有哪些阶段、什么顺序、叫什么」；阶段值仍按阶段 id 从现有计算映射。
-   */
-  chainId?: string
-  chainStages?: StageDefinition[]
-  /** 运行时方案禁用的阶段 id（用于把禁用反映到结算） */
-  chainDisabledStageIds?: string[]
-  /** 阶段参数 `adjustment`（倍率调整，按阶段 id） */
-  chainStageAdjustments?: Record<string, number>
-  /**
    * 实际采用观察器：与正式计算选择面板/字段的分支**同处**，只报告本事件最终用到的依赖。
    * 不传时零开销，行为完全不变。
    */
@@ -284,12 +267,9 @@ export interface DamageCalcResult {
   /** 帷幕易伤上限（倍率，2.1 / 3）；仅 staggerZoneKind='curtain' 时有值 */
   staggerZoneCap?: number
   /**
-   * 模块化乘区结果（Phase 1a 附加信息）：由 `src/zones` 注册表根据现有数值映射，
-   * 不参与计算；旧字段仍是唯一计算来源。
+   * 由同一事件求值结果投影的乘区详情。
    */
   zones?: Record<string, ZoneResult>
-  /** 乘区方案版本（Phase 1 固定为 1；后续与可编辑方案对齐） */
-  zoneSchemeVersion?: number
   /** 完整计算链路的阶段轨迹（Phase 4c）：用户端逐阶段展示的数据源 */
   pipeline?: {
     chainId: string
@@ -353,6 +333,11 @@ export interface DamageCalcResult {
   /** 决算倍率分量期望伤害 */
   settlementDamageExpected: number
   directDamageExpected: number
+  directDamageExpectedNoCrit?: number
+  directDamageExpectedFullCrit?: number
+  directSplit?: { direct: number; settlement: number; expected: number }
+  directChainBase?: number
+  beforeEmber?: { expected: number; direct: number; settlement: number; base: number }
   masteryZone: number
   levelZone: number
   /** 等级区所采用的角色等级（展示用） */
@@ -491,16 +476,6 @@ export {
   computeMasteryZone,
   computeSpecialMultiplier,
 } from '@/zones/primitives'
-
-/** @deprecated 异常基础已统一用攻击力；直伤请继续按职业选 pierce/def/atk */
-export function resolveBaseDamageSourceForProfession(
-  profession: string | null | undefined,
-  fallback: BaseDamageSource = 'atk',
-): BaseDamageSource {
-  if (profession === '命破') return 'pierce'
-  if (profession === '锋御') return 'def'
-  return fallback
-}
 
 function resolveBaseDamageParts(options: {
   panel: PanelStats
@@ -707,14 +682,26 @@ function computeGeneralAndAnomalyBase(options: {
 export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
   const panel = input.finalPanel
   const staggerPhase = input.staggerPhase ?? 'stagger'
-  const useSharpenFormula = Boolean(input.useSharpenFormula) && !input.isMbMainAgent
-  const subKind = input.anomalySubKind ?? 'attributeAnomaly'
+  const explicitFormula =
+    input.eventDamageType !== undefined ? registeredFormula(input.eventDamageType) : null
+  const explicitDirectEvent =
+    input.eventDamageType !== undefined && isDirectSkillType(input.eventDamageType)
+  const effectiveBaseDamageSource = explicitFormula?.baseDamageSource ?? input.baseDamageSource
+  const effectiveIsMbMainAgent = explicitFormula?.isMbMainAgent ?? input.isMbMainAgent
+  const useSharpenFormula =
+    (explicitFormula ? explicitFormula.useSharpenFormula : Boolean(input.useSharpenFormula)) &&
+    !effectiveIsMbMainAgent
+  const subKind =
+    explicitFormula?.damageKind === 'anomaly'
+      ? (input.eventDamageType as AnomalyDamageSubKind)
+      : (input.anomalySubKind ?? 'attributeAnomaly')
   /**
    * 附加伤害是独立的异常类事件（Spec §3.1）。子类 id 由类型层登记；
    * 这里按字符串判定，登记前后都能识别。
    */
   const isAdditionalDamageEvent = String(subKind) === 'additionalDamage'
   const useTriggerBase =
+    !explicitDirectEvent &&
     (subKind === 'attributeAnomaly' ||
       subKind === 'turbulence' ||
       subKind === 'anomalyRelease' ||
@@ -785,14 +772,14 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
   const bonusPanel = pickZonePanel(zonePanels, 'anomalyTypeBonus', zoneRoutingKind)
 
   /** 招式倍率修正（Spec §3.2 第 1 项）：缺省 100，直接 ÷100 作为招式因子。 */
-  const correctionFactor = resolveSkillMultiplierCorrectionFactor(
-    input.skillMultiplierCorrectionPercent,
-  )
+  const baseCorrectionFactor = resolveSkillMultiplierCorrectionFactor(input.skillMultiplierCorrectionPercent)
   /**
    * 本事件实际伤害类型（Spec §3.1、§3.2 第 2 项）：招式因子只进入它的倍率区。
    * 缺省按既有路由推断：异常类取子类，其余按直伤。
    */
-  const eventKind: SkillDamageType = input.eventDamageType ?? (useTriggerBase ? subKind : 'direct')
+  const eventKind: SkillDamageType = input.eventDamageType ?? (useTriggerBase ? subKind : 'normal')
+  const correctionBonus = eventKind === 'disorder' ? input.combatCustom?.disorderSkillCorrectionBonus ?? 0 : 0
+  const correctionFactor = Math.max(0, baseCorrectionFactor + correctionBonus / 100)
   /** 并行求值的非活动类型不乘招式因子。 */
   const zoneSkillFactor = (kind: SkillDamageType): number =>
     eventKind === kind ? correctionFactor : 1
@@ -826,8 +813,8 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
   const mainParts = computeGeneralAndAnomalyBase({
     panel,
     piercePower: input.piercePower,
-    baseDamageSource: input.baseDamageSource,
-    isMb: input.isMbMainAgent,
+    baseDamageSource: effectiveBaseDamageSource,
+    isMb: effectiveIsMbMainAgent,
     useSharpenFormula,
     enemyInput: input.enemyInput,
     combatVulnerable: input.combatVulnerable,
@@ -860,7 +847,8 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
       input.triggerAgentElement ??
       ownerResistanceElement)
     : ownerResistanceElement
-  const triggerParts = computeGeneralAndAnomalyBase({    panel: anomalyBasePanel,
+  const triggerParts = computeGeneralAndAnomalyBase({
+    panel: anomalyBasePanel,
     piercePower: useTriggerBase
       ? (input.triggerPiercePower ?? input.piercePower)
       : input.piercePower,
@@ -914,58 +902,30 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     combatSharpenCritDmgBonus,
   )
 
-  let directDamageFromDirectMult: number
-  let settlementDamageExpected: number
-  let directDamageExpected: number
   /**
    * 展示用增伤区必须与链上实际使用的增伤区一致：
    * 异常链不扣弱伤（取强度提供者面板的通用增伤区），直伤/命破/锐化链扣弱伤。
    */
   const reportedDmgMultiplier = useTriggerBase ? baseParts.dmgMultiplier : directDmgMultiplier
-  let reportedCritMultiplier = mainParts.critMultiplier
-  let reportedPierceDmg = mainParts.pierceDmgMultiplier
-
-  if (useSharpenFormula) {
-    reportedCritMultiplier = sharpenCritZone
-    reportedPierceDmg = 1
-    const sharpenBaseChain =
-      mainParts.generalMultiplier *
-      directDmgPenaltyFactor *
-      Math.max(0, mainParts.directVulnerableMultiplier) *
-      sharpenCritZone *
-      Math.max(0, mainParts.specialMultiplier) *
-      Math.max(0, mainParts.imbueDmgMultiplier) *
-      Math.max(0, mainParts.sharpenDmgMultiplier)
-    directDamageFromDirectMult = sharpenBaseChain * directDmgMultZone
-    settlementDamageExpected = 0
-    directDamageExpected = directDamageFromDirectMult
-  } else {
-    const directBaseChain =
-      mainParts.generalMultiplier *
-      directDmgPenaltyFactor *
-      Math.max(0, mainParts.directVulnerableMultiplier) *
-      mainParts.critMultiplier *
-      Math.max(0, mainParts.specialMultiplier) *
-      Math.max(0, mainParts.imbueDmgMultiplier) *
-      Math.max(0, mainParts.pierceDmgMultiplier)
-    directDamageFromDirectMult = directBaseChain * directDmgMultZone
-    settlementDamageExpected = directBaseChain * settlementDmgMultZone
-    directDamageExpected = directDamageFromDirectMult + settlementDamageExpected
-  }
-
-  /**
-   * 最终伤害区：**全局最后一道乘区**（直伤 / 属性异常 / 异放 / 紊乱 / 乱流 / 耀变都乘）。
-   * 在各子类结果之外统一收口，避免与子类自己的乘区重复相乘。
-   */
+  const directGeneralMultiplier = mainParts.generalMultiplier * directDmgPenaltyFactor
+  const reportedCritMultiplier = useSharpenFormula ? sharpenCritZone : mainParts.critMultiplier
+  const reportedPierceDmg = useSharpenFormula ? 1 : mainParts.pierceDmgMultiplier
+  const directFormula = registeredFormula(useSharpenFormula ? 'sharpen' : effectiveIsMbMainAgent ? 'pierce' : 'normal')
+  const directChain = (crit: number) => directFormula.combine(
+    directGeneralMultiplier, mainParts.directVulnerableMultiplier, crit,
+    mainParts.specialMultiplier, mainParts.imbueDmgMultiplier,
+    useSharpenFormula ? mainParts.sharpenDmgMultiplier : reportedPierceDmg,
+  )
   const finalDmgMultiplier = Math.max(0, mainParts.finalDmgMultiplier)
   const withFinalDmg = (value: number) => value * finalDmgMultiplier
-  directDamageFromDirectMult = withFinalDmg(directDamageFromDirectMult)
-  settlementDamageExpected = withFinalDmg(settlementDamageExpected)
-  directDamageExpected = withFinalDmg(directDamageExpected)
+  const baseChain = directChain(reportedCritMultiplier)
+  const settlementRatio = useSharpenFormula ? 0 : settlementDmgMultZone
+  const directDamageFromDirectMult = withFinalDmg(baseChain * directDmgMultZone)
+  const settlementDamageExpected = withFinalDmg(baseChain * settlementRatio)
+  const directTotal = (base: number) => withFinalDmg(base * directDmgMultZone + base * settlementRatio)
+  const directDamageExpected = directTotal(baseChain)
 
-  // 异常乘区：全部异常子类（属性异常/异放/耀变/紊乱/乱流）的类型增伤、倍率与异常暴击均取异常类触发者（bonusPanel）；基础期望取异常强度提供者
-  // 各子类**只吃自己的**暴击字段（不再蹭 anomalyCrit*），公式见 `src/zones/anomalyZones.ts`
-
+  /** 本人耀变使用独立基础、抗性和防御。 */
   const remielSelf = subKind === 'radiance' ? (input.remielSelfRadianceCalc ?? null) : null
 
   const remielSelfRadianceActive = Boolean(remielSelf)
@@ -1089,8 +1049,8 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     if (!isAdditionalDamageEvent) return null
     const fixedPercent = input.additionalDamageMultOverride
     if (fixedPercent == null || !Number.isFinite(Number(fixedPercent))) return null
-    const additionalDamageBase = Math.round(
-      triggerAgentPanel.mastery * (Math.max(0, Number(fixedPercent)) / 100) * correctionFactor,
+    const additionalDamageBase = damageZoneRegistry.nodes.additionalBase!.evaluate!(
+      triggerAgentPanel.mastery, Number(fixedPercent), correctionFactor,
     )
     return {
       base: additionalDamageBase,
@@ -1110,7 +1070,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     })
 
   if (reportUse) {
-    const anomalyEvent = eventKind !== 'direct' && eventKind !== 'sharpen'
+    const anomalyEvent = !isDirectSkillType(eventKind)
     const selfEvent = eventKind === 'radiance' && remielSelf != null
     const critMode = input.eventCritMode ?? 'expected'
     const markCombat = (inputKey: DamageInputUsage['inputKey'], field: DamageInputUsage['field'], resultKey: keyof DamageCalcResult) => {
@@ -1119,7 +1079,9 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     if (!selfEvent) {
       const basePanel = anomalyEvent ? anomalyBasePanel : panel
       if (anomalyEvent) {
-        markUse(basePanel, 'atk', 'anomalyBaseExpected', ['baseAtk'])
+        if (!isAdditionalDamageEvent) {
+          markUse(basePanel, 'atk', 'anomalyBaseExpected', ['baseAtk'])
+        }
         markUse(basePanel, 'mastery', 'masteryZone', ['mastery'])
       } else if (mainParts.usedBaseSource === 'pierce') {
         markUse(panel, 'hp', 'baseDamage', ['baseAtk'])
@@ -1129,7 +1091,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
       } else markUse(panel, mainParts.usedBaseSource, 'baseDamage', ['baseAtk'])
       markUse(basePanel, 'dmgBonus', 'dmgMultiplier', ['dmgBonus'])
       const defenseKind = anomalyEvent ? zoneRoutingKind : 'direct'
-      if (anomalyEvent || !input.isMbMainAgent) {
+      if (anomalyEvent || !effectiveIsMbMainAgent) {
         const penPanel = pickZonePanel(zonePanels, 'penRate', defenseKind)
         markUse(penPanel, 'penRate', 'defenseFactor', ['penRate'])
         markUse(penPanel, 'pen', 'effectiveDefense', ['pen'])
@@ -1166,6 +1128,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
       markCombat('combatDisorderStaggerFloor', 'disorderStaggerFloor', 'staggerMultiplier')
     }
     markCombat('combatSpecial', 'special', 'specialMultiplier')
+    markCombat('combatFinalDmgBonus', 'finalDmgBonus', 'finalDmgMultiplier')
     if (!anomalyEvent) {
       markCombat('combatDmgPenalty', 'dmgPenalty', 'dmgMultiplier')
       if (useSharpenFormula) {
@@ -1179,7 +1142,6 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
         if (critMode !== 'noCrit') markUse(panel, 'critDmg', 'critMultiplier', ['dmgBonus'])
       }
       markCombat('combatImbueDmgBonus', 'imbueDmgBonus', 'imbueDmgMultiplier')
-      markCombat('combatFinalDmgBonus', 'finalDmgBonus', 'finalDmgMultiplier')
       if (skillMults.sources?.direct.usesPanelBase) markUse(panel, 'directDmgMult', 'directDmgMultZone', ['anomalyTypeBonus'])
       if (!useSharpenFormula && skillMults.sources?.settlement.usesPanelBase) markUse(panel, 'settlementDmgMult', 'settlementDmgMultZone', ['anomalyTypeBonus'])
       markUse(panel, 'directDmgMultFactor', 'directDmgMultZone', ['anomalyTypeBonus'])
@@ -1207,6 +1169,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
         if (skillMults.sources?.anomalyRelease.usesPanelBase) markUse(bonusPanel, 'anomalyReleaseMult', 'anomalyReleaseMultZone', ['anomalyTypeBonus'])
         markUse(bonusPanel, 'anomalyReleaseMultFactor', 'anomalyReleaseMultZone', ['anomalyTypeBonus'])
       } else if (eventKind === 'disorder' || eventKind === 'turbulence') {
+        if (correctionBonus !== 0) markCombat('combatCustom', 'custom:disorderSkillCorrectionBonus', 'disorderZone')
         const overridden = eventKind === 'disorder' ? input.disorderZoneMultOverride != null : input.turbulenceZoneMultOverride != null
         if (!overridden) {
           if (eventKind !== 'disorder' || skillMults.sources?.disorderFromPanel) {
@@ -1228,8 +1191,16 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     }
   }
 
-  const customZoneFactors = input.customZoneFactors ?? []
-  const customZoneProduct = customZoneFactors.reduce((product, factor) => product * factor.value, 1)
+  const zoneFactors = evaluateZoneProducts(
+    eventKind,
+    input.combatCustom,
+    input.zoneInputs,
+    undefined,
+    reportUse ? (key, zoneProviders) => reportUse({
+      inputKey: 'zoneInputs', field: key as DamageInputUsage['field'], resultKey: 'zones', usedZones: [], zoneProviders,
+    }) : undefined,
+  )
+  const zoneProduct = zoneFactors.reduce((product, factor) => product * factor.value, 1)
   const damageValues = {
     directDamageFromDirectMult,
     settlementDamageExpected,
@@ -1250,23 +1221,26 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     radianceExpectedNoCrit: withFinalDmg(applyMutation(radiance.expectedNoCrit)),
     radianceExpectedFullCrit: withFinalDmg(applyMutation(radiance.expectedFullCrit)),
   }
+  const ember = zoneFactors.find(f => f.key === 'custom:emberMark')
+  const otherFactors = ember && ember.value !== 1
+    ? zoneFactors.reduce((v,f) => f === ember ? v : v * f.value, 1)
+    : null
+  const rawExpected = isAdditionalDamageEvent && additionalDamageSegment
+    ? withFinalDmg(applyMutation(additionalDamageSegment.expected))
+    : isDirectSkillType(eventKind) ? directDamageExpected
+    : damageValues[(subKind + 'Expected') as keyof typeof damageValues]
   const damageKeys = Object.keys(damageValues) as Array<keyof typeof damageValues>
   for (const key of damageKeys) {
-    damageValues[key] = round(damageValues[key] * customZoneProduct, 0)
+    damageValues[key] = round(damageValues[key] * zoneProduct, 0)
   }
-  /**
-   * 附加伤害段与主段分开取整：不参与主段倍率区（Spec §3.2）。
-   * 异化、最终伤害与自定义乘区在此收口，链上开关与额外乘区在下面统一结算；
-   * 三档都先保留未取整值，等全部适用因素乘完再按击舍入一次。
-   */
   const additionalDamageValues = additionalDamageSegment
     ? {
         additionalDamageExpected:
-          withFinalDmg(applyMutation(additionalDamageSegment.expected)) * customZoneProduct,
+          withFinalDmg(applyMutation(additionalDamageSegment.expected)) * zoneProduct,
         additionalDamageExpectedNoCrit:
-          withFinalDmg(applyMutation(additionalDamageSegment.expectedNoCrit)) * customZoneProduct,
+          withFinalDmg(applyMutation(additionalDamageSegment.expectedNoCrit)) * zoneProduct,
         additionalDamageExpectedFullCrit:
-          withFinalDmg(applyMutation(additionalDamageSegment.expectedFullCrit)) * customZoneProduct,
+          withFinalDmg(applyMutation(additionalDamageSegment.expectedFullCrit)) * zoneProduct,
       }
     : {}
   const additionalDamageKeys = [
@@ -1275,8 +1249,28 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     'additionalDamageExpectedFullCrit',
   ] as const
 
+  for (const key of additionalDamageKeys) {
+    const value = additionalDamageValues[key]
+    if (typeof value === 'number') additionalDamageValues[key] = round(value, 0)
+  }
   const result: DamageCalcResult = {
     ...damageValues,
+    ...(settlementRatio > 0 ? { directSplit: {
+      direct: directDamageFromDirectMult * zoneProduct,
+      settlement: settlementDamageExpected * zoneProduct,
+      expected: directDamageExpected * zoneProduct,
+    } } : {}),
+    directChainBase: withFinalDmg(baseChain) * zoneProduct,
+    directDamageExpectedNoCrit: Math.round(directTotal(directChain(1)) * zoneProduct),
+    directDamageExpectedFullCrit: Math.round(directTotal(directChain(
+      useSharpenFormula ? sharpenCritZoneFullCrit : 1 + mainParts.critDmgRatio,
+    )) * zoneProduct),
+    ...(otherFactors == null ? {} : { beforeEmber: {
+      expected: rawExpected * otherFactors,
+      base: withFinalDmg(baseChain) * otherFactors,
+      direct: directDamageFromDirectMult * otherFactors,
+      settlement: settlementDamageExpected * otherFactors,
+    } }),
     ...additionalDamageValues,
     baseDamage: round(baseParts.baseDamage, 2),
     baseDamageSource: baseParts.usedBaseSource,
@@ -1315,7 +1309,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     sharpenCritZoneNoCrit: round(sharpenCritZoneNoCrit, 4),
     sharpenCritZoneFullCrit: round(sharpenCritZoneFullCrit, 4),
     generalMultiplier: round(
-      useTriggerBase ? triggerParts.generalMultiplier : mainParts.generalMultiplier,
+      useTriggerBase ? triggerParts.generalMultiplier : directGeneralMultiplier,
       2,
     ),
     directDmgMultZone: round(directDmgMultZone, 4),
@@ -1330,10 +1324,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
             : {}),
       },
     } : {}),
-    skillMultiplierCorrectionPercent: round(
-      input.skillMultiplierCorrectionPercent ?? 100,
-      4,
-    ),
+    skillMultiplierCorrectionPercent: round(correctionFactor * 100, 4),
     skillMultiplierCorrectionRatio: correctionFactor,
     settlementDmgMultZone: round(useSharpenFormula ? 0 : settlementDmgMultZone, 4),
     masteryZone: round(triggerParts.masteryZone, 4),
@@ -1404,19 +1395,9 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     radianceCritZone: round(radiance.critZone, 4),
     radianceFullCritZone: round(radiance.fullCritZone, 4),
   }
-  const zones = buildZoneResults(result)
-  for (const factor of customZoneFactors) {
-    zones[factor.key] = {
-      key: factor.key,
-      label: factor.label,
-      order: factor.order,
-      group: 'custom',
-      value: factor.value,
-      ...(factor.scaledPercentInputs ? { scaledPercentInputs: factor.scaledPercentInputs } : {}),
-    }
-  }
-  const chainId = input.chainId ?? resolveDamageChainId({
-    damageKind: input.eventDamageType ?? (useTriggerBase ? subKind : 'direct'),
+  const zones = buildZoneResults(result, zoneFactors)
+  const chainId = resolveDamageChainId({
+    damageKind: eventKind,
     isSelfRadiance: remielSelfRadianceActive,
   })
   const usesDirectDamageStages = chainId === 'direct' || chainId === 'sharpen' || chainId === 'pierce'
@@ -1431,8 +1412,8 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
       stagger: result.staggerMultiplier,
       vulnerable: result.vulnerableMultiplier,
       crit: reportedCritMultiplier,
-      directMult: result.directDmgMultZone,
-      settlement: result.settlementDmgMultZone,
+      directMult: directDmgMultZone,
+      settlement: settlementRatio,
       pierce: result.pierceDmgMultiplier,
       imbue: result.imbueDmgMultiplier,
       sharpen: result.sharpenDmgMultiplier,
@@ -1462,7 +1443,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     const subtypeZones = subKind === 'attributeAnomaly'
       ? { bonus: result.attributeAnomalyDmgBonusZone, mult: result.attributeAnomalyMultZone, crit: result.attributeAnomalyCritZone, final: result.attributeAnomalyExpected }
       : subKind === 'anomalyRelease'
-        ? { bonus: result.anomalyReleaseDmgBonusZone, mult: result.anomalyReleaseMultZone, crit: result.anomalyReleaseCritZone, final: result.anomalyReleaseExpected }
+        ? { bonus: result.anomalyReleaseDmgBonusZone, mult: anomalyRelease.multZone, crit: result.anomalyReleaseCritZone, final: result.anomalyReleaseExpected }
         : subKind === 'disorder'
           ? { bonus: result.disorderDmgBonusZone, mult: result.disorderZone, crit: result.disorderCritZone, final: result.disorderExpected }
           : subKind === 'turbulence'
@@ -1488,91 +1469,14 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
       final: subtypeZones.final,
     })
   }
-  // Phase 4f-3：运行时新增阶段按白名单模块求值；新增 multiplier 阶段作为额外因子
-  let extraStageFactor = 1
-  for (const stage of input.chainStages ?? []) {
-    if (typeof stageValues[stage.id] === 'number') continue
-    const value = evaluateStageValue(stage, stageValues, {
-      panel: panel as unknown as Record<string, number>,
-      enemyInput: input.enemyInput as unknown as Record<string, number>,
-      customMods: input.combatCustom,
-    })
-    if (value == null) continue
-    stageValues[stage.id] = value
-    if (stage.kind === 'multiplier') extraStageFactor *= value
+  const stageTrace = buildStageTrace(chainId, stageValues)
+  const finalIndex = stageTrace.stages.findIndex(stage => stage.kind === 'final')
+  if (finalIndex >= 0) {
+    stageTrace.stages.splice(finalIndex, 0, ...zoneFactors.filter(f => f.value !== 1).map(f => ({
+      id: f.key, kind: 'multiplier' as const, group: 'independent', module: 'registered',
+      order: f.order, label: f.label, value: f.value,
+    })))
   }
-  // 编译成链路阶段的自定义乘区（providers=all）：结果里补 zone 行，展示与末尾因子路径一致
-  const sumCustomMods = (keys: unknown): number => {
-    if (!Array.isArray(keys)) return 0
-    let sum = 0
-    for (const key of keys) {
-      const value = Number((input.combatCustom ?? {})[key as string])
-      if (Number.isFinite(value)) sum += value
-    }
-    return sum
-  }
-  for (const stage of input.chainStages ?? []) {
-    if (stage.group !== 'scheme') continue
-    const value = stageValues[stage.id]
-    if (typeof value !== 'number') continue
-    const params = (stage.params ?? {}) as Record<string, unknown>
-    const scaled = stage.module === 'scaledPercentSum'
-    const basePercent = scaled || stage.module === 'percentSum' ? sumCustomMods(params.statKeys) : 0
-    const scalingPercent = scaled ? sumCustomMods(params.scalingStatKeys) : 0
-    zones[stage.id] = {
-      key: stage.id,
-      label: stage.label,
-      order: stage.order,
-      group: 'custom',
-      value,
-      ...(scaled
-        ? {
-            scaledPercentInputs: {
-              basePercent,
-              scalingPercent,
-              unboundedFactor: 1 + (basePercent / 100) * (1 + scalingPercent / 100),
-            },
-          }
-        : {}),
-    }
-  }
-
-  // Phase 4f-2：阶段的启用/禁用与 `params.adjustment` 反映到结算
-  let stageAdjustment = extraStageFactor
-  for (const stageId of input.chainDisabledStageIds ?? []) {
-    const value = stageValues[stageId]
-    if (typeof value === 'number' && Number.isFinite(value) && value !== 0) {
-      stageAdjustment /= value
-    }
-  }
-  for (const ratio of Object.values(input.chainStageAdjustments ?? {})) {
-    if (Number.isFinite(ratio) && ratio >= 0) stageAdjustment *= ratio
-  }
-  if (stageAdjustment !== 1) {
-    for (const key of damageKeys) {
-      result[key] = round(result[key] * stageAdjustment, 0)
-    }
-    if (usesDirectDamageStages) stageValues.final = result.directDamageExpected
-    else if (chainId === 'radiance-self') stageValues.final = result.radianceExpected
-    else if (subKind === 'attributeAnomaly') stageValues.final = result.attributeAnomalyExpected
-    else if (subKind === 'anomalyRelease') stageValues.final = result.anomalyReleaseExpected
-    else if (subKind === 'disorder') stageValues.final = result.disorderExpected
-    else if (subKind === 'turbulence') stageValues.final = result.turbulenceExpected
-    else if (isAdditionalDamageEvent) stageValues.final = result.additionalDamageExpected
-    else stageValues.final = result.radianceExpected
-  }
-  /**
-   * 附加段同样吃链路开关、链路调整与额外乘区（含仅经 extraStageFactor 生效的自定义乘区），
-   * 在所有适用因素之后按击舍入一次；主段保持既有取整写法，不并入本段。
-   */
-  for (const key of additionalDamageKeys) {
-    const value = result[key]
-    if (typeof value === 'number') result[key] = round(value * stageAdjustment, 0)
-  }
-  if (additionalDamageSegment && typeof result.additionalDamageExpected === 'number') {
-    stageValues.final = result.additionalDamageExpected
-  }
-  const stageTrace = buildStageTrace(chainId, stageValues, input.chainStages)
   const pipeline =
     disorderStaggerFloor == null
       ? stageTrace
@@ -1584,5 +1488,5 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
             ? { staggerFloorProviders: input.combatDisorderStaggerFloorProviders }
             : {}),
         }
-  return { ...result, zones, zoneSchemeVersion: 1, pipeline }
+  return { ...result, zones, pipeline }
 }

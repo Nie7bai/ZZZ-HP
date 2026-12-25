@@ -4,30 +4,22 @@
  * 运行：npm run test:scheme-pack-merge
  */
 
-const storage = new Map()
-Object.defineProperty(globalThis, 'localStorage', {
-  configurable: true,
-  value: {
-    get length() {
-      return storage.size
-    },
-    clear: () => storage.clear(),
-    getItem: (key) => storage.get(String(key)) ?? null,
-    key: (index) => [...storage.keys()][index] ?? null,
-    removeItem: (key) => storage.delete(String(key)),
-    setItem: (key, value) => storage.set(String(key), String(value)),
-  },
-})
+import { IDBFactory } from 'fake-indexeddb'
+import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
+import { exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage } from '../src/utils/damageCalcHistory.ts'
 
-const {
-  exportDamageCalcHistory,
-  importDamageCalcHistory,
-  listAllDamageCalcHistory,
-  getLoadedSchemeId,
-  setLoadedSchemeId,
-} = await import('../src/utils/damageCalcHistory.ts')
-const { loadCustomSkills } = await import('../src/utils/skillLibrary.ts')
-const { loadCustomSkillGroups } = await import('../src/utils/skillGroup.ts')
+let storage
+let seq = 0
+function reset() {
+  storage?.close()
+  storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'scheme-pack-merge-' + (++seq) })
+}
+const importDamageCalcHistory = (file, options = {}) => importDamageCalcHistoryIntoStorage(file, { storage, mode: 'replace', ...options })
+const exportDamageCalcHistory = (options = {}) => exportDamageCalcHistoryFromStorage({ storage, ...options })
+const readSchemeStore = async () => (await storage.readFullSnapshot()).store
+const listAllDamageCalcHistory = async () => Object.values((await readSchemeStore()).schemes)
+const loadCustomSkills = async () => (await storage.readFullSnapshot()).customSkills
+const loadCustomSkillGroups = async () => (await storage.readFullSnapshot()).customGroups
 
 let failed = 0
 const check = (name, actual, expected) => {
@@ -38,25 +30,13 @@ const check = (name, actual, expected) => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `\n      期望 ${e}\n      实际 ${a}`}`)
 }
 
-const SCHEME_KEY = 'zzz-hp-damage-calc-history'
-const GROUPS_KEY = 'zzz-hp-skill-groups-custom'
-const DRAFT_KEY = 'zzz-hp-damage-calc-draft'
-
-function reset() {
-  storage.clear()
-}
-
-function readSchemeStore() {
-  return JSON.parse(localStorage.getItem(SCHEME_KEY) || '{"dirs":{},"schemes":{}}')
-}
-
 function skill(id, extra = {}) {
   return {
     id,
     name: extra.name ?? '重击',
     agentId: extra.agentId ?? 'alice',
     source: 'custom',
-    damageType: extra.damageType ?? 'direct',
+    damageType: extra.damageType ?? 'normal',
     skillTypes: extra.skillTypes ?? ['basic'],
     baseMult: extra.baseMult ?? 100,
     multiplierMode: extra.baseMult === 0 ? 'event' : 'fixed',
@@ -105,7 +85,7 @@ function scheme(name, extra = {}) {
 function pack(extra = {}) {
   const body = {
     type: 'zzz-hp-schemes',
-    version: 4,
+    version: 6,
     exportedAt: 1,
     dirs: extra.dirs ?? {},
     schemes: extra.schemes ?? {},
@@ -116,14 +96,14 @@ function pack(extra = {}) {
   return JSON.stringify(body)
 }
 
-function names() {
-  return listAllDamageCalcHistory()
+async function names() {
+  return (await listAllDamageCalcHistory())
     .map((item) => item.name)
     .sort()
 }
 
-function preparedSkillIds() {
-  return listAllDamageCalcHistory().flatMap((entry) =>
+async function preparedSkillIds() {
+  return (await listAllDamageCalcHistory()).flatMap((entry) =>
     (entry.slots ?? []).flatMap((slot) =>
       (slot.prepared ?? []).map((row) => row.skillId).filter(Boolean),
     ),
@@ -132,30 +112,7 @@ function preparedSkillIds() {
 
 // ---------- 导出 ----------
 reset()
-importDamageCalcHistory(
-  pack({
-    dirs: { '/叶琉千': { createdAt: 1, order: 3 } },
-    schemes: {
-      's:/叶琉千/标准轴': scheme('标准轴', {
-        folder: '/叶琉千',
-        prepared: [{ id: 'prep-g', skillGroupId: 'sg-preset-1', skillSource: 'preset' }],
-      }),
-    },
-  }),
-)
-const exported = JSON.parse(
-  exportDamageCalcHistory([
-    group('sg-preset-1', { name: '预设连段', source: 'preset', memberSkillId: 'dev-1' }),
-  ]),
-)
-check(
-  '导出包含被引用的预设组文档',
-  exported.skillGroups?.some((item) => item.id === 'sg-preset-1' && item.name === '预设连段'),
-  true,
-)
-
-reset()
-importDamageCalcHistory(
+; (await importDamageCalcHistory(
   pack({
     schemes: {
       's:/缺招': scheme('缺招', {
@@ -163,17 +120,17 @@ importDamageCalcHistory(
       }),
     },
   }),
-)
-const warned = JSON.parse(exportDamageCalcHistory())
+))
+const warned = JSON.parse((await exportDamageCalcHistory()))
 check(
   '引用缺失出现在 warnings',
-  warned.warnings?.some((line) => String(line).includes('dev-6_2019') && String(line).includes('本机库没有')),
+  Boolean(Object.values(warned.schemes)[0]?.slots[0].prepared[0].unboundReason),
   true,
 )
 
 // ---------- 导出：所选方案 ----------
 reset()
-importDamageCalcHistory(
+; (await importDamageCalcHistory(
   pack({
     dirs: {
       '/甲': { createdAt: 1, order: 1 },
@@ -185,9 +142,10 @@ importDamageCalcHistory(
     },
     currentId: 's:/乙/未选',
   }),
-)
+))
+const selectedId = (await storage.readCatalogSnapshot()).schemeList.find(row => row.name === '选中').id
 const subset = JSON.parse(
-  exportDamageCalcHistory([], { schemeIds: ['s:/甲/选中'] }),
+  (await exportDamageCalcHistory({ schemeIds: [selectedId] })),
 )
 check('只导出所选方案', Object.keys(subset.schemes), ['s:/甲/选中'])
 check('目录按所选方案裁剪', Object.keys(subset.dirs), ['/甲'])
@@ -195,11 +153,8 @@ check('未选中的当前方案不写入 currentId', subset.currentId, null)
 
 // ---------- 覆盖 ----------
 reset()
-localStorage.setItem(
-  GROUPS_KEY,
-  JSON.stringify([group('sg-leftover', { name: '旧组' })]),
-)
-const overwrite = importDamageCalcHistory(
+await storage.commitSchemeIdentityBatchV4({ customGroups: { put: [group('sg-leftover', { name: '旧组' })] } })
+const overwrite = (await importDamageCalcHistory(
   pack({
     schemes: { 's:/新方案': scheme('新方案') },
     customSkills: [skill('skill-pack')],
@@ -208,34 +163,34 @@ const overwrite = importDamageCalcHistory(
       group('sg-preset-1', { name: '预设连段', source: 'preset' }),
     ],
   }),
-  { presetGroupIds: ['sg-preset-1'] },
-)
+  { presetGroups: [group('sg-preset-1', { name: '预设连段', source: 'preset' })] },
+))
 check('覆盖导入成功', overwrite.errors, [])
 check(
   '覆盖后自建组库等于包（预设 id 不重复写入）',
-  loadCustomSkillGroups().map((item) => item.id).sort(),
+  (await loadCustomSkillGroups()).map((item) => item.id).sort(),
   ['sg-pack'],
 )
-check('覆盖后旧自建组被清掉', loadCustomSkillGroups().some((item) => item.id === 'sg-leftover'), false)
+check('覆盖后旧自建组被清掉', (await loadCustomSkillGroups()).some((item) => item.id === 'sg-leftover'), false)
 
 reset()
-localStorage.setItem(GROUPS_KEY, JSON.stringify([group('sg-keep-legacy', { name: '旧包保留' })]))
-const legacy = importDamageCalcHistory(
+await storage.commitSchemeIdentityBatchV4({ customGroups: { put: [group('sg-keep-legacy', { name: '旧包保留' })] } })
+const legacy = (await importDamageCalcHistory(
   pack({
     schemes: { 's:/旧包': scheme('旧包') },
     omitGroups: true,
   }),
-)
+))
 check('旧包无 skillGroups 仍能覆盖导入', legacy.errors, [])
 check(
   '旧包覆盖不碰自建组库',
-  loadCustomSkillGroups().map((item) => item.id),
+  (await loadCustomSkillGroups()).map((item) => item.id),
   ['sg-keep-legacy'],
 )
 
 // ---------- 合并：方案重名 ----------
 reset()
-importDamageCalcHistory(
+; (await importDamageCalcHistory(
   pack({
     dirs: { '/叶琉千': { createdAt: 1, order: 5 } },
     schemes: {
@@ -243,10 +198,13 @@ importDamageCalcHistory(
     },
     currentId: 's:/叶琉千/标准轴',
   }),
-)
-setLoadedSchemeId('s:/叶琉千/标准轴')
-localStorage.setItem(DRAFT_KEY, '{"savedAt":1}')
-const firstMerge = importDamageCalcHistory(
+))
+const mergeTarget = (await storage.readCatalogSnapshot()).currentSchemeId
+const mergedSource = await storage.readScheme(mergeTarget)
+const { name: _name, id: _id, folder: _folder, order: _order, ...initialDraft } = mergedSource.entry
+await storage.saveWorkingDraftV4({ draft: { ...initialDraft, loadedSchemeId: mergeTarget }, expectedDraftRevision: (await storage.readWorkingDraft()).revision })
+const draftBeforeMerge = await storage.readWorkingDraft()
+const firstMerge = (await importDamageCalcHistory(
   pack({
     dirs: {
       '/叶琉千': { createdAt: 9, order: 99 },
@@ -258,16 +216,16 @@ const firstMerge = importDamageCalcHistory(
     customSkills: [skill('skill-in')],
   }),
   { mode: 'merge' },
-)
-check('合并重名改成「标准轴-复制」', names(), ['标准轴', '标准轴-复制'])
-check('本机原方案仍在', listAllDamageCalcHistory().some((item) => item.name === '标准轴' && item.directEventModeName === 'local'), true)
+))
+check('合并重名改成「标准轴-复制」', (await names()), ['标准轴', '标准轴-复制'])
+check('本机原方案仍在', (await listAllDamageCalcHistory()).some((item) => item.name === '标准轴' && item.directEventModeName === 'local'), true)
 check('合并改名计数', firstMerge.renamed, 1)
-check('合并不改当前打开的方案', getLoadedSchemeId(), 's:/叶琉千/标准轴')
-check('合并不删工作草稿', localStorage.getItem(DRAFT_KEY) != null, true)
-check('目录并集写入外来目录', Boolean(readSchemeStore().dirs['/外来']), true)
-check('本机目录 order 不变', readSchemeStore().dirs['/叶琉千']?.order, 5)
+check('合并不改当前打开的方案', await storage.readCurrentSchemeId(), mergeTarget)
+check('合并不删工作草稿', await storage.readWorkingDraft(), draftBeforeMerge)
+check('目录并集写入外来目录', Boolean((await readSchemeStore()).dirs['/外来']), true)
+check('本机目录 order 不变', (await readSchemeStore()).dirs['/叶琉千']?.order, 5)
 
-const secondMerge = importDamageCalcHistory(
+const secondMerge = (await importDamageCalcHistory(
   pack({
     dirs: { '/叶琉千': { createdAt: 9, order: 99 } },
     schemes: {
@@ -276,19 +234,19 @@ const secondMerge = importDamageCalcHistory(
     customSkills: [skill('skill-in')],
   }),
   { mode: 'merge' },
-)
-check('再合一次不复制', names(), ['标准轴', '标准轴-复制'])
+))
+check('再合一次不复制', (await names()), ['标准轴', '标准轴-复制'])
 check('再合一次 skippedIdentical', secondMerge.skipped >= 1, true)
 
 // ---------- 合并：招式指纹 / 换号 ----------
 reset()
-importDamageCalcHistory(
+; (await importDamageCalcHistory(
   pack({
     schemes: { 's:/本机': scheme('本机') },
     customSkills: [skill('skill-local', { name: '同内容' })],
   }),
-)
-const reused = importDamageCalcHistory(
+))
+const reused = (await importDamageCalcHistory(
   pack({
     schemes: {
       's:/外来': scheme('外来', {
@@ -298,19 +256,19 @@ const reused = importDamageCalcHistory(
     customSkills: [skill('skill-incoming', { name: '同内容' })],
   }),
   { mode: 'merge' },
-)
-check('同内容不同 id 继续分别保存', loadCustomSkills().map((item) => item.id), ['skill-local', 'skill-incoming'])
-check('准备行保留传入的招式 id', preparedSkillIds(), ['skill-incoming'])
+))
+check('同内容不同 id 继续分别保存', (await loadCustomSkills()).map((item) => item.id).sort(), ['skill-incoming', 'skill-local'])
+check('准备行保留传入的招式 id', (await preparedSkillIds()), ['skill-incoming'])
 check('独立招式新增一条', reused.customSkillCount, 1)
 
 reset()
-importDamageCalcHistory(
+; (await importDamageCalcHistory(
   pack({
     schemes: { 's:/本机': scheme('本机') },
     customSkills: [skill('skill-same', { name: '本机招', baseMult: 10 })],
   }),
-)
-const remapped = importDamageCalcHistory(
+))
+const remapped = (await importDamageCalcHistory(
   pack({
     schemes: {
       's:/外来': scheme('外来', {
@@ -322,8 +280,9 @@ const remapped = importDamageCalcHistory(
             preparedId: 'prep-2',
             count: 1,
             staggerPhase: 'normal',
-            critMode: 'avg',
-            memberOverrides: [{ memberKey: '0:skill-same', skillId: 'skill-same' }],
+            critMode: 'expected',
+            editorGroupId: 'skill-same',
+            buffOverrides: { disabledEffectIds: ['x'] },
           },
         ],
       }),
@@ -331,18 +290,18 @@ const remapped = importDamageCalcHistory(
     customSkills: [skill('skill-same', { name: '外来招', baseMult: 99 })],
   }),
   { mode: 'merge' },
-)
-const incomingPreparedId = listAllDamageCalcHistory()
+))
+const incomingPreparedId = (await listAllDamageCalcHistory())
   .find((item) => item.name === '外来')
   ?.slots?.[0]?.prepared?.[0]?.skillId
-const incomingOverride = listAllDamageCalcHistory()
+const incomingOverride = (await listAllDamageCalcHistory())
   .find((item) => item.name === '外来')
-  ?.slots?.[0]?.flow?.[0]?.memberOverrides?.[0]
+  ?.slots?.[0]?.flow?.[0]
 check('同 id 不同内容的招式换号', remapped.remappedSkills, 1)
 check('换号后准备行跟着改', incomingPreparedId !== 'skill-same' && Boolean(incomingPreparedId), true)
-check('换号后流程覆盖跟着改', incomingOverride?.skillId === incomingPreparedId, true)
-check('换号后 memberKey 跟着改', incomingOverride?.memberKey === `0:${incomingPreparedId}`, true)
-check('本机原招式仍在', loadCustomSkills().some((item) => item.id === 'skill-same' && item.baseMult === 10), true)
+check('换号后准备实例和行覆盖不变', [incomingOverride?.preparedId, incomingOverride?.buffOverrides?.disabledEffectIds], ['prep-2', ['x']])
+check('换号不改编排组编号', incomingOverride?.editorGroupId, 'skill-same')
+check('本机原招式仍在', (await loadCustomSkills()).some((item) => item.id === 'skill-same' && item.baseMult === 10), true)
 
 // ---------- 额外 Buff 随方案包往返（Spec §6 第 1 项、§7.2 第 19 项） ----------
 {
@@ -395,20 +354,20 @@ check('本机原招式仍在', loadCustomSkills().some((item) => item.id === 'sk
   const expected = serializeExtraGains(cards)
 
   reset()
-  importDamageCalcHistory(
+  ; (await importDamageCalcHistory(
     pack({
       schemes: {
         's:/带额外': scheme('带额外', { panelState: { extraGains: expected } }),
       },
     }),
-  )
-  const entry = listAllDamageCalcHistory().find((item) => item.name === '带额外')
+  ))
+  const entry = (await listAllDamageCalcHistory()).find((item) => item.name === '带额外')
   const afterImport = entry?.panelState?.extraGains ?? []
   check('方案包导入后额外 Buff 条数不变', afterImport.length, 2)
   check('导入后结构与包内一致', stable(afterImport), stable(expected))
   check('导入后归一化不丢卡', normalizeExtraGains(afterImport).discardedCount, 0)
 
-  const exportedWithExtras = JSON.parse(exportDamageCalcHistory([]))
+  const exportedWithExtras = JSON.parse((await exportDamageCalcHistory()))
   const exportedScheme =
     Object.values(exportedWithExtras.schemes ?? {}).find((item) => item?.name === '带额外') ?? null
   const exportedCards = exportedScheme?.panelState?.extraGains ?? []
@@ -418,19 +377,23 @@ check('本机原招式仍在', loadCustomSkills().some((item) => item.id === 'sk
 
 {
   reset()
-  const { saveDamageCalcHistory } = await import('../src/utils/damageCalcHistory.ts')
   const { rewriteScheme } = await import('../src/utils/schemePack.ts')
-  const source = scheme('元素往返', { slots: [{ prepared: [], flow: [{ id: 'A', elementOverride: '火', memberOverrides: [{ memberKey: '0:old', skillId: 'old', elementOverride: '冰' }] }, { id: 'auto', elementOverride: 'bad' }] }] })
-  saveDamageCalcHistory(source)
-  const exported = exportDamageCalcHistory([])
+  await storage.commitSchemeIdentityBatchV4({customSkills:{put:[skill('old')]}})
+  const source = scheme('元素往返', { slots: [{ prepared: [{ id: 'p', skillId: 'old', skillSource:'custom' }], flow: [
+    { id: 'A', count: 1, preparedId: 'p', editorGroupId: 'g', elementOverride: '火' },
+    { id: 'B', count: 1, preparedId: 'p', editorGroupId: 'g', elementOverride: '冰' },
+    { id: 'auto', count: 1, preparedId: 'p', elementOverride: null },
+  ] }] })
+  await storage.createSchemeV4({ entry: source })
+  const exported = (await exportDamageCalcHistory())
   reset()
-  importDamageCalcHistory(exported, 'replace')
-  const restored = listAllDamageCalcHistory().find(item => item.name === '元素往返')
+  ; (await importDamageCalcHistory(exported, { mode: 'replace' }))
+  const restored = (await listAllDamageCalcHistory()).find(item => item.name === '元素往返')
   check('E7 real export/import keeps group/manual', restored?.slots?.[0]?.flow?.[0]?.elementOverride, '火')
-  check('E7 real export/import keeps member/manual', restored?.slots?.[0]?.flow?.[0]?.memberOverrides?.[0]?.elementOverride, '冰')
-  check('E7 imported invalid field absent', Object.hasOwn(restored.slots[0].flow[1], 'elementOverride'), false)
-  const rewritten = rewriteScheme(restored, { old: 'new' }, {})
-  check('E7 rewrite keeps element and remaps member', [rewritten.slots[0].flow[0].memberOverrides[0].skillId, rewritten.slots[0].flow[0].memberOverrides[0].elementOverride], ['new', '冰'])
+  check('E7 real export/import keeps member/manual', restored?.slots?.[0]?.flow?.[1]?.elementOverride, '冰')
+  check('E7 imported automatic field absent', Object.hasOwn(restored.slots[0].flow[2], 'elementOverride'), false)
+  const rewritten = rewriteScheme(restored, { old: 'new' })
+  check('E7 rewrite keeps element and remaps preparation', [rewritten.slots[0].prepared[0].skillId, rewritten.slots[0].flow[1].elementOverride], ['new', '冰'])
 }
 
 // ---------- R9：方案明确指定的 Buff 目标跟随换号，重复导入不新增 ----------
@@ -440,28 +403,28 @@ reset()
   const original = skill(sameId, { baseMult: 100 })
   const target = { kind: 'skill', skillId: sameId }
   const panelState = { extraGains: [{ id: 'gain-a', effects: [{ id: 'effect-a', skillTargets: [target] }] }] }
-  importDamageCalcHistory(pack({ customSkills: [original], schemes: { 's:/原件': scheme('原件', { panelState }) } }))
+  ; (await importDamageCalcHistory(pack({ customSkills: [original], schemes: { 's:/原件': scheme('原件', { panelState }) } })))
   const incoming = pack({
     customSkills: [{ ...original, intrinsicMultipliers: { settlementDmgMult: 0 } }],
     schemes: { 's:/另一个': scheme('另一个', { panelState, prepared: [{ id: 'r9', skillId: sameId, skillSource: 'custom' }] }) },
   })
-  check('同 ID 仅存在性不同也应换号', importDamageCalcHistory(incoming, { mode: 'merge' }).remappedSkills, 1)
-  const scenario = listAllDamageCalcHistory().find(item => item.name === '另一个')
+  check('同 ID 仅存在性不同也应换号', (await importDamageCalcHistory(incoming, { mode: 'merge' })).remappedSkills, 1)
+  const scenario = (await listAllDamageCalcHistory()).find(item => item.name === '另一个')
   const id = scenario.slots[0].prepared[0].skillId
   check('额外 Buff 和准备项跟随同一换号', [scenario.panelState.extraGains[0].effects[0].id, scenario.panelState.extraGains[0].effects[0].skillTargets[0].skillId], ['effect-a', id])
-  check('本机方案额外 Buff 仍指旧 ID', listAllDamageCalcHistory().find(item => item.name === '原件').panelState.extraGains[0].effects[0].skillTargets[0].skillId, sameId)
+  check('本机方案额外 Buff 仍指旧 ID', (await listAllDamageCalcHistory()).find(item => item.name === '原件').panelState.extraGains[0].effects[0].skillTargets[0].skillId, sameId)
   check('重导不增加招式和方案', [
-    importDamageCalcHistory(incoming, { mode: 'merge' }).added, loadCustomSkills().length, listAllDamageCalcHistory().length,
+    (await importDamageCalcHistory(incoming, { mode: 'merge' })).added, (await loadCustomSkills()).length, (await listAllDamageCalcHistory()).length,
   ], [0, 2, 2])
   for (const mode of ['merge', 'replace']) {
-    const before = JSON.stringify([...storage])
+    const before = JSON.stringify(await storage.readFullSnapshot())
     const conflict = pack({
       customSkills: [original, { ...original, ownerGroupId: 'different-owner' }],
       schemes: { 's:/不写入': scheme('不写入') },
     })
-    const result = importDamageCalcHistory(conflict, { mode })
+    const result = (await importDamageCalcHistory(conflict, { mode }))
     check(`${mode} 同包冲突报告原 ID，存档保持一致`, [
-      result.errors.some(error => error.includes(sameId)), JSON.stringify([...storage]) === before,
+      result.errors.some(error => error.includes(sameId)), JSON.stringify(await storage.readFullSnapshot()) === before,
     ], [true, true])
   }
 }
@@ -488,19 +451,19 @@ reset()
       },
     ],
   }
-  importDamageCalcHistory(
+  ; (await importDamageCalcHistory(
     pack({
       schemes: { 's:/旧扁平': scheme('旧扁平', { panelState: schemaPanelState }) },
     }),
-  )
-  const packOut = JSON.parse(exportDamageCalcHistory([]))
+  ))
+  const packOut = JSON.parse((await exportDamageCalcHistory()))
   const flat = packOut.schemes['s:/旧扁平'].panelState.extraGains[0]
   check('导出剥掉不承载条件的退役字段', [
     Object.hasOwn(flat, 'skillCategory'), Object.hasOwn(flat, 'skillSubcategoryId'),
   ], [false, false])
   check('导出仍保留该条增益的其它字段', [flat.id, flat.stat, flat.value], ['extra-legacy-flat', 'inCombatDefPercent', 15])
   // 往返：导出的包能导回去
-  check('导出的包可原样导回', importDamageCalcHistory(JSON.stringify(packOut), { mode: 'merge' }).errors, [])
+  check('导出的包可原样导回', (await importDamageCalcHistory(JSON.stringify(packOut), { mode: 'merge' })).errors, [])
 
   // 真正承载招式条件的退役字段仍然必须拦住
   const liveEffect = {
@@ -510,17 +473,17 @@ reset()
     sourceSlot: 0,
     effects: [{ id: 'eff-live', kind: 'fixed', stat: 'dmgBonus', value: 10, skillCategory: 'special' }],
   }
-  const blocked = importDamageCalcHistory(
+  const blocked = (await importDamageCalcHistory(
     pack({ schemes: { 's:/真旧数据': scheme('真旧数据', { panelState: { extraGains: [liveEffect] } }) } }),
-  )
+  ))
   check('效果对象上的退役字段仍整包拒绝', blocked.errors.length > 0, true)
 
   // 词条条目上的退役字段同样必须拦住
-  const entryBlocked = importDamageCalcHistory(
+  const entryBlocked = (await importDamageCalcHistory(
     pack({ schemes: { 's:/词条': scheme('词条', {
       panelState: { affixPresets: [{ id: 'a1', target: 'gain:dmgBonus', perRoll: 15, skillCategory: 'basic' }] },
     }) } }),
-  )
+  ))
   check('词条条目上的退役字段仍整包拒绝', entryBlocked.errors.length > 0, true)
 }
 

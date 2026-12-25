@@ -1,3 +1,5 @@
+import { attributeName, substatLabels } from './attributeCategories'
+import { panelPercentFields } from '@shared/panelSourceValue.js'
 import { ref } from 'vue'
 import type { AffixCounts, PanelStats } from '@/types/calculatorPanel'
 import type {
@@ -6,7 +8,9 @@ import type {
   BuffSkillTarget,
   BuffStatKey,
 } from '@/types/calculator'
+import { DRIVE_DISC_SLOT_4_OPTIONS, DRIVE_DISC_SLOT_5_OPTIONS, DRIVE_DISC_SLOT_6_OPTIONS } from './affixDriveDiscConfig'
 import { AFFIX_VALUE_PER_COUNT } from '@/utils/affixPanelCalc'
+import { roundCalc } from './calcNumberFormat'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
 import { BUFF_STAT_FIELDS, buffStatFieldLabel } from '@/utils/calculatorUi'
 import type { ExtraBuffGain } from '@/types/extraBuff'
@@ -34,7 +38,7 @@ import { containsRetiredSkillData, RETIRED_SKILL_DATA_MESSAGE } from '@/utils/re
  *
  * 两条都落在**同一份局外面板**上，转模链路读的就是这份面板 —— 所以谁也不能
  * 「不参与转模」，是否参与由**效果数据**决定，不由条目声明。
- * 折算规则也完全共用：`anomalyControl` / `energyRegen` 按基础值乘算（与主属性、Buff 同口径），
+ * 折算规则见 AFFIX_PANEL_PERCENT_OF_BASE_FIELDS，列出的字段按角色基础值乘算，
  * 其余字段平铺。因此界面上**不再有**「词条数 / 面板增量（直接叠加局外面板）」这种类型区分。
  *
  * 历史沿革：早期按 `kind: 'substat' | 'panelField'` 分成两种条目类型，两条路对
@@ -137,7 +141,7 @@ export const AFFIX_PANEL_DELTA_FIELD_LABELS: Record<AffixPanelDeltaField, string
   reduceDefense: '减防%',
   ignoreDefense: '无视防御%',
   resPen: '抗性穿透%',
-  mastery: '异常精通',
+  mastery: substatLabels.mastery,
   anomalyControl: '异常掌控',
   energyRegen: '能量恢复效率',
   impact: '冲击力',
@@ -185,7 +189,7 @@ export function isAffixPanelTargetHiddenFromPicker(target: string): boolean {
 /**
  * 防御区字段（**单一事实来源**）：穿透率 / 固定穿透 / 减防 / 无视防御。
  *
- * 用途：专路按它挑种子、把这一族从「剩余分配」里排除；将来扩减防链路也按它。
+ * 理论求解对这些条目进行联合采样。
  * **按 target 的字段判，不按条目 id** —— 加回减防 / 无视防御、或自建同字段条目都自动生效。
  *
  * 注意：**不含防御力数值类**（`defFlat` / `defPercent` 等），那是另一回事。
@@ -204,32 +208,13 @@ export function isDefenseZoneAffixTarget(target: string): boolean {
   return (AFFIX_DEFENSE_ZONE_FIELDS as readonly string[]).includes(field)
 }
 
-/** 只要穿透率（专路种子） */
-export function isPenRateAffixTarget(target: string): boolean {
-  const index = target.indexOf(':')
-  const field = index === -1 ? target : target.slice(index + 1)
-  return field === 'penRate'
+export const AFFIX_CRIT_FIELDS = ['critRate', 'critDmg'] as const
+export function criticalAffixField(target: string) {
+  const field = target.slice(target.indexOf(':') + 1)
+  return AFFIX_CRIT_FIELDS.find(key => key === field)
 }
 
-/** 只要固定穿透（专路要猛堆的那个字段） */
-export function isFlatPenAffixTarget(target: string): boolean {
-  const index = target.indexOf(':')
-  const field = index === -1 ? target : target.slice(index + 1)
-  return field === 'pen'
-}
-
-export const AFFIX_SUBSTAT_KEY_LABELS: Record<keyof AffixCounts, string> = {
-  hpFlat: '固定生命值',
-  hpPercent: '局外生命值%',
-  atkFlat: '固定攻击力',
-  atkPercent: '局外攻击力%',
-  defFlat: '固定防御力',
-  defPercent: '局外防御力%',
-  pen: '固定穿透',
-  critRate: '暴击率%',
-  critDmg: '暴击伤害%',
-  mastery: '异常精通',
-}
+export const AFFIX_SUBSTAT_KEY_LABELS: Record<keyof AffixCounts, string> = substatLabels
 
 const AFFIX_STAT_KEYS = Object.keys(AFFIX_SUBSTAT_KEY_LABELS) as (keyof AffixCounts)[]
 const AFFIX_PANEL_DELTA_FIELDS = Object.keys(
@@ -458,7 +443,7 @@ export function affixTargetLabel(target: AffixLibraryEntryTarget): string {
   const field = panelFieldOfTarget(target)
   if (field) return AFFIX_PANEL_DELTA_FIELD_LABELS[field]
   const gainField = gainFieldOfTarget(target)
-  if (gainField) return AFFIX_GAIN_FIELD_LABELS[gainField] ?? gainField
+  if (gainField) return attributeName({ id: target, label: AFFIX_GAIN_FIELD_LABELS[gainField] ?? gainField })
   return String(target)
 }
 
@@ -575,43 +560,23 @@ export function createOptionalAffixLibraryEntries(): AffixLibraryEntry[] {
  * 与页面上的 4/5/6 主属性下拉是两处独立入口 —— 同一条两处都选会各算一次，属既有行为。
  * 老存档里显式关过的仍保持关闭（`enabledByDefault` 只在没有 `enabledOverride` 记录时生效）。
  *
- * **6 号位「冲击力 18%」的口径**（用户 2026-09-12 定：没填的一律按 0）：
- * 与同组的「异常掌控 30%」「能量恢复 60%」一样**按点数加**（这两条也是这么记的）。
- * 注意它不是「基础冲击力 ×18%」—— 角色基础冲击力没有入库，无法那样算；
- * 精确到百分比需要那份数据，届时本条与 `collectAffixDriveDiscMainStatContribution` 一起改。
  */
 export function createDriveDiscMainStatAffixEntries(): AffixLibraryEntry[] {
-  const specs: { slot: 4 | 5 | 6; key: string; field?: AffixPanelDeltaField; statKey?: keyof AffixCounts; label: string; perRoll: number }[] = [
-    // ---- 4 号位 ----
-    { slot: 4, key: 'critDmg', statKey: 'critDmg', label: '爆伤 48%', perRoll: 48 },
-    { slot: 4, key: 'critRate', statKey: 'critRate', label: '暴击 24%', perRoll: 24 },
-    { slot: 4, key: 'externalAtkPercent', statKey: 'atkPercent', label: '局外攻击力 30%', perRoll: 30 },
-    { slot: 4, key: 'externalHpPercent', statKey: 'hpPercent', label: '局外生命值 30%', perRoll: 30 },
-    { slot: 4, key: 'mastery', statKey: 'mastery', label: '精通 92', perRoll: 92 },
-    { slot: 4, key: 'externalDefPercent', statKey: 'defPercent', label: '局外防御力 48%', perRoll: 48 },
-    // ---- 5 号位（增伤 / 穿透率两条来自用户实际用法，2026-09-12 固化为预设）----
-    { slot: 5, key: 'externalAtkPercent', statKey: 'atkPercent', label: '局外攻击力 30%', perRoll: 30 },
-    { slot: 5, key: 'externalHpPercent', statKey: 'hpPercent', label: '局外生命值 30%', perRoll: 30 },
-    { slot: 5, key: 'externalDefPercent', statKey: 'defPercent', label: '局外防御力 48%', perRoll: 48 },
-    { slot: 5, key: 'dmgBonus', field: 'dmgBonus', label: '增伤30%', perRoll: 30 },
-    { slot: 5, key: 'penRate', field: 'penRate', label: '穿透率24%', perRoll: 24 },
-    // ---- 6 号位 ----
-    { slot: 6, key: 'externalAtkPercent', statKey: 'atkPercent', label: '局外攻击力 30%', perRoll: 30 },
-    { slot: 6, key: 'externalHpPercent', statKey: 'hpPercent', label: '局外生命值 30%', perRoll: 30 },
-    { slot: 6, key: 'externalDefPercent', statKey: 'defPercent', label: '局外防御力 48%', perRoll: 48 },
-    { slot: 6, key: 'anomalyControl', field: 'anomalyControl', label: '异常掌控 30%', perRoll: 30 },
-    { slot: 6, key: 'impact', field: 'impact', label: '冲击力 18%', perRoll: 18 },
-    { slot: 6, key: 'energyRegen', field: 'energyRegen', label: '能量恢复 60%', perRoll: 60 },
-  ]
-  return specs.map((spec) => ({
-    id: `main:slot${spec.slot}:${spec.key}`,
-    target: panelTarget(spec.statKey ?? spec.field!),
-    label: spec.label,
-    perRoll: spec.perRoll,
-    cap: 1,
-    group: `${spec.slot}号位`,
-    rollCost: 1,
-    enabledByDefault: true,
+  const slots = [DRIVE_DISC_SLOT_4_OPTIONS, DRIVE_DISC_SLOT_5_OPTIONS, DRIVE_DISC_SLOT_6_OPTIONS]
+  return slots.flatMap((options, index) => options.map(({ id, label, value }) => {
+    const field = id === 'externalAtkPercent' ? 'atkPercent'
+      : id === 'externalHpPercent' ? 'hpPercent'
+      : id === 'externalDefPercent' ? 'defPercent' : id
+    return {
+      id: 'main:slot' + (index + 4) + ':' + id,
+      target: panelTarget(field),
+      label,
+      perRoll: value,
+      cap: 1,
+      group: (index + 4) + '号位',
+      rollCost: 1,
+      enabledByDefault: true,
+    }
   }))
 }
 
@@ -660,7 +625,6 @@ export function createDriveDiscTwoPieceAffixEntries(): AffixLibraryEntry[] {
     { key: 'critDmg', statKey: 'critDmg', label: '爆伤 16%', perRoll: 16 },
     { key: 'penRate', field: 'penRate', label: '穿透率 8%', perRoll: 8 },
     { key: 'anomalyControlPercent', field: 'anomalyControl', label: '异常掌控 8%', perRoll: 8 },
-    // 震星迪斯科：数据里只有说明「冲击力 6%」，无数值；按同口径（冲击力按点数）填
     { key: 'impact', field: 'impact', label: '冲击力 6%', perRoll: 6 },
   ]
   return specs.map((spec) => ({
@@ -696,7 +660,7 @@ export interface AffixLibraryGroup {
    *
    * 语义：组内条目的「每档 1 个词条」不算进总词条数 —— 买了不占数，没买也不亏。
    * **冲突额外仍照扣**（付费条目的 x）：x 是"与副词条重复"的代价，不是基础占用。
-   * 游戏专用方案给 2 件套 / 4 / 5 / 6 号位都打开它（见 `createGameAffixGroups`）。
+   * 重建配装给 2 件套 / 4 / 5 / 6 号位都打开它（见 `createGameAffixGroups`）。
    *
    * 实现：调用方把这些组的组名传进 `AffixOptimizerInput.freeRollGroups`，求解器按**预算口径**处理
    * （基础档成本 0、冲突额外记 `rollCost − 1`）—— 层推进不变，搜索结构不变。
@@ -1609,19 +1573,26 @@ function affixStoreCanBeRewritten(value: unknown): boolean {
 }
 
 /** 读取不得写盘；展示清理结果不能覆盖其他标签刚提交的版本。 */
-export function readAffixLibraryStorageSnapshot(): AffixLibraryStorageSnapshot {
+export interface AffixLibraryStorage {
+  key: string
+  initial: () => AffixLibraryStore
+  validate?: (store: AffixLibraryStore) => boolean
+}
+const originalStorage = { key: AFFIX_LIBRARY_STORAGE_KEY, initial: createDefaultAffixLibraryStore }
+
+export function readAffixLibraryStorageSnapshot(storage: AffixLibraryStorage = originalStorage): AffixLibraryStorageSnapshot {
   let raw: string | null = null
   try {
-    raw = localStorage.getItem(AFFIX_LIBRARY_STORAGE_KEY)
-    if (raw === null) return { raw, store: createDefaultAffixLibraryStore(), readable: true, writable: true }
+    raw = localStorage.getItem(storage.key)
+    if (raw === null) return { raw, store: storage.initial(), readable: true, writable: true }
     const value = migrateAttributeAnomalyNamingDeep(JSON.parse(raw))
     const store = coerceAffixLibraryStore(value)
-    if (store) return {
-      raw, store: stripRetiredHiddenPanelAffixFromDefaultCopy(store),
+    if (store && (!storage.validate || storage.validate(store))) return {
+      raw, store: storage.validate ? store : stripRetiredHiddenPanelAffixFromDefaultCopy(store),
       readable: true, writable: affixStoreCanBeRewritten(value),
     }
   } catch { /* 继续供计算使用默认值，但禁止覆盖原始存档 */ }
-  return { raw, store: createDefaultAffixLibraryStore(), readable: false, writable: false }
+  return { raw, store: storage.initial(), readable: false, writable: false }
 }
 
 export function loadAffixLibraryStore(): AffixLibraryStore {
@@ -1636,12 +1607,13 @@ export type AffixLibraryStorageResult =
 async function commitAffixLibraryMutation(
   mutate: AffixLibraryMutation,
   expected?: AffixLibraryStorageSnapshot,
+  storage: AffixLibraryStorage = originalStorage,
 ): Promise<AffixLibraryStorageResult> {
   const lock = globalThis.navigator?.locks
   if (!lock) return { status: 'failed', error: '当前浏览器无法安全协调词条库写入，本次未保存。' }
   try {
-    return await lock.request(AFFIX_LIBRARY_STORAGE_KEY, (): AffixLibraryStorageResult => {
-      const current = readAffixLibraryStorageSnapshot()
+    return await lock.request(storage.key, (): AffixLibraryStorageResult => {
+      const current = readAffixLibraryStorageSnapshot(storage)
       // 整库原始值包含激活库 ID 和各套内容；切库、同库修改和库列表变化都不可被旧页写回。
       if (expected && expected.raw !== current.raw) {
         return { status: 'conflict', error: '词条库已在其他页面更新，本次没有写入。请重读后在正确的库里重试。' }
@@ -1652,8 +1624,11 @@ async function commitAffixLibraryMutation(
       const next = mutate(current.store)
       if (next.error) return { status: 'failed', error: next.error }
       if (next.store === current.store) return { status: 'saved', snapshot: current }
+      if (storage.validate && !storage.validate(next.store)) {
+        return { status: 'failed', error: '请使用独立的自定义条目和分组，不能覆盖游戏默认库。' }
+      }
       const raw = JSON.stringify(next.store)
-      localStorage.setItem(AFFIX_LIBRARY_STORAGE_KEY, raw)
+      localStorage.setItem(storage.key, raw)
       return { status: 'saved', snapshot: { raw, store: next.store, readable: true, writable: true } }
     })
   } catch {
@@ -1664,8 +1639,9 @@ async function commitAffixLibraryMutation(
 export function commitAffixLibraryStore(
   expected: AffixLibraryStorageSnapshot,
   mutate: AffixLibraryMutation,
+  storage?: AffixLibraryStorage,
 ): Promise<AffixLibraryStorageResult> {
-  return commitAffixLibraryMutation(mutate, expected)
+  return commitAffixLibraryMutation(mutate, expected, storage)
 }
 
 export async function freezeAffixLibrariesWithLock(): Promise<void> {
@@ -2009,7 +1985,7 @@ export function setAffixLibraryGroupCap(
  * 开关某组的「不消耗总词条数」规则（组管理里的那个 chip）。
  *
  * 语义见 `AffixLibraryGroup.excludedFromTotalRolls`：组内条目的基础占用不算进总词条数，
- * 冲突额外 x 照算。**普通「求最优分配」与游戏专用都吃这条规则**（求解器按 `freeRollGroups` 处理）。
+ * 冲突额外 x 照算（求解器按 `freeRollGroups` 处理）。
  * 关掉时把字段整个删掉（不留 `false`），存档干净、也不会被 `coerce` 当垃圾字段。
  */
 export function setAffixLibraryGroupExcluded(
@@ -2254,18 +2230,16 @@ export function affixValuePerCountFromEntries(
 /**
  * 条目贡献里**按基础值乘算**的字段清单（其余字段都是平铺加值）。
  *
- * 口径与最终面板合成一致：见 `affixPanelCalc.ts` 里 `anomalyControl` / `energyRegen` 的
- * `基础 × (1 + Σ%)` 写法。冲击力**不在**此列 —— 仓库没有「基础冲击力」数据，
- * 它按点加（同文件 `impact: mainStats.impact`）。
+ * 局外百分比增量按角色基础值折算。
  *
- * 新增字段时只改这里：`AffixPanelDeltaBases` 会跟着要求调用方补基础值，漏传由类型检查拦住。
+ * 缺少基础值时，对应的结果保留未知。
  */
-export const AFFIX_PANEL_PERCENT_OF_BASE_FIELDS = ['anomalyControl', 'energyRegen'] as const
+export const AFFIX_PANEL_PERCENT_OF_BASE_FIELDS = panelPercentFields
 
 export type AffixPanelPercentOfBaseField = (typeof AFFIX_PANEL_PERCENT_OF_BASE_FIELDS)[number]
 
 /** 按基础值乘算的字段各自需要的**基础值**（角色基础面板口径） */
-export type AffixPanelDeltaBases = Record<AffixPanelPercentOfBaseField, number> & {
+export type AffixPanelDeltaBases = Partial<Record<AffixPanelPercentOfBaseField, number | null>> & {
   /** 分析侧 `panel:hpPercent` 折算用；省略当 0 */
   hp?: number
   /** 分析侧 `panel:atkPercent` 折算用；省略当 0 */
@@ -2305,10 +2279,17 @@ export function applyPanelDeltas(
     const delta = deltas[key]
     if (!delta) continue
     if (isPercentOfBaseField(key)) {
-      next[key] = (next[key] ?? 0) + (bases[key] * delta) / 100
+      const base = bases[key]
+      const current = next[key]
+      if (base == null || current == null) next[key] = null
+      else {
+        const value = current + (base * delta) / 100
+        // 异常掌控按游戏规则直接舍弃小数，不先四舍五入。
+        next[key] = key === 'anomalyControl' ? Math.floor(value) : roundCalc(value)
+      }
       continue
     }
-    next[key] = (next[key] ?? 0) + delta
+    next[key] = roundCalc((next[key] ?? 0) + delta)
   }
   const hpPercent = Number(deltas.hpPercent) || 0
   const atkPercent = Number(deltas.atkPercent) || 0
@@ -2320,22 +2301,17 @@ export function applyPanelDeltas(
   const critDmg = Number(deltas.critDmg) || 0
   const pen = Number(deltas.pen) || 0
   if (hpPercent || hpFlat) {
-    next.hp = next.hp + ((bases.hp ?? 0) * hpPercent) / 100 + hpFlat
+    next.hp = roundCalc(next.hp + ((bases.hp ?? 0) * hpPercent) / 100 + hpFlat)
   }
   if (atkPercent || atkFlat) {
-    next.atk = next.atk + ((bases.atk ?? 0) * atkPercent) / 100 + atkFlat
+    next.atk = roundCalc(next.atk + ((bases.atk ?? 0) * atkPercent) / 100 + atkFlat)
   }
   if (defPercent || defFlat) {
-    next.def = next.def + ((bases.def ?? 0) * defPercent) / 100 + defFlat
+    next.def = roundCalc(next.def + ((bases.def ?? 0) * defPercent) / 100 + defFlat)
   }
-  if (critRate) next.critRate = next.critRate + critRate
-  if (critDmg) next.critDmg = next.critDmg + critDmg
-  if (pen) next.pen = next.pen + pen
-  // 异常掌控是唯一保留整数的属性：百分比档（如 6号位 30%）折算后**舍弃小数**，
-  // 与 `affixPanelCalc` / `panelBuffCalc` 同口径（2026-10-18 用户口径）。
-  if (Number(deltas.anomalyControl)) {
-    next.anomalyControl = Math.floor(next.anomalyControl)
-  }
+  if (critRate) next.critRate = roundCalc(next.critRate + critRate)
+  if (critDmg) next.critDmg = roundCalc(next.critDmg + critDmg)
+  if (pen) next.pen = roundCalc(next.pen + pen)
   return next
 }
 

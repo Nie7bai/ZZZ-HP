@@ -38,8 +38,6 @@ import {
   AFFIX_KNOWN_TARGET_IDS,
   affixTargetPickerSummary,
   groupsForAffixTargetTiming,
-  pickAffixTargetForGroup,
-  pickAffixTargetForTiming,
   findAffixTargetBranchGroup,
 } from '../src/utils/affixTargetBranches.ts'
 import { computeDefenseZone } from '../src/utils/damageCalc.ts'
@@ -417,24 +415,12 @@ console.log('\n[8] 重叠字段（penRate / dmgBonus）只加一次')
   )
 }
 
-console.log('\n[picker] 时机 + 局外重复')
+console.log('\n[picker] 生效时机与属性分类')
 {
-  const shared = findAffixTargetBranchGroup('panel:critRate')
-  check('暴击局外在「局外重复」', shared?.id === 'shared' && shared.label === '局外重复')
-  check(
-    '局外重复含局内暴击/爆伤/增伤/精通',
-    ['gain:critRate', 'gain:critDmg', 'gain:dmgBonus', 'gain:mastery'].every((id) =>
-      shared?.options.some((option) => option.id === id),
-    ),
-  )
-  check(
-    '切时机暴击 panel→gain 仍在局外重复',
-    pickAffixTargetForTiming('panel:critRate', 'gain') === 'gain:critRate',
-  )
-  check(
-    '切 2 级组落到该组该时机的第一条',
-    pickAffixTargetForGroup('panel:atkFlat', 'def', 'panel') === 'panel:defPercent',
-  )
+  for (const [key, label] of [['critRate', '暴击'], ['critDmg', '暴击'], ['dmgBonus', '增伤'], ['mastery', '异常属性']]) {
+    check(key + ' 归入同一类别', ['panel:', 'gain:'].every(prefix =>
+      findAffixTargetBranchGroup(prefix + key)?.label === label))
+  }
   check(
     '摘要含时机和叶子',
     affixTargetPickerSummary('panel:defFlat').includes('局外') &&

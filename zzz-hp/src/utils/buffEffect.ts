@@ -1,3 +1,6 @@
+import { recipientKey, type RecipientSelection } from './singleBuffRecipient'
+import { convertPanelSource } from '@shared/convertSource.js'
+import { fixedStatKeys, CUSTOM_BUFF_STAT_KEY_PATTERN, factorKeys } from '@shared/damageZoneRegistry.js'
 import type {
   AgentMindscapeRankBuffs,
   BuffApplySituation,
@@ -48,85 +51,7 @@ import type {
   ResolvedEffectRecord,
 } from '@/utils/panelBuffCalc'
 
-const BUFF_STAT_KEYS: BuffStatKey[] = [
-  'hp',
-  'inCombatHpPercent',
-  'inCombatAtkPercent',
-  'inCombatDefPercent',
-  'externalHpPercent',
-  'externalAtkPercent',
-  'externalDefPercent',
-  'atk',
-  'def',
-  'dmgBonus',
-  'critRate',
-  'critDmg',
-  'penRate',
-  'reduceDefense',
-  'resPen',
-  'mastery',
-  'anomalyControl',
-  'anomalyControlPercent',
-  'energyRegen',
-  'energyRegenFlat',
-  'pierce',
-  'pierceDmgBonus',
-  'imbueDmgBonus',
-  'finalDmgBonus',
-  'sharpenDmgBonus',
-  'sharpenCritDmgBonus',
-  'dmgPenalty',
-  'vulnerable',
-  'directVulnerable',
-  'anomalyVulnerable',
-  'dmgReduction',
-  'directDmgReduction',
-  'anomalyDmgReduction',
-  'globalStaggerVulnerable',
-  'staggerVulnerable',
-  'staggerVulnerableOnly',
-  'disorderStaggerFloor',
-  'special',
-  'attributeAnomalyCritRate',
-  'attributeAnomalyCritDmg',
-  // 各异常子类自己的暴击：与后端 BUFF_STAT_KEYS 对齐；缺了会让面板的 turbulence/radiance/disorder 暴击字段变成 NaN
-  'turbulenceCritRate',
-  'turbulenceCritDmg',
-  'radianceCritRate',
-  'radianceCritDmg',
-  'disorderCritRate',
-  'disorderCritDmg',
-  'attributeAnomalyDmgBonus',
-  'anomalyReleaseDmgBonus',
-  'anomalyReleaseCritRate',
-  'anomalyReleaseCritDmg',
-  'anomalyReleaseMult',
-  'directDmgMult',
-  'settlementDmgMult',
-  'attributeAnomalyMult',
-  'disorderBaseMult',
-  'anomalyDuration',
-  'disorderCompMult',
-  'turbulenceBaseMult',
-  'turbulenceCompMult',
-  'disorderDmgBonus',
-  'turbulenceDmgBonus',
-  'radianceMult',
-  'radianceDmgBonus',
-  'radianceResPen',
-  'specialMult',
-  'mutationCoeff',
-  'skillDmgBonus',
-  'skillMultiplierBonus',
-  'directDmgMultFactor',
-  'attributeAnomalyMultFactor',
-  'anomalyReleaseMultFactor',
-  'disorderBaseMultFactor',
-  'turbulenceBaseMultFactor',
-  'radianceMultFactor',
-  'specialMultFactor',
-  'mutationCoeffFactor',
-]
+const BUFF_STAT_KEYS = fixedStatKeys as BuffStatKey[]
 
 const CHARACTER_ATTRS: CharacterAttrKey[] = [
   'hp',
@@ -161,16 +86,7 @@ function readNumber(value: unknown) {
   return Number.isFinite(num) ? num : 0
 }
 
-const BUFF_MULT_FACTOR_KEYS: BuffStatKey[] = [
-  'directDmgMultFactor',
-  'attributeAnomalyMultFactor',
-  'anomalyReleaseMultFactor',
-  'disorderBaseMultFactor',
-  'turbulenceBaseMultFactor',
-  'radianceMultFactor',
-  'specialMultFactor',
-  'mutationCoeffFactor',
-]
+const BUFF_MULT_FACTOR_KEYS = factorKeys
 
 
 function isBuffMultFactorKey(key: string): boolean {
@@ -181,7 +97,7 @@ function isBuffMultFactorKey(key: string): boolean {
  * 自定义乘区增益键：`custom:` + 字母开头、字母/数字/下划线/点/连字符，slug ≤64。
  * 与后端 `zzz-hp-backend/src/utils/calculatorBuffFields.js` 的 `isCustomBuffStatKey` 同源。
  */
-const CUSTOM_BUFF_STAT_KEY_PATTERN = /^custom:[A-Za-z][A-Za-z0-9_.-]{0,63}$/
+
 
 /** 是否为乘区定义登记的 `custom:<key>` 自定义增益键（内置键恒为 false） */
 export function isCustomBuffStatKey(
@@ -250,6 +166,8 @@ export function createEmptyBuffEffect(
     id: overrides.id ?? newEffectId(),
     origin: overrides.origin ?? '',
     applyTarget: overrides.applyTarget ?? 'self',
+    ...(overrides.applyTarget === 'single' && overrides.singleTeammateOnly === true ? { singleTeammateOnly: true } : {}),
+    ...(overrides.applyTarget === 'single' && overrides.singleGroup ? { singleGroup: overrides.singleGroup } : {}),
     applySituation: overrides.applySituation ?? 'global',
     applyProfession:
       overrides.applyProfession == null || String(overrides.applyProfession).trim() === ''
@@ -289,6 +207,7 @@ export function createEmptyBuffEffect(
     enabledDefault: overrides.enabledDefault ?? true,
     note: overrides.note ?? '',
     extraGain: overrides.extraGain,
+    sharedApplicationId: overrides.sharedApplicationId,
   }
   const conditions = normalizeEffectConditionsForStat(overrides.conditions, overrides.scope, stat)
   if (conditions) effect.conditions = conditions
@@ -356,29 +275,45 @@ export function flatModsToEffects(
   return effects
 }
 
-/** 收集/结算时生成全局唯一实例 ID，避免不同来源同 id 互相捆绑 */
+/** 选择与行例外共用实例身份。来源键中的槽位不代表实际装备，受益槽也不拆分全队开关。 */
 export function effectInstanceId(
   sourceKey: string,
   blockId: string,
-  effectId: string,
+  effect: Pick<BuffEffect, 'id' | 'applyTarget'>,
+  sourceId?: string,
 ) {
-  return `${sourceKey}::${blockId}::${effectId}`
+  const source = encodeURIComponent(sourceKey) + (sourceId == null ? '' : '@' + encodeURIComponent(sourceId))
+  return [source, encodeURIComponent(blockId), effect.applyTarget, encodeURIComponent(effect.id)].join('::')
+}
+
+/** 规范化效果实例的转模来源，保留原始定义。 */
+export function cleanConvertSource(convert: BuffEffect['convert'], note?: string) {
+  if (!convert) return undefined
+  const copy = { ...convert }
+  Reflect.deleteProperty(copy, 'defaultBase')
+  if (copy.panelSource != null) copy.panelSource = convertPanelSource(copy.panelSource, copy.from, note)
+  return copy
 }
 
 export function cloneEffectInstance(
   effect: BuffEffect,
   sourceKey: string,
   blockId: string,
+  sourceId?: string,
+  blockNote = '',
 ): BuffEffect {
   return {
     ...effect,
-    id: effectInstanceId(sourceKey, blockId, effect.id),
+    id: effectInstanceId(sourceKey, blockId, effect, sourceId),
+    sharedApplicationId: effect.sharedApplicationId && effectInstanceId(
+      sourceKey, blockId, { id: effect.sharedApplicationId, applyTarget: effect.applyTarget }, sourceId,
+    ),
     teammateProfessions: effect.teammateProfessions?.slice(),
     skillTargets: effect.skillTargets?.map((item) => ({ ...item })),
     elementFilter: Array.isArray(effect.elementFilter)
       ? [...effect.elementFilter]
       : effect.elementFilter,
-    convert: effect.convert ? { ...effect.convert } : undefined,
+    convert: cleanConvertSource(effect.convert, blockNote || effect.note),
     conditions: effect.conditions?.damageTypes
       ? { damageTypes: [...effect.conditions.damageTypes] }
       : undefined,
@@ -391,7 +326,7 @@ export function effectsToFlatMods(
 ): BuffStatModifiers {
   let total = emptyMods()
   for (const effect of effects) {
-    if (applyTarget && effect.applyTarget !== applyTarget) continue
+    if (effect.applyTarget === 'single' || (applyTarget && effect.applyTarget !== applyTarget)) continue
     // 旧口径：只有「通用」效果进扁平增量表；带伤害类型 / 招式条件 / 待补的不进。
     if (effect.skillTargetsPendingReview === true) continue
     if (!effectHasGenericConditions(effect)) continue
@@ -415,7 +350,7 @@ export function addStat(
   const customField = customBuffStatFieldOf(stat)
   if (customField) {
     // 自定义乘区：写 `custom[key]`（百分点加总），缺失时初始化
-    const custom = { ...(mods.custom ?? {}) }
+    const custom = { ...mods.custom }
     const customBase = Number(custom[customField])
     custom[customField] = (Number.isFinite(customBase) ? customBase : 0) + amount
     return { ...mods, custom }
@@ -441,7 +376,6 @@ export function resolveEffectBaseValue(effect: BuffEffect, stacks: number): numb
 export function resolveConvertValue(
   effect: BuffEffect,
   attrValues: Partial<Record<CharacterAttrKey, number>>,
-  overrideBase?: number | null,
   panelSourceValues?: {
     external?: Partial<Record<CharacterAttrKey, number>>
     final?: Partial<Record<CharacterAttrKey, number>>
@@ -449,20 +383,13 @@ export function resolveConvertValue(
   /** 技能等级转模来源：来源角色的五大类技能等级 */
   skillTalentLevels?: Partial<SkillTalentLevels> | null,
 ): number {
-  return resolveConvertValueDetail(effect, attrValues, overrideBase, panelSourceValues, skillTalentLevels).amount
+  return resolveConvertValueDetail(effect, attrValues, panelSourceValues, skillTalentLevels).amount
 }
 
-/**
- * `resolveConvertValue` 的明细版：同时给出**实际采用的基数与它的来历**。
- *
- * 为什么要有它：配置预览与实际贡献都要求「基数 = 求值真用的那个值」，而这个值此前只能
- * 在返回值里看到折算结果，界面只能自己再猜一遍基数（C3）。这里不改变任何数值分支，
- * 只把已有的选择顺序如实标出来（计算链路收敛 Spec §3.2 第 2 项）。
- */
+/** 配置预览与结算共用同一来源。局内取本轮转模前的快照，避免循环叠加。 */
 export function resolveConvertValueDetail(
   effect: BuffEffect,
   attrValues: Partial<Record<CharacterAttrKey, number>>,
-  overrideBase?: number | null,
   panelSourceValues?: {
     external?: Partial<Record<CharacterAttrKey, number>>
     final?: Partial<Record<CharacterAttrKey, number>>
@@ -470,60 +397,34 @@ export function resolveConvertValueDetail(
   skillTalentLevels?: Partial<SkillTalentLevels> | null,
 ): {
     amount: number
-    base: number
-    source: 'manual' | 'external' | 'final' | 'skillLevel' | 'default'
-    stage: 'manual' | 'external' | 'preConvert' | 'skillLevel'
+    base: number | null
+    source: 'external' | 'final' | 'skillLevel' | 'unknown'
+    stage: 'external' | 'preConvert' | 'skillLevel'
     /** 实际采用的比例 / 上限（随技能等级换算后） */
     ratioPercent: number
     cap: number | null
   } {
   if (effect.kind !== 'convert' || !effect.convert) {
-    return { amount: 0, base: 0, source: 'default', stage: 'manual', ratioPercent: 0, cap: null }
+    return { amount: 0, base: null, source: 'unknown', stage: 'external', ratioPercent: 0, cap: null }
   }
-  const source = effect.convert.panelSource ?? 'external'
+  const { from: key, panelSource } = effect.convert
   let from: number
-  let baseSource: 'manual' | 'external' | 'final' | 'skillLevel' | 'default' = 'default'
-  let stage: 'manual' | 'external' | 'preConvert' | 'skillLevel' = 'manual'
-  const manualBase =
-    overrideBase != null && Number.isFinite(overrideBase)
-      ? overrideBase
-      : effect.convert.defaultBase != null && Number.isFinite(effect.convert.defaultBase)
-        ? effect.convert.defaultBase
-        : null
-  if (isSkillConvertFromKey(effect.convert.from)) {
-    // 技能等级来源：等级表取来源角色对应大类等级；manual 仍用输入/默认基础值
-    if (source === 'manual') {
-      from = manualBase ?? 0
-      baseSource = manualBase == null ? 'default' : 'manual'
-      stage = 'manual'
-    } else {
-      const talentKey = SKILL_CONVERT_FROM_TO_TALENT_KEY[effect.convert.from]
-      from = skillTalentLevels?.[talentKey] ?? 0
-      baseSource = 'skillLevel'
-      stage = 'skillLevel'
-    }
-  } else if (source === 'manual') {
-    // 自行设置：不读面板，优先用计算页输入，其次配置的 defaultBase
-    from = manualBase ?? 0
-    baseSource = manualBase == null ? 'default' : 'manual'
-    stage = 'manual'
+  let baseSource: 'external' | 'final' | 'skillLevel'
+  let stage: 'external' | 'preConvert' | 'skillLevel'
+  if (isSkillConvertFromKey(key)) {
+    from = skillTalentLevels?.[SKILL_CONVERT_FROM_TO_TALENT_KEY[key]] ?? 0
+    baseSource = 'skillLevel'
+    stage = 'skillLevel'
   } else {
-    const sourceMap =
-      panelSourceValues?.[source] ??
-      (source === 'final' ? panelSourceValues?.final : panelSourceValues?.external) ??
-      attrValues
-    from =
-      overrideBase != null && Number.isFinite(overrideBase)
-        ? overrideBase
-        : (sourceMap[effect.convert.from] ?? attrValues[effect.convert.from] ?? 0)
-    if (overrideBase != null && Number.isFinite(overrideBase)) {
-      baseSource = 'manual'
-      stage = 'manual'
-    } else {
-      baseSource = source === 'final' ? 'final' : 'external'
-      // `final` 这一档在面板阶段里读的是**非转模快照**，不能标成同轮转模之后
-      stage = source === 'final' ? 'preConvert' : 'external'
+    baseSource = convertPanelSource(panelSource, key, effect.note)
+    stage = baseSource === 'final' ? 'preConvert' : 'external'
+    const sourceMap = panelSourceValues?.[baseSource] ?? attrValues
+    const value = sourceMap[key]
+    if (!Number.isFinite(value)) {
+      return { amount: 0, base: null, source: 'unknown', stage,
+        ratioPercent: effect.convert.ratioPercent, cap: effect.convert.cap ?? null }
     }
+    from = value!
   }
   const initialBase =
     effect.convert.initialBase != null && Number.isFinite(effect.convert.initialBase)
@@ -576,7 +477,6 @@ export function resolveBuffEffectParameters(
     const detail = resolveConvertValueDetail(
       effect,
       inputs.attrValues ?? {},
-      inputs.overrideBase ?? null,
       inputs.panelSourceValues,
       inputs.skillTalentLevels,
     )
@@ -588,6 +488,8 @@ export function resolveBuffEffectParameters(
         value: detail.base,
         source: detail.source,
         stage: detail.stage,
+        ratioPercent: detail.ratioPercent,
+        cap: detail.cap,
       },
     }
   }
@@ -792,25 +694,28 @@ export function formatElementFilterLabel(
   return `[${names.join('、')}]`
 }
 
+export function isEnvironmentBuffSourceKey(sourceKey: string) {
+  return (
+    sourceKey.startsWith('crisis-buff-') ||
+    sourceKey.startsWith('boss-field-') ||
+    sourceKey.startsWith('defense-buff-') ||
+    sourceKey.startsWith('deduction-buff-') ||
+    sourceKey.startsWith('deduction-field-')
+  )
+}
+
 export function isEffectEnabled(
   effect: BuffEffect,
-  selection: { enabledIds?: Record<string, boolean> } | null | undefined,
+  selection: ({ enabledIds?: Record<string, boolean> } & RecipientSelection) | null | undefined,
 ): boolean {
+  if (effect.applyTarget === 'single' && !selection?.singleRecipients?.[recipientKey(effect)]) return false
   // 额外增益没有勾选状态：**加入即已勾选**（2026-09-24 阶段 3 起并入统一收集）
   if (effect.extraGain) return true
   if (!selection?.enabledIds || !(effect.id in selection.enabledIds)) {
     // 有队内职业人数条件：未同步前默认不启用，避免条件未满足却全开
     if (effect.teamProfession?.trim()) return false
     // 危局 / Boss 场地 / 防线 / 临界：目录默认不勾；缺省勿回退 enabledDefault（否则换期清空后会「全选」）
-    if (
-      effect.id.startsWith('crisis-buff-') ||
-      effect.id.startsWith('boss-field-') ||
-      effect.id.startsWith('defense-buff-') ||
-      effect.id.startsWith('deduction-buff-') ||
-      effect.id.startsWith('deduction-field-')
-    ) {
-      return false
-    }
+    if (isEnvironmentBuffSourceKey(effect.id)) return false
     return effect.enabledDefault !== false
   }
   return Boolean(selection.enabledIds[effect.id])
@@ -827,7 +732,6 @@ export function resolveEffectsToMods(
     /** 队伍 Buff 的受益角色属性（通常为当前结算主 C；流明不作等价替换） */
     beneficiaryElement?: string
     stacksByEffectId?: Record<string, number>
-    convertInputs?: Record<string, number>
     attrValues?: Partial<Record<CharacterAttrKey, number>>
     panelSourceValues?: {
       external?: Partial<Record<CharacterAttrKey, number>>
@@ -837,7 +741,8 @@ export function resolveEffectsToMods(
     skillTalentLevels?: Partial<SkillTalentLevels> | null
     /** 跳过转模效果（用于先叠非转模再算转模） */
     skipConvert?: boolean
-    selection?: { enabledIds?: Record<string, boolean> } | null
+    selection?: ({ enabledIds?: Record<string, boolean> } & RecipientSelection) | null
+    matchesSingleRecipient?: (effect: BuffEffect) => boolean
     /** 队内某职业人数；有人数条件的效果必须传入，否则带条件效果一律不结算 */
     resolveTeamProfessionCount?: (profession: string) => number
     /** 提供者以外的队伍槽位中该职业的人数。缺少队伍上下文时，带条件的效果不生效。 */
@@ -858,6 +763,7 @@ export function resolveEffectsToMods(
 ): BuffStatModifiers {
   let total = emptyMods()
   const report = options.onEffectResolved
+  let applied: Map<string, string> | undefined
   for (const effect of effects) {
     const emit = (
       status: BuffEffectApplyStatus,
@@ -869,6 +775,8 @@ export function resolveEffectsToMods(
         effectId: effect.id,
         stat: effect.stat,
         status,
+        ...(status === 'already-applied' && effect.sharedApplicationId
+          ? { alreadyAppliedByEffectId: applied?.get(effect.sharedApplicationId) } : {}),
         amount: parameters?.amount ?? 0,
         stacks: parameters?.stacks,
         convertBase: parameters?.convertBase,
@@ -881,6 +789,10 @@ export function resolveEffectsToMods(
       continue
     }
     // 判定顺序与改造前逐条一致：目标 → 启用 → 上下文 → 元素 → 职业人数 → 受益职业 → 阶段
+    if (effect.applyTarget === 'single' && !options.matchesSingleRecipient?.(effect)) {
+      emit('target-mismatch')
+      continue
+    }
     if (options.applyTargets?.length) {
       if (!options.applyTargets.includes(effect.applyTarget)) {
         emit('target-mismatch')
@@ -937,17 +849,22 @@ export function resolveEffectsToMods(
       continue
     }
 
+    // 全局开关、行级禁用及目标条件判定后，才允许某个分支占用本次加成。
+    if (effect.sharedApplicationId && applied?.has(effect.sharedApplicationId)) {
+      emit('already-applied', undefined, matchElement)
+      continue
+    }
     const parameters = resolveBuffEffectParameters(effect, {
       stacks: options.stacksByEffectId?.[effect.id] ?? effect.defaultStacks ?? 1,
-      overrideBase:
-        options.convertInputs && effect.id in options.convertInputs
-          ? options.convertInputs[effect.id]
-          : null,
       attrValues: options.attrValues,
       panelSourceValues: options.panelSourceValues,
       skillTalentLevels: options.skillTalentLevels,
     })
     const amount = parameters.amount
+    if (effect.sharedApplicationId && amount) {
+      applied ??= new Map()
+      applied.set(effect.sharedApplicationId, effect.id)
+    }
     if (isBuffMultFactorKey(effect.stat)) {
       if (!Number.isFinite(amount) || Math.abs(amount) < 1e-12) {
         emit('zero', parameters, matchElement)
@@ -967,34 +884,8 @@ export function resolveEffectsToMods(
   return total
 }
 
-/**
- * 把一条行级例外展开成"禁用的效果 id"集合（**只展开，不判定**）。
- *
- * - 单条禁用：直接命中
- * - 块禁用：按调用方给的 blockKey 命中（与收集侧一致：`${sourceKey}::${blockName ?? ''}`）
- * - 传 null / 空结果 → 返回 null（调用方据此跳过判定，零开销）
- */
-export function expandBuffOverrideToEffectIds(
-  override:
-    | { disabledBlockIds?: string[] | null; disabledEffectIds?: string[] | null }
-    | null
-    | undefined,
-  items: Array<{ effect: { id: string }; blockKey?: string | null }>,
-): Set<string> | null {
-  if (!override) return null
-  const blockIds = new Set(override.disabledBlockIds ?? [])
-  const effectIds = new Set(override.disabledEffectIds ?? [])
-  if (!blockIds.size && !effectIds.size) return null
-  const out = new Set<string>()
-  for (const item of items) {
-    if (effectIds.has(item.effect.id)) out.add(item.effect.id)
-    else if (item.blockKey && blockIds.has(item.blockKey)) out.add(item.effect.id)
-  }
-  return out.size ? out : null
-}
-
 function normalizeApplyTarget(value: unknown): BuffApplyTarget {
-  return value === 'team' || value === 'teammates' ? value : 'self'
+  return value === 'team' || value === 'teammates' || value === 'single' ? value : 'self'
 }
 
 function normalizeApplySituation(value: unknown): BuffApplySituation {
@@ -1029,30 +920,16 @@ function normalizeStat(value: unknown): BuffStatKey | CustomBuffStatKey {
   return 'dmgBonus'
 }
 
-function normalizeConvert(value: unknown): BuffEffect['convert'] {
+function normalizeConvert(value: unknown, note: unknown): BuffEffect['convert'] {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
   const entry = value as Record<string, unknown>
   const rawFrom = entry.from
   if (typeof rawFrom !== 'string') return undefined
 
   let from: ConvertFromKey
-  let panelSource: 'external' | 'final' | 'manual' =
-    entry.panelSource === 'final'
-      ? 'final'
-      : entry.panelSource === 'manual'
-        ? 'manual'
-        : 'external'
-
   const legacy = LEGACY_CONVERT_FROM[rawFrom]
   if (legacy) {
     from = legacy.from
-    if (
-      entry.panelSource !== 'external' &&
-      entry.panelSource !== 'final' &&
-      entry.panelSource !== 'manual'
-    ) {
-      panelSource = legacy.panelSource
-    }
   } else if (isSkillConvertFromKey(rawFrom)) {
     // 技能等级转模来源：五大类技能等级（与后端 normalizeConvert 白名单对齐）
     from = rawFrom
@@ -1063,7 +940,7 @@ function normalizeConvert(value: unknown): BuffEffect['convert'] {
   }
 
   const capRaw = entry.cap
-  const defaultBaseRaw = entry.defaultBase
+  const panelSource = convertPanelSource(entry.panelSource, from, String(note ?? ''), legacy?.panelSource)
   const initialBaseRaw = entry.initialBase
   const ratioLevelRaw = entry.ratioLevelSource
   const ratioPercentPerLevelRaw = entry.ratioPercentPerLevel
@@ -1095,8 +972,6 @@ function normalizeConvert(value: unknown): BuffEffect['convert'] {
         }
       : {}),
     cap: capRaw == null || capRaw === '' ? null : readNumber(capRaw),
-    defaultBase:
-      defaultBaseRaw == null || defaultBaseRaw === '' ? null : readNumber(defaultBaseRaw),
     initialBase:
       initialBaseRaw == null || initialBaseRaw === '' ? 0 : readNumber(initialBaseRaw),
   }
@@ -1110,7 +985,7 @@ function normalizeElementFilter(value: unknown): BuffEffect['elementFilter'] {
   return 'all'
 }
 
-export function normalizeBuffEffect(value: unknown): BuffEffect | null {
+export function normalizeBuffEffect(value: unknown, blockNote = ''): BuffEffect | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const entry = value as Record<string, unknown>
   if (findRetiredSkillField(entry)) return null
@@ -1131,6 +1006,8 @@ export function normalizeBuffEffect(value: unknown): BuffEffect | null {
     scope: legacyScope,
     groupId: typeof entry.groupId === 'string' ? entry.groupId : undefined,
     applyTarget: normalizeApplyTarget(entry.applyTarget),
+    singleTeammateOnly: entry.singleTeammateOnly === true,
+    singleGroup: typeof entry.singleGroup === 'string' ? entry.singleGroup.trim() : undefined,
     applySituation: normalizeApplySituation(entry.applySituation),
     applyProfession:
       entry.applyProfession == null || String(entry.applyProfession).trim() === ''
@@ -1170,7 +1047,7 @@ export function normalizeBuffEffect(value: unknown): BuffEffect | null {
       if (!Number.isFinite(n)) return 1
       return Math.max(0, n)
     })(),
-    convert: normalizeConvert(entry.convert),
+    convert: normalizeConvert(entry.convert, blockNote || entry.note),
     enabledDefault: entry.enabledDefault === false ? false : true,
     note: typeof entry.note === 'string' ? entry.note : '',
   })
@@ -1206,10 +1083,10 @@ export function normalizeBuffEffect(value: unknown): BuffEffect | null {
   return effect
 }
 
-export function normalizeBuffEffects(value: unknown, hasProvider = true): BuffEffect[] {
+export function normalizeBuffEffects(value: unknown, hasProvider = true, blockNote = ''): BuffEffect[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((item: unknown): BuffEffect[] => {
-    const effect = normalizeBuffEffect(item)
+    const effect = normalizeBuffEffect(item, blockNote)
     if (!effect) return []
     const legacy = item as Record<string, unknown>
     // 待补效果不参与「仅对队友」拆分，避免自身副本被清成通用增益。
@@ -1275,7 +1152,7 @@ export function normalizeBuffEffectBlocks(value: unknown, hasProvider = true): B
         id: typeof entry.id === 'string' && entry.id ? entry.id : `blk-${index}`,
         name: typeof entry.name === 'string' && entry.name ? entry.name : `效果块 ${index + 1}`,
         note: typeof entry.note === 'string' ? entry.note : '',
-        effects: normalizeBuffEffects(entry.effects, hasProvider),
+        effects: normalizeBuffEffects(entry.effects, hasProvider, typeof entry.note === 'string' ? entry.note : ''),
         enabledDefault: entry.enabledDefault === false ? false : true,
       })
     })
@@ -1295,7 +1172,7 @@ export function packFromBlocks(blocks: BuffEffectBlock[]): AgentMindscapeRankBuf
   const effectBlocks = blocks.map((block) =>
     createEmptyBuffEffectBlock({
       ...block,
-      effects: normalizeBuffEffects(block.effects),
+      effects: normalizeBuffEffects(block.effects, true, block.note),
     }),
   )
   const effects = flattenEffectBlocks(effectBlocks)
@@ -1367,19 +1244,28 @@ const APPLY_SITUATION_LABELS: Record<string, string> = {
   non_stagger: '非失衡期',
 }
 
+/** 只展示结算给出的数值，避免在选择器和流程里重复推算。 */
+export function formatConvertDetail(effect: BuffEffect, parameters?: ResolvedEffectParameters): string {
+  const base = parameters?.convertBase
+  const cv = effect.convert
+  if (!cv || !base || !parameters) return '转模来源待解析'
+  const label = CONVERT_FROM_OPTIONS.find(item => item.id === cv.from)?.label ?? cv.from
+  const source = base.stage === 'skillLevel' ? '' : base.stage === 'preConvert' ? '局内转模前' : '局外'
+  if (base.value == null) return `${source}${label}未知，未生效`
+  const value = formatCalcDecimal(base.value)
+  const input = cv.initialBase ? `max(0, ${value} − ${formatCalcDecimal(cv.initialBase)})` : value
+  const cap = base.cap == null ? '' : `（上限 ${formatCalcDecimal(Math.abs(base.cap))}）`
+  return `${source}${label} ${input} × ${formatCalcDecimal(base.ratioPercent)}% → ${formatCalcDecimal(parameters.amount)}${cap}`
+}
+
 function convertSourceAttrLabel(convert: BuffEffectConvert): string {
-  const source =
-    convert.panelSource === 'final'
-      ? '局内'
-      : convert.panelSource === 'manual'
-        ? '自行'
-        : '局外'
+  const source = convert.panelSource === 'final' ? '局内' : '局外'
   const from =
     CONVERT_FROM_OPTIONS.find((item) => item.id === convert.from)?.label ?? convert.from
   return `${source}·${from}`
 }
 
-/** 转模说明：如「自行·等级转模120%」「局外·生命转模30%（初始50）」 */
+/** 转模说明：如「局外·等级转模120%」「局外·生命转模30%（初始50）」 */
 export function convertSummaryLabel(convert: BuffEffectConvert | null | undefined): string {
   if (!convert) return '转模'
   const initial =

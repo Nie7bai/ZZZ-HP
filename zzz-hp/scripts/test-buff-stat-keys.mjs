@@ -8,7 +8,12 @@
  *
  * 运行：npm run test:buff-stat-keys
  */
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import ts from 'typescript'
+import { fixedStatKeys } from '../../zzz-hp-backend/src/shared/damageZoneRegistry.js'
 import {
+  convertEffect,
   fixedEffect,
   makePanel,
   makePanelCtx,
@@ -18,6 +23,7 @@ import {
 import {
   effectsToFlatMods,
   flatModsToEffects,
+  resolveConvertValue,
   resolveEffectsToMods,
 } from '../src/utils/buffEffect.ts'
 import {
@@ -52,6 +58,14 @@ function check(name, ok, detail = '') {
 const finite = (value) => typeof value === 'number' && Number.isFinite(value)
 const fieldKeys = BUFF_STAT_FIELDS.map((field) => field.key)
 
+// 用独立声明核对登记表。仅比较总数无法发现漏掉一项、又误加另一项的情况。
+const types = readFileSync(new URL('../src/types/calculator.ts', import.meta.url), 'utf8')
+const modifiers = ts.createSourceFile('calculator.ts', types, ts.ScriptTarget.Latest).statements
+  .find(node => ts.isInterfaceDeclaration(node) && node.name.text === 'BuffStatModifiers')
+assert.ok(modifiers, '缺少增益字段声明')
+const declaredKeys = modifiers.members.map(member => member.name.text).filter(key => key !== 'custom')
+assert.deepEqual([...fixedStatKeys].sort(), declaredKeys.sort(), '固定字段登记必须与增益字段类型逐项一致')
+
 console.log('\n[1] 「零表」覆盖所有可配增益字段')
 {
   const zero = resolveEffectsToMods([], {})
@@ -66,7 +80,18 @@ console.log('\n[2] 每个可配字段都能通过效果解析生效')
 {
   const bad = []
   for (const key of fieldKeys) {
-    const mods = resolveEffectsToMods([fixedEffect(`eff-${key}`, key, 30)], {})
+    const effects = [fixedEffect(`eff-${key}`, key, 30)]
+    const options = key === 'sharpenDmgBonus'
+      ? { ctx: { damageKind: 'direct', directSubKind: 'sharpen' } }
+      : {}
+    const mods = resolveEffectsToMods(effects, options)
+    if (key === 'sharpenDmgBonus') {
+      assert.equal(resolveEffectsToMods(effects, {})[key], 0, '锐化增伤不能写入通用面板')
+      for (const directSubKind of ['normal', 'pierce']) {
+        const other = resolveEffectsToMods(effects, { ctx: { damageKind: 'direct', directSubKind } })
+        assert.equal(other[key], 0, `锐化增伤不能写入 ${directSubKind}`)
+      }
+    }
     if (mods[key] !== 30) bad.push(`${key}=${mods[key]}`)
   }
   check('每个字段都能被 fixed 效果写入 30', bad.length === 0, bad.join(', ') || '全部命中')
@@ -403,10 +428,10 @@ console.log('\n[9] 异常掌控是唯一保留整数的属性（舍弃小数，�
     Number.isInteger(externalFromAffixes.anomalyControl),
     `${externalFromAffixes.anomalyControl}`,
   )
-  // 对照：能量回复效率**不**取整（只有异常掌控保留整数）；1.2 + 1.2×8% = 1.296 → 两位 1.3
+  // 对照：能量回复效率走面板统一精度，1.2 × 1.08 = 1.296。
   check(
-    '能量回复效率不取整（1.296 → 1.3，而不是 1）',
-    Math.abs(externalFromAffixes.energyRegen - 1.3) < 1e-9,
+    '能量回复效率保留 1.296',
+    externalFromAffixes.energyRegen === 1.296,
     `${externalFromAffixes.energyRegen}`,
   )
 
@@ -436,14 +461,17 @@ console.log('\n[9] 异常掌控是唯一保留整数的属性（舍弃小数，�
   const plain = computeFinalPanel(makePanel({ anomalyControl: 255 }), makePanelCtx()).finalPanel
   check('本来就是整数 255 → 仍 255', plain.anomalyControl === 255, `${plain.anomalyControl}`)
 
-  // 转模输入因此永远是整数：209.76 这种值不可能再出现
-  const dirty = 209.76
-  const clean = Math.floor(dirty)
-  check(
-    '转模输入不再带小数（209.76 → 209，输出 0.7 倍后只有一位小数）',
-    Number.isInteger(clean) && Math.abs(((clean - 155) * 70) / 100 - 37.8) < 1e-9,
-    `${clean} → ${((clean - 155) * 70) / 100}`,
-  )
+  // 取真实面板结果送入转模，避免测试自己取整、自己折算。
+  const effect = convertEffect('control-crit', 'critRate', {
+    from: 'anomalyControl', panelSource: 'final', initialBase: 155, ratioPercent: 70,
+  })
+  const panel = computeFinalPanel(makePanel({ anomalyControl: 209.76 }), makePanelCtx()).finalPanel
+  check('异常掌控 209.76 取整后再折算，超过门槛的 54 点增加 37.8 暴击率',
+    panel.anomalyControl === 209 && Math.abs(resolveConvertValue(effect, panel) - 37.8) < 1e-9)
+  for (const [anomalyControl, expected] of [[154, 0], [155, 0], [156, 0.7]]) {
+    check(`异常掌控 ${anomalyControl} 的转模结果为 ${expected}`,
+      resolveConvertValue(effect, { anomalyControl }) === expected)
+  }
 }
 
 console.log(`\n${failed ? `❌ ${failed} failed, ${passed} passed` : `✅ all passed（${passed}）`}`)

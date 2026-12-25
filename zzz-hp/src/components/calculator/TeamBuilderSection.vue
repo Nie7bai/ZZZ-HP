@@ -22,6 +22,7 @@ const props = defineProps<{
   skillTalentLevelsByAgent?: Record<string, import('@/utils/skillTalentLevels').SkillTalentLevels>
   finalPanelPreview?: PanelStats | null
   finalPanelToken?: string
+  trialDiscs?: import("@/utils/discTrial").DiscTrial
   resolveFinalPanel?: (external: PanelStats) => PanelStats | null
 }>()
 
@@ -60,7 +61,7 @@ function updateSlotRefine(index: number, value: number) {
 <template>
   <section id="damage-team" class="section-card agent-section damage-anchor">
     <header class="section-header">
-      <h2>
+      <h2 class="calc-peer-title">
         代理人
         <InfoTip
           label="代理人选择说明"
@@ -98,6 +99,7 @@ function updateSlotRefine(index: number, value: number) {
       :skill-talent-levels-by-agent="skillTalentLevelsByAgent"
       :final-panel-preview="finalPanelPreview"
       :final-panel-token="finalPanelToken"
+      :trial-discs="trialDiscs"
       :resolve-final-panel="resolveFinalPanel"
       @confirm="emit('confirmImport', $event)"
       @update:active-panel-source="(agentId, kind) => emit('update:activePanelSource', agentId, kind)"

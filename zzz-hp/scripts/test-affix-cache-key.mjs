@@ -1,3 +1,4 @@
+import { resolveFlow } from '../src/utils/resolvedHit.ts'
 /**
  * 缓存键缺陷回归：affixCountsCacheKey 必须覆盖 AffixCounts 全部字段。
  *
@@ -8,6 +9,7 @@
  * 运行：npx vite-node scripts/test-affix-cache-key.mjs
  */
 import { readFileSync } from 'node:fs'
+import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 
 import {
   createEmptyAffixCounts,
@@ -15,7 +17,10 @@ import {
   fillPanelStatsDefaults,
 } from '../src/types/calculatorPanel.ts'
 import { createEmptyAgentBasePanel } from '../src/utils/calculatorUi.ts'
-import { buildOptimalEvalContext, evaluateAffixCounts } from '../src/utils/optimalAffixAlloc.ts'
+import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
+import { buildOptimalEvalContext, evaluateAffixCounts, evaluateAffixCountsWithCacheInfo } from '../src/utils/optimalAffixAlloc.ts'
+import { collectAllBuffEffects, createEmptyMultiSlotBuffSelection, setBuffEffectEnabled } from '../src/utils/panelBuffCalc.ts'
+import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
 
 let failed = 0
 let passed = 0
@@ -30,7 +35,12 @@ function check(name, ok, detail = '') {
   }
 }
 
-const ctx = buildOptimalEvalContext({
+const { hits } = resolveFlow({
+  teamSlots: [{ agentId: 'fengyu' }],
+  slots: [{ prepared: [{id:'p', skillId:'def', skillSource:'custom'}], flow: [{id:'f', preparedId:'p', count:1, critMode:'expected', staggerPhase:'stagger'}] }],
+  findSkill: () => ({id:'def',name:'防御回归',source:'custom',agentId:'fengyu',damageType:'sharpen',skillTypes:['basic'],multiplierMode:'fixed',baseMult:100}),
+})
+const smallInput = {
   isMb: false,
   // 锋御：直伤基础伤害取防御力，defFlat/defPercent 直接影响伤害
   isFengYu: true,
@@ -78,10 +88,11 @@ const ctx = buildOptimalEvalContext({
     staggerMultiplier: 1.5,
     specialMultiplier: 1,
   },
-  baseDamageSource: 'def',
+
   skillContext: { element: '电', staggerPhase: 'stagger', damageKind: 'direct' },
-  hits: undefined,
-})
+  hits,
+}
+const ctx = buildOptimalEvalContext(smallInput)
 
 console.log('\n[锋御防御副词条缓存键]')
 
@@ -137,6 +148,41 @@ check('有基准再评估的面板也不得被推导面板顶掉',
   evalWithBase2.external.def === evalWithBase1.external.def,
   `${evalWithBase2.external.def} vs ${evalWithBase1.external.def}`)
 
+// 队友转模取自己的局内面板。主槽的装备和开关都没变，只切换来源槽的局外面板或自用效果。
+{
+  const fixture = eventFixture({
+    damageType: 'normal', skillDefinition: { multiplierMode: 'fixed', baseMult: 100 }, sourceSlot: 1,
+    effects: [
+      createEmptyBuffEffect({ id: 'own', applyTarget: 'self', stat: 'atk', value: 500, enabledDefault: true }),
+      createEmptyBuffEffect({ id: 'team', applyTarget: 'team', kind: 'convert', stat: 'dmgBonus', enabledDefault: true,
+        convert: { from: 'atk', panelSource: 'final', ratioPercent: 10, initialBase: 0, cap: null } }),
+    ],
+  })
+  const source = collectAllBuffEffects({ ...fixture.panelContext, mainSlotIndex: 1 }).find(item => item.effect.stat === 'atk').effect
+  const results = []
+  for (const [atk, enabled] of [[2000, true], [2500, true], [2500, false], [2000, true]]) {
+    const selection = createEmptyMultiSlotBuffSelection()
+    setBuffEffectEnabled(selection, 1, source.id, source.applyTarget, enabled)
+    const power = { ...fixture.panels.power, atk }
+    const input = eventRuntimeInput(fixture, { contextInput: { slotBuffSelections: selection } })
+    const candidate = buildOptimalEvalContext({
+      ...input.contextInput, slotExternalPanels: { 0: fixture.panels.owner, 1: power },
+    })
+    const result = evaluateAffixCountsWithCacheInfo(candidate, countsA)
+    const repeat = evaluateAffixCountsWithCacheInfo(candidate, countsA)
+    const runtime = createBuffCalculationRuntime(eventRuntimeInput(fixture, {
+      contextInput: { slotBuffSelections: selection, activeSlotPanels: { ...fixture.panels, power } },
+    }))
+    const expected = fixture.hits.reduce((sum, hit) => sum + runtime.getHitDetail(hit).evaluation.total, 0)
+    check(`转模来源攻击 ${atk}、自身加成 ${enabled} 的首次与复用结果均符合正式计算`,
+      !result.cacheHit && repeat.cacheHit && result.value === repeat.value && result.value.grandTotal === expected,
+      `${result.value.grandTotal} vs ${expected}`)
+    results.push(result.value.grandTotal)
+  }
+  check('转模来源的面板和开关都能改变伤害，换回原状态恢复原值',
+    results[0] < results[1] && results[0] === results[2] && results[0] === results[3], results.join(' → '))
+}
+
 /**
  * 评估缓存键**不得**把上下文签名原文（几 MB）拼进去。
  *
@@ -167,63 +213,15 @@ const fillerAgents = Array.from({ length: 1500 }, (_, i) => ({
   basePanel: { ...createEmptyAgentBasePanel(), hp: 9000 + i, atk: 800 + i },
   extraPadding: 'x'.repeat(200),
 }))
-const fengyuDoc = {
-  id: 'fengyu',
-  name: '锋御测试',
-  element: '电',
-  profession: '锋御',
-  basePanel: {
-    ...createEmptyAgentBasePanel(),
-    hp: 9000,
-    atk: 800,
-    def: 700,
-    critRate: 5,
-    critDmg: 50,
-    anomalyControl: 100,
-    energyRegen: 120,
-    directDmgMult: 100,
-  },
-}
-const noBangboo = {
-  id: 'none',
-  name: '未选择',
-  avatar_image: null,
-  effects: [],
-  refinementEffects: [],
-  fixedMods: {},
-  refinementMods: [],
-}
-const enemyStub = {
-  level: 60,
-  defense: 952.8,
-  resistanceType: 'normal',
-  vulnerableMultiplier: 1,
-  staggerMultiplier: 1.5,
-  specialMultiplier: 1,
-}
 const ctxBig = buildOptimalEvalContext({
-  isMb: false,
-  isFengYu: true,
-  teamSlots: [
-    { agentId: 'fengyu', wengineId: 'none', twoPieceDriveDiscId: 'none', fourPieceDriveDiscId: 'none' },
-  ],
-  agents: [fengyuDoc, ...fillerAgents],
-  wengines: [],
-  bangboo: noBangboo,
-  bangbooRefine: 1,
-  driveDiscs: [],
-  mainSlotIndex: 0,
-  driveDiscMainStats: createDefaultAffixDriveDiscMainStats(),
-  enemyInput: enemyStub,
-  baseDamageSource: 'def',
-  skillContext: { element: '电', staggerPhase: 'stagger', damageKind: 'direct' },
-  hits: undefined,
+  ...smallInput,
+  agents: [...smallInput.agents, ...fillerAgents],
 })
 
 /**
  * 判据用「大文档 / 小文档」的**相对**开销，而不是绝对毫秒：
  * 文档大 1500 倍时，若每次评估都要把签名拼进键，开销会跟着一起涨；
- * 换成短 id 后两边都是常数，比值接近 1。绝对阈值会随机器波动，比值不会。
+ * 换成短 id 后两边都是常数，比值接近 1。交替测量并取中位数，减少调度或 GC 对单轮计时的影响。
  */
 function perCallMsOf(ctxToMeasure) {
   const counts = { ...createEmptyAffixCounts(), defPercent: 7 }
@@ -234,8 +232,16 @@ function perCallMsOf(ctxToMeasure) {
   return (performance.now() - t) / calls
 }
 
-const perCallSmall = perCallMsOf(ctx)
-const perCallBig = perCallMsOf(ctxBig)
+const smallSamples = []
+const bigSamples = []
+for (let round = 0; round < 5; round++) {
+  if (round % 2 === 0) smallSamples.push(perCallMsOf(ctx))
+  bigSamples.push(perCallMsOf(ctxBig))
+  if (round % 2 === 1) smallSamples.push(perCallMsOf(ctx))
+}
+const median = samples => samples.sort((a, b) => a - b)[Math.floor(samples.length / 2)]
+const perCallSmall = median(smallSamples)
+const perCallBig = median(bigSamples)
 const ratio = perCallBig / Math.max(perCallSmall, 1e-6)
 
 check(

@@ -4,8 +4,11 @@ import type {
   AgentPanelSourceKind,
 } from '@/types/damageCalcHistory'
 import type { CharacterAttrKey } from '@/types/calculator'
-import type { PanelStats } from '@/types/calculatorPanel'
-import { fillPanelStatsDefaults, isPlaceholderExternalPanel } from '@/types/calculatorPanel'
+import type { AffixCounts, PanelStats } from '@/types/calculatorPanel'
+import {
+  fillPanelStatsDefaults, isPlaceholderExternalPanel, normalizeBlankAffixCounts,
+  normalizeAffixDriveDiscMainStats,
+} from '@/types/calculatorPanel'
 import { applyImportedConvertBaked } from '@/utils/panelImportConvertBaked'
 
 /**
@@ -171,7 +174,7 @@ export function writePanelSource(
   },
 ): AgentPanelSources {
   const base = sources ?? createAgentPanelSources()
-  const provenance = { ...(base.provenance ?? {}) }
+  const provenance = { ...base.provenance }
   // 只有真的发生「导入」才记时间：按角色基础面板兜底生成的那份不盖时间戳
   if (meta?.importedAt) {
     if (kind === 'imported') provenance.importedAt = meta.importedAt
@@ -202,6 +205,8 @@ export function setActivePanelSource(
   return { ...base, active: kind }
 }
 
+export { normalizeBlankAffixCounts } from '@/types/calculatorPanel'
+
 /** 词条数 / 4-5-6 主属性：只服务「词条导入」这一路，跟着那份来源存 */
 export function writeAffixInputsIntoSource(
   sources: AgentPanelSources | undefined,
@@ -209,7 +214,7 @@ export function writeAffixInputsIntoSource(
 ): AgentPanelSources {
   const base = sources ?? createAgentPanelSources()
   const next: AgentPanelSources = { ...base }
-  if (inputs.affixCounts) next.affixCounts = inputs.affixCounts
+  if (inputs.affixCounts) next.affixCounts = normalizeBlankAffixCounts(inputs.affixCounts)
   if (inputs.affixDriveDiscMainStats) next.affixDriveDiscMainStats = inputs.affixDriveDiscMainStats
   return next
 }
@@ -235,26 +240,29 @@ export function migrateLegacyPanelIntoSource(
 
 /** 老结构整表归位：一份面板 + 槽位级词条数/主属性 → 双来源 */
 export function migrateLegacyPanelsToSources(input: {
-  legacyPanels?: Record<string, PanelStats> | null
+  slotPanels?: SchemePanelShape['slotPanels']
+  legacyPanels?: SchemePanelShape['anomalySlotPanels'] | null
   panelCalcMode?: string | null
-  teamSlots?: Array<{
-    agentId?: string
-    affixCounts?: AgentPanelSources['affixCounts']
-    affixDriveDiscMainStats?: AgentPanelSources['affixDriveDiscMainStats']
-  }> | null
+  teamSlots?: SchemePanelShape['teamSlots']
 }): Record<string, AgentPanelSources> {
-  const next: Record<string, AgentPanelSources> = {}
+  const next = { ...input.slotPanels }
+  const field = input.panelCalcMode === 'affix' ? 'affixDerivedPanel' : 'importedPanel'
   for (const [agentId, panel] of Object.entries(input.legacyPanels ?? {})) {
-    if (!panel) continue
-    next[agentId] = migrateLegacyPanelIntoSource(undefined, panel, input.panelCalcMode)
+    const current = next[agentId]
+    if (!panel || current?.[field]) continue
+    const legacy = migrateLegacyPanelIntoSource(undefined, panel, input.panelCalcMode)
+    next[agentId] = {
+      ...legacy, ...current,
+      active: current?.importedPanel || current?.affixDerivedPanel ? current.active : legacy.active,
+    }
   }
   for (const slot of input.teamSlots ?? []) {
     const agentId = slot?.agentId
-    if (!agentId) continue
-    if (!slot.affixCounts && !slot.affixDriveDiscMainStats) continue
+    if (!agentId || (!slot.affixCounts && !slot.affixDriveDiscMainStats)) continue
+    const { affixCounts, affixDriveDiscMainStats } = affixInputsForAgent(next, agentId, slot)
     next[agentId] = writeAffixInputsIntoSource(next[agentId], {
-      affixCounts: slot.affixCounts,
-      affixDriveDiscMainStats: slot.affixDriveDiscMainStats,
+      affixCounts,
+      affixDriveDiscMainStats: affixDriveDiscMainStats && normalizeAffixDriveDiscMainStats(affixDriveDiscMainStats),
     })
   }
   return next
@@ -297,8 +305,8 @@ export interface SchemePanelShape {
 /** 方案（新结构或老结构）→ 双来源记录。老结构按 `panelCalcMode` 归位。 */
 export function schemeSlotPanels(scheme: SchemePanelShape | null | undefined): Record<string, AgentPanelSources> {
   if (!scheme) return {}
-  if (scheme.slotPanels) return scheme.slotPanels
   return migrateLegacyPanelsToSources({
+    slotPanels: scheme.slotPanels,
     legacyPanels: scheme.anomalySlotPanels,
     panelCalcMode: scheme.panelCalcMode,
     teamSlots: scheme.teamSlots,

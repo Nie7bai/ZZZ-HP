@@ -84,7 +84,7 @@ test('采集待确认段按预览候选和旧值写入，选中的采集段不�
   }
   const selectedId = stableSkillId(agent.id, 'r7-auto', '伤害倍率')
   const baseRow = {
-    agent_id: agent.id, name: '普通攻击：专项', damage_type: 'direct', skill_types: '["basic"]',
+    agent_id: agent.id, name: '普通攻击：专项', damage_type: 'normal', skill_types: '["basic"]',
     base_mult: 100, multiplier_correction_percent: 70, is_polar_disorder: 0, mult_source: 'nanoka',
     damage_percentage: 10000, damage_percentage_growth: 0,
     intrinsic_multipliers: '{"settlementDmgMult":0}',

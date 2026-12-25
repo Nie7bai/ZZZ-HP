@@ -175,7 +175,6 @@ try {
   check('上下文冻结增益覆盖，保存读回后仍与当前对象隔离', () => {
     const source = buildSkillFlowDamageAnalysis({ ...fixture, slotCount: 2 })
     source.lines[0].hit.buffOverride = {
-      disabledBlockIds: ['block'],
       disabledEffectIds: ['effect'],
       stacksByEffectId: { stack: 2 },
       convertInputsByEffectId: { conversion: 3 },
@@ -184,7 +183,7 @@ try {
       const captured = captureSkillFlowDamageSnapshot(source, ['a', 'b'])
       source.lines[0].hit.buffOverride.disabledEffectIds.push('later')
       source.lines[0].hit.buffOverride.stacksByEffectId.stack = 5
-      assert.deepEqual(captured.lines[0].context.buffOverride.disabledEffectIds, ['effect'])
+      assert.deepEqual(captured.lines[0].context.buffOverride, { disabledEffectIds: ['effect'], stacksByEffectId: { stack: 2 } })
       assert.equal(captured.lines[0].context.buffOverride.stacksByEffectId.stack, 2)
       saveSkillFlowDamageRecords([{ ...before, snapshot: captured }])
       const loaded = loadSkillFlowDamageRecords()[0].snapshot.lines[0].context
@@ -194,6 +193,19 @@ try {
     } finally {
       delete source.lines[0].hit.buffOverride
     }
+  })
+  check('历史块禁用可在原记录追溯，重新生成快照只保留逐效果例外', () => {
+    const original = structuredClone(before.snapshot)
+    const override = original.lines[0].context.buffOverride
+    override.disabledBlockIds = ['historical-block']
+    override.disabledEffectIds = ['effect']
+    const loaded = normalizeSkillFlowDamageSnapshot(original, before.team)
+    assert.deepEqual(loaded.lines[0].context.buffOverride, override)
+    const view = buildSkillFlowDamageAnalysisFromSnapshot(loaded)
+    assert.equal(view.total, before.team)
+    const current = captureSkillFlowDamageSnapshot(view, loaded.agentIds)
+    assert.deepEqual(current.lines[0].context.buffOverride, { disabledEffectIds: ['effect'], stacksByEffectId: {} })
+    assert.deepEqual(loaded.lines[0].context.buffOverride.disabledBlockIds, ['historical-block'])
   })
   check('旧快照和损坏上下文保留原始数值，不猜配逐段涨跌', () => {
     const old = structuredClone(before)
@@ -215,6 +227,23 @@ try {
     assert.equal(loaded.lines[0].context, undefined)
     assert.equal(loaded.lines[0].total, 10)
     assert.ok(loaded.lines[1].context)
+  })
+  check('空号或缺号的历史片段保存读回后不与自身配对，同招式的健康行仍匹配', () => {
+    for (const key of ['flowEntryId', 'hitId']) {
+      for (const value of ['', '  ', undefined]) {
+        const damaged = structuredClone(before)
+        damaged.snapshot.lines[0].context[key] = value
+        saveSkillFlowDamageRecords([damaged])
+        const [loaded] = loadSkillFlowDamageRecords()
+        assert.equal(loaded.snapshot.lines[0].total, 10)
+        assert.equal(loaded.snapshot.lines[0].context, undefined)
+        const segments = compareSkillFlowDamageRecords(loaded, loaded).skill.find(
+          (row) => row.id === JSON.stringify(['a', 'direct']),
+        ).skill.segments
+        assert.deepEqual(segments.map(({ baseline, comparison }) => [baseline?.index, comparison?.index]),
+          [[0, undefined], [1, 1], [undefined, 0]])
+      }
+    }
   })
   check('同名同状态但身份不同或重复时保留两侧，避免按数值硬配', () => {
     const unrelated = structuredClone(before)
@@ -803,6 +832,7 @@ try {
       assert.ok(mounted.one('.sf-record-total').textContent.includes('+90'))
       assert.equal(mounted.one('[aria-label="招式数量差异"]'), null)
     })
+    await mounted.clickText('[aria-label="构成维度"] button', '伤害类型')
     await mounted.clickLabel('筛选伤害类型：乱流')
     await mounted.clickText('.sf-stats-lift-actions button', '记录')
     check('筛选后记录仍保存完整全队，不保存筛选子集', () => {

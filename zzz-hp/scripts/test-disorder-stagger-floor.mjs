@@ -143,7 +143,7 @@ check(
 /** 只对紊乱生效：直伤事件带同一个下限也不抬 */
 const directEvent = computeDamageResult(
   makeInput({
-    eventDamageType: 'direct',
+    eventDamageType: 'normal',
     anomalySubKind: 'attributeAnomaly',
     staggerPhase: 'normal',
     combatDisorderStaggerFloor: 140,
@@ -153,7 +153,7 @@ check(
   '直伤事件不受紊乱下限影响',
   directEvent.staggerMultiplier === 1 &&
     directEvent.directDamageExpected === computeDamageResult(makeInput({
-      eventDamageType: 'direct',
+      eventDamageType: 'normal',
       anomalySubKind: 'attributeAnomaly',
       staggerPhase: 'normal',
     })).directDamageExpected,

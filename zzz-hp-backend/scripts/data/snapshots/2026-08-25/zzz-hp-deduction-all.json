@@ -42,7 +42,7 @@
       "room": "STAGE 01",
       "weakness": "火属性、冰属性",
       "resistance": "物理",
-      "boss_image": "/boss_image/彷徨猎手.png",
+      "boss_image": "/boss_image/12.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -76,7 +76,7 @@
       "room": "1-1",
       "weakness": "物理、火属性",
       "resistance": "电",
-      "boss_image": "/boss_image/秉火领颂.webp",
+      "boss_image": "/boss_image/Monster_FlameCantor.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -93,7 +93,7 @@
       "room": "1-2",
       "weakness": "物理、火属性",
       "resistance": null,
-      "boss_image": "/boss_image/秽息原牲.webp",
+      "boss_image": "/boss_image/Monster_MiasmaSpawn.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -110,7 +110,7 @@
       "room": "1-2",
       "weakness": "物理、火属性",
       "resistance": "冰、风",
-      "boss_image": "/boss_image/牲鬼·卫律使者.webp",
+      "boss_image": "/boss_image/Monster_CovenantGuardian.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -127,7 +127,7 @@
       "room": "1-3",
       "weakness": "冰属性、以太",
       "resistance": null,
-      "boss_image": "/boss_image/铁道地精.webp",
+      "boss_image": "/boss_image/Monster_GoblinMetro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -161,7 +161,7 @@
       "room": "STAGE 02",
       "weakness": "物理、冰属性、风属性",
       "resistance": "电",
-      "boss_image": "/boss_image/魇缚者·叶释渊.png",
+      "boss_image": "/boss_image/13.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -178,7 +178,7 @@
       "room": "2-1",
       "weakness": "火属性、以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽息蚀者·阿瓦鲁斯.webp",
+      "boss_image": "/boss_image/Monster_Avarus.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -195,7 +195,7 @@
       "room": "2-1",
       "weakness": "火属性、以太",
       "resistance": null,
-      "boss_image": "/boss_image/颂礼赞者.webp",
+      "boss_image": "/boss_image/Monster_HymnistWar.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -246,7 +246,7 @@
       "room": "2-2",
       "weakness": "物理、电属性",
       "resistance": "以太",
-      "boss_image": "/boss_image/牲鬼·凶魁愚者.webp",
+      "boss_image": "/boss_image/Monster_HereticHunter.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -263,7 +263,7 @@
       "room": "2-3",
       "weakness": "物理、风属性",
       "resistance": null,
-      "boss_image": "/boss_image/魁梧施虐者.webp",
+      "boss_image": "/boss_image/Monster_ThugBulkyAbuser.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -280,7 +280,7 @@
       "room": "2-3",
       "weakness": "物理、风属性",
       "resistance": "以太",
-      "boss_image": "/boss_image/秽蚀·暗渊惩戒者.webp",
+      "boss_image": "/boss_image/Monster_MiasmaHugoSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -297,7 +297,7 @@
       "room": "结局1 · 叛律孤歌·薇斯珀",
       "weakness": "风属性、以太",
       "resistance": "冰、火",
-      "boss_image": "/boss_image/叛律孤歌·薇斯珀.png",
+      "boss_image": "/boss_image/15.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -331,7 +331,7 @@
       "room": "结局1 · 3-1",
       "weakness": "火属性、冰属性",
       "resistance": "电",
-      "boss_image": "/boss_image/赫由托.webp",
+      "boss_image": "/boss_image/Monster_Hayyot.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -348,7 +348,7 @@
       "room": "结局1 · 3-2",
       "weakness": "物理、电属性",
       "resistance": "火",
-      "boss_image": "/boss_image/「卫士Ⅱ型」.webp",
+      "boss_image": "/boss_image/Monster_GuardianPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -365,7 +365,7 @@
       "room": "结局1 · 3-2",
       "weakness": "物理、电属性",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽蚀·「捷足巡游者」.webp",
+      "boss_image": "/boss_image/Monster_MiasmaLightfootRover.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -382,7 +382,7 @@
       "room": "结局1 · 3-3",
       "weakness": "物理、以太",
       "resistance": null,
-      "boss_image": "/boss_image/赫斯克龙.webp",
+      "boss_image": "/boss_image/Monster_Huskron.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -399,7 +399,7 @@
       "room": "结局1 · 3-3",
       "weakness": "物理、以太",
       "resistance": null,
-      "boss_image": "/boss_image/秽息原牲.webp",
+      "boss_image": "/boss_image/Monster_MiasmaSpawn.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -416,7 +416,7 @@
       "room": "结局1 · 3-3",
       "weakness": "物理、以太",
       "resistance": "火",
-      "boss_image": "/boss_image/秽息行者·蝎骸.webp",
+      "boss_image": "/boss_image/Monster_Chelonethid.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -433,7 +433,7 @@
       "room": "结局1 · 3-4",
       "weakness": "物理、火属性",
       "resistance": null,
-      "boss_image": "/boss_image/秽息残兵·盾卫.webp",
+      "boss_image": "/boss_image/Monster_MiasmaWalkerGuardJaeger.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -450,7 +450,7 @@
       "room": "结局1 · 3-4",
       "weakness": "物理、火属性",
       "resistance": null,
-      "boss_image": "/boss_image/秽息残兵·炮手.webp",
+      "boss_image": "/boss_image/Monster_MiasmaWalkerGrenadierJaeger.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -467,7 +467,7 @@
       "room": "结局1 · 3-4",
       "weakness": "物理、火属性",
       "resistance": "以太",
-      "boss_image": "/boss_image/秽蚀·多佩冈亚·「变节者」.webp",
+      "boss_image": "/boss_image/Monster_MiasmaIsoldeSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -484,7 +484,7 @@
       "room": "结局2 · 太初梦魇·「始主」",
       "weakness": "物理",
       "resistance": "冰、以太",
-      "boss_image": "/boss_image/太初梦魇·「始主」.png",
+      "boss_image": "/boss_image/14.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -501,7 +501,7 @@
       "room": "结局2 · 3-1",
       "weakness": "火属性、电属性",
       "resistance": "以太",
-      "boss_image": "/boss_image/重装炮手.webp",
+      "boss_image": "/boss_image/Monster_HeavyFirepower.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -518,7 +518,7 @@
       "room": "结局2 · 3-1",
       "weakness": "火属性、电属性",
       "resistance": "以太",
-      "boss_image": "/boss_image/秽蚀·「骇鸟」.webp",
+      "boss_image": "/boss_image/Monster_MiasmaTerrorBird.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -535,7 +535,7 @@
       "room": "结局2 · 3-2",
       "weakness": "物理、电属性",
       "resistance": "冰",
-      "boss_image": "/boss_image/多佩冈亚·波可娜.webp",
+      "boss_image": "/boss_image/Monster_Doppelganger_Pulchra.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -552,7 +552,7 @@
       "room": "结局2 · 3-2",
       "weakness": "物理、电属性",
       "resistance": "以太",
-      "boss_image": "/boss_image/缄枢.webp",
+      "boss_image": "/boss_image/Monster_BlackMazingerGoldenBomb.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -569,7 +569,7 @@
       "room": "结局2 · 3-3",
       "weakness": "风属性、以太",
       "resistance": "电",
-      "boss_image": "/boss_image/秽蚀·色雷斯人.webp",
+      "boss_image": "/boss_image/Monster_MiasmaThracian.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -586,7 +586,7 @@
       "room": "结局2 · 3-3",
       "weakness": "风属性、以太",
       "resistance": "电",
-      "boss_image": "/boss_image/秽蚀·盛怒恶霸.webp",
+      "boss_image": "/boss_image/Monster_MiasmaWickedWraith.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -620,7 +620,7 @@
       "room": "结局2 · 3-4",
       "weakness": "冰属性",
       "resistance": "物理",
-      "boss_image": "/boss_image/秽蚀·狛野真斗.webp",
+      "boss_image": "/boss_image/Monster_MiasmaNoranoSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -637,7 +637,7 @@
       "room": "STAGE 01",
       "weakness": "冰属性、以太",
       "resistance": null,
-      "boss_image": "/boss_image/恶名·冥宁芙.png",
+      "boss_image": "/boss_image/3.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -705,7 +705,7 @@
       "room": "1-2",
       "weakness": "火属性",
       "resistance": "以太",
-      "boss_image": "/boss_image/秽蚀·「骇鸟」.webp",
+      "boss_image": "/boss_image/Monster_MiasmaTerrorBird.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -739,7 +739,7 @@
       "room": "1-3",
       "weakness": "物理、风属性",
       "resistance": null,
-      "boss_image": "/boss_image/魁梧打手.webp",
+      "boss_image": "/boss_image/Monster_ThugBulkyEnforcer.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -756,7 +756,7 @@
       "room": "1-3",
       "weakness": "物理、风属性",
       "resistance": "以太",
-      "boss_image": "/boss_image/秽蚀·暗渊惩戒者.webp",
+      "boss_image": "/boss_image/Monster_MiasmaHugoSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -773,7 +773,7 @@
       "room": "STAGE 02",
       "weakness": "冰属性",
       "resistance": "物理",
-      "boss_image": "/boss_image/牲鬼·布林格.png",
+      "boss_image": "/boss_image/1.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -790,7 +790,7 @@
       "room": "2-1",
       "weakness": "电属性",
       "resistance": "火",
-      "boss_image": "/boss_image/「卫士Ⅱ型」.webp",
+      "boss_image": "/boss_image/Monster_GuardianPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -909,7 +909,7 @@
       "room": "2-3",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/离子体·杜拉罕.webp",
+      "boss_image": "/boss_image/Monster_DurahanEnergy.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -943,7 +943,7 @@
       "room": "STAGE 03",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽息司祭.jpg",
+      "boss_image": "/boss_image/9.jpg",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -977,7 +977,7 @@
       "room": "3-1",
       "weakness": "火属性",
       "resistance": "冰",
-      "boss_image": "/boss_image/多佩冈亚·巴罗姆.webp",
+      "boss_image": "/boss_image/Monster_Doppelganger_Bellum.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1011,7 +1011,7 @@
       "room": "3-2",
       "weakness": "电属性",
       "resistance": null,
-      "boss_image": "/boss_image/秽息原牲.webp",
+      "boss_image": "/boss_image/Monster_MiasmaSpawn.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1045,7 +1045,7 @@
       "room": "3-3",
       "weakness": "冰属性、以太",
       "resistance": null,
-      "boss_image": "/boss_image/装甲哈提.webp",
+      "boss_image": "/boss_image/Monster_HatiArmoredGrey.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1062,7 +1062,7 @@
       "room": "3-4",
       "weakness": "物理、风属性",
       "resistance": null,
-      "boss_image": "/boss_image/魁梧施虐者.webp",
+      "boss_image": "/boss_image/Monster_ThugBulkyAbuser.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1079,7 +1079,7 @@
       "room": "3-4",
       "weakness": "物理、风属性",
       "resistance": "以太",
-      "boss_image": "/boss_image/秽蚀·简.webp",
+      "boss_image": "/boss_image/Monster_MiasmaJaneSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1096,7 +1096,7 @@
       "room": "结局1 · 「亵渎者」",
       "weakness": "物理、电属性",
       "resistance": "冰",
-      "boss_image": "/boss_image/「亵渎者」.png",
+      "boss_image": "/boss_image/11.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1113,7 +1113,7 @@
       "room": "结局1 · 4-1",
       "weakness": "以太",
       "resistance": "物理",
-      "boss_image": "/boss_image/秽蚀·狂乱暴徒.webp",
+      "boss_image": "/boss_image/Monster_MiasmaFrenziedManiac.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1130,7 +1130,7 @@
       "room": "结局1 · 4-1",
       "weakness": "以太",
       "resistance": "物理",
-      "boss_image": "/boss_image/秽蚀·特里诺斯.webp",
+      "boss_image": "/boss_image/Monster_MiasmaTrinox.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1147,7 +1147,7 @@
       "room": "结局1 · 4-2",
       "weakness": "风属性、以太",
       "resistance": null,
-      "boss_image": "/boss_image/颂礼赞者.webp",
+      "boss_image": "/boss_image/Monster_HymnistWar.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1164,7 +1164,7 @@
       "room": "结局1 · 4-2",
       "weakness": "风属性、以太",
       "resistance": "电",
-      "boss_image": "/boss_image/秽蚀·色雷斯人.webp",
+      "boss_image": "/boss_image/Monster_MiasmaThracian.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1181,7 +1181,7 @@
       "room": "结局1 · 4-3",
       "weakness": "火属性、以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽息蚀者·阿瓦鲁斯.webp",
+      "boss_image": "/boss_image/Monster_Avarus.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1198,7 +1198,7 @@
       "room": "结局1 · 4-3",
       "weakness": "火属性、以太",
       "resistance": null,
-      "boss_image": "/boss_image/颂礼赞者.webp",
+      "boss_image": "/boss_image/Monster_HymnistWar.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1215,7 +1215,7 @@
       "room": "结局1 · 4-4",
       "weakness": "物理、风属性",
       "resistance": null,
-      "boss_image": "/boss_image/魁梧施虐者.webp",
+      "boss_image": "/boss_image/Monster_ThugBulkyAbuser.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1232,7 +1232,7 @@
       "room": "结局1 · 4-4",
       "weakness": "物理、风属性",
       "resistance": "以太",
-      "boss_image": "/boss_image/秽蚀·简.webp",
+      "boss_image": "/boss_image/Monster_MiasmaJaneSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1249,7 +1249,7 @@
       "room": "结局2 · 秽息妖鬼·名可名",
       "weakness": "物理、以太",
       "resistance": "火",
-      "boss_image": "/boss_image/秽息妖鬼·名可名.png",
+      "boss_image": "/boss_image/10.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1266,7 +1266,7 @@
       "room": "结局2 · 4-1",
       "weakness": "物理、电属性",
       "resistance": null,
-      "boss_image": "/boss_image/整训猎兵.webp",
+      "boss_image": "/boss_image/Monster_MeleeJaegerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1283,7 +1283,7 @@
       "room": "结局2 · 4-1",
       "weakness": "物理、电属性",
       "resistance": null,
-      "boss_image": "/boss_image/轰击猎兵.webp",
+      "boss_image": "/boss_image/Monster_GrenadierJaegerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1300,7 +1300,7 @@
       "room": "结局2 · 4-1",
       "weakness": "物理、电属性",
       "resistance": "以太",
-      "boss_image": "/boss_image/牲鬼·凶魁愚者.webp",
+      "boss_image": "/boss_image/Monster_HereticHunter.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1317,7 +1317,7 @@
       "room": "结局2 · 4-2",
       "weakness": "火属性、以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽息蚀者·阿瓦鲁斯.webp",
+      "boss_image": "/boss_image/Monster_Avarus.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1334,7 +1334,7 @@
       "room": "结局2 · 4-2",
       "weakness": "火属性、以太",
       "resistance": null,
-      "boss_image": "/boss_image/颂礼赞者.webp",
+      "boss_image": "/boss_image/Monster_HymnistWar.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1351,7 +1351,7 @@
       "room": "结局2 · 4-3",
       "weakness": "冰属性、以太",
       "resistance": null,
-      "boss_image": "/boss_image/恶毒打手.webp",
+      "boss_image": "/boss_image/Monster_ViciousStrikerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1368,7 +1368,7 @@
       "room": "结局2 · 4-3",
       "weakness": "冰属性、以太",
       "resistance": null,
-      "boss_image": "/boss_image/贪婪射手.webp",
+      "boss_image": "/boss_image/Monster_GreedyRangerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1419,7 +1419,7 @@
       "room": "结局2 · 4-4",
       "weakness": "电属性",
       "resistance": null,
-      "boss_image": "/boss_image/秽息原牲.webp",
+      "boss_image": "/boss_image/Monster_MiasmaSpawn.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1436,7 +1436,7 @@
       "room": "结局3 · 彷徨猎手",
       "weakness": "火属性、冰属性",
       "resistance": "物理",
-      "boss_image": "/boss_image/彷徨猎手.png",
+      "boss_image": "/boss_image/12.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1453,7 +1453,7 @@
       "room": "结局3 · 4-1",
       "weakness": "风属性、以太",
       "resistance": null,
-      "boss_image": "/boss_image/颂礼赞者.webp",
+      "boss_image": "/boss_image/Monster_HymnistWar.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1470,7 +1470,7 @@
       "room": "结局3 · 4-1",
       "weakness": "风属性、以太",
       "resistance": "电",
-      "boss_image": "/boss_image/秽蚀·色雷斯人.webp",
+      "boss_image": "/boss_image/Monster_MiasmaThracian.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1487,7 +1487,7 @@
       "room": "结局3 · 4-2",
       "weakness": "物理、电属性",
       "resistance": null,
-      "boss_image": "/boss_image/整训猎兵.webp",
+      "boss_image": "/boss_image/Monster_MeleeJaegerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1504,7 +1504,7 @@
       "room": "结局3 · 4-2",
       "weakness": "物理、电属性",
       "resistance": null,
-      "boss_image": "/boss_image/轰击猎兵.webp",
+      "boss_image": "/boss_image/Monster_GrenadierJaegerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1521,7 +1521,7 @@
       "room": "结局3 · 4-2",
       "weakness": "物理、电属性",
       "resistance": "以太",
-      "boss_image": "/boss_image/牲鬼·凶魁愚者.webp",
+      "boss_image": "/boss_image/Monster_HereticHunter.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1538,7 +1538,7 @@
       "room": "结局3 · 4-3",
       "weakness": "冰属性、以太",
       "resistance": null,
-      "boss_image": "/boss_image/恶毒打手.webp",
+      "boss_image": "/boss_image/Monster_ViciousStrikerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1555,7 +1555,7 @@
       "room": "结局3 · 4-3",
       "weakness": "冰属性、以太",
       "resistance": null,
-      "boss_image": "/boss_image/贪婪射手.webp",
+      "boss_image": "/boss_image/Monster_GreedyRangerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1589,7 +1589,7 @@
       "room": "结局3 · 4-4",
       "weakness": "物理、火属性",
       "resistance": null,
-      "boss_image": "/boss_image/秽息残兵·盾卫.webp",
+      "boss_image": "/boss_image/Monster_MiasmaWalkerGuardJaeger.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1606,7 +1606,7 @@
       "room": "结局3 · 4-4",
       "weakness": "物理、火属性",
       "resistance": null,
-      "boss_image": "/boss_image/秽息残兵·炮手.webp",
+      "boss_image": "/boss_image/Monster_MiasmaWalkerGrenadierJaeger.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1623,7 +1623,7 @@
       "room": "结局3 · 4-4",
       "weakness": "物理、火属性",
       "resistance": "以太",
-      "boss_image": "/boss_image/秽蚀·多佩冈亚·「变节者」.webp",
+      "boss_image": "/boss_image/Monster_MiasmaIsoldeSlime.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1640,7 +1640,7 @@
       "room": "STAGE 01",
       "weakness": "冰属性、以太",
       "resistance": null,
-      "boss_image": "/boss_image/恶名·死路屠夫.png",
+      "boss_image": "/boss_image/6.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1674,7 +1674,7 @@
       "room": "1-1",
       "weakness": "电属性",
       "resistance": null,
-      "boss_image": "/boss_image/整训猎兵.webp",
+      "boss_image": "/boss_image/Monster_MeleeJaegerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1708,7 +1708,7 @@
       "room": "STAGE 02",
       "weakness": "火属性",
       "resistance": "电",
-      "boss_image": "/boss_image/恶名·庞培.png",
+      "boss_image": "/boss_image/8.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1742,7 +1742,7 @@
       "room": "2-1",
       "weakness": "电属性",
       "resistance": "火",
-      "boss_image": "/boss_image/「捷足巡游者Ⅱ型」.webp",
+      "boss_image": "/boss_image/Monster_LightfootRoverPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1827,7 +1827,7 @@
       "room": "STAGE 03",
       "weakness": "电属性、风属性",
       "resistance": "火",
-      "boss_image": "/boss_image/自律强袭单位·「提丰·破坏者型」.png",
+      "boss_image": "/boss_image/4.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1844,7 +1844,7 @@
       "room": "3-1",
       "weakness": "冰属性、以太",
       "resistance": null,
-      "boss_image": "/boss_image/萨提尔.webp",
+      "boss_image": "/boss_image/Monster_Satyrus.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1878,7 +1878,7 @@
       "room": "3-1",
       "weakness": "冰属性、以太",
       "resistance": null,
-      "boss_image": "/boss_image/铁道地精.webp",
+      "boss_image": "/boss_image/Monster_GoblinMetro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1912,7 +1912,7 @@
       "room": "3-2",
       "weakness": "火属性",
       "resistance": null,
-      "boss_image": "/boss_image/恶毒打手.webp",
+      "boss_image": "/boss_image/Monster_ViciousStrikerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1929,7 +1929,7 @@
       "room": "3-2",
       "weakness": "火属性",
       "resistance": null,
-      "boss_image": "/boss_image/贪婪射手.webp",
+      "boss_image": "/boss_image/Monster_GreedyRangerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1980,7 +1980,7 @@
       "room": "结局1 · 秽息司祭",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽息司祭.jpg",
+      "boss_image": "/boss_image/9.jpg",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -1997,7 +1997,7 @@
       "room": "结局1 · 4-1",
       "weakness": "物理、火属性",
       "resistance": "电",
-      "boss_image": "/boss_image/杜拉罕·蓄能型.webp",
+      "boss_image": "/boss_image/Monster_DurahanGreyPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -2065,7 +2065,7 @@
       "room": "结局1 · 4-2",
       "weakness": "电属性",
       "resistance": null,
-      "boss_image": "/boss_image/轰击猎兵.webp",
+      "boss_image": "/boss_image/Monster_GrenadierJaegerPro.webp",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "deduction"
@@ -2658,7 +2658,7 @@
               "id": "eff-mt8dplt8-5770v9",
               "kind": "fixed",
               "note": "",
-              "stat": "anomalyDmgBonus",
+              "stat": "attributeAnomalyDmgBonus",
               "scope": "general",
               "value": 30,
               "origin": "",
@@ -3091,7 +3091,7 @@
               "id": "eff-mt8dmi8u-hyu0ww",
               "kind": "fixed",
               "note": "",
-              "stat": "anomalyDmgBonus",
+              "stat": "attributeAnomalyDmgBonus",
               "scope": "general",
               "value": 15,
               "origin": "",
@@ -7706,7 +7706,7 @@
       "story_text": "",
       "story_options_json": "[]",
       "layers_json": "{}",
-      "buffs_json": "[{\"desc\":\"· 代理人的以太属性异常积蓄效率和物理属性异常积蓄效率将提升25%，异常精通提升60点。\\n· 触发属性异常时，敌人的防御力降低10%，且承受的属性异常伤害提升30%，持续20秒，重复触发时刷新持续时间。\",\"title\":\"蓄变\",\"buff_image\":null,\"effect_blocks\":[{\"id\":\"blk-mt8dp13n-buf1mu\",\"name\":\"蓄变\",\"note\":\"\",\"effects\":[{\"id\":\"eff-mt8dp13n-zin4rv\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"mastery\",\"scope\":\"general\",\"value\":60,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dpaa1-2ws6xb\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"reduceDefense\",\"scope\":\"general\",\"value\":10,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dplt8-5770v9\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"anomalyDmgBonus\",\"scope\":\"general\",\"value\":30,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null}],\"enabledDefault\":true}]},{\"desc\":\"· 代理人的喧响值获取效率提升20%。\\n·[终结技]和[强化特殊技]命中敌人时，无视其20%的伤害抗性，[终结技]命中敌人后，代理人的[终结技]和[强化特殊技]造成的伤害提升50%，持续30秒，重复触发时刷新持续时间。\",\"title\":\"奏鸣\",\"buff_image\":null,\"effect_blocks\":[{\"id\":\"blk-mt8d5xkx-jy9nek\",\"name\":\"奏鸣\",\"note\":\"\",\"effects\":[{\"id\":\"eff-mt8d5xkx-3kguiv\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"resPen\",\"scope\":\"skill\",\"value\":20,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"skillTargets\":[{\"kind\":\"skillType\",\"skillType\":\"ultimate\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9\"},{\"kind\":\"skill\",\"skillId\":\"sk-pheony-nk-1641019-异放倍率\"},{\"kind\":\"skill\",\"skillId\":\"sk-promeia-anomalyRelease-mv0m5aaa\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw3ov1\"},{\"kind\":\"skill\",\"skillId\":\"sk-velina-anomalyRelease-mv0ltpc8\"},{\"kind\":\"skill\",\"skillId\":\"sk-yanagi-disorder-mv0l80ea\"},{\"kind\":\"skillType\",\"skillType\":\"specialEnhanced\"}],\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8d6bze-5f1tss\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"skillDmgBonus\",\"scope\":\"skill\",\"value\":50,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"skillTargets\":[{\"kind\":\"skillType\",\"skillType\":\"ultimate\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9\"},{\"kind\":\"skill\",\"skillId\":\"sk-pheony-nk-1641019-异放倍率\"},{\"kind\":\"skill\",\"skillId\":\"sk-promeia-anomalyRelease-mv0m5aaa\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw3ov1\"},{\"kind\":\"skill\",\"skillId\":\"sk-velina-anomalyRelease-mv0ltpc8\"},{\"kind\":\"skill\",\"skillId\":\"sk-yanagi-disorder-mv0l80ea\"},{\"kind\":\"skillType\",\"skillType\":\"specialEnhanced\"}],\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null}],\"enabledDefault\":true}]},{\"desc\":\"· 代理人造成的伤害提升20%，攻击命中敌人时，无视其10%的全伤害抗性。\\n· [强攻]特性的代理人攻击力提升20%，[普通攻击]造成的伤害提升40%，并无视敌人20%的防御力。\",\"title\":\"淬体\",\"buff_image\":null,\"effect_blocks\":[{\"id\":\"blk-mt8dride-0ycg9y\",\"name\":\"淬体\",\"note\":\"\",\"effects\":[{\"id\":\"eff-mt8dride-787ixx\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"dmgBonus\",\"scope\":\"general\",\"value\":20,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8drpx0-vw43po\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"resPen\",\"scope\":\"general\",\"value\":10,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8drw1n-lizy0c\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"inCombatAtkPercent\",\"scope\":\"general\",\"value\":20,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":\"强攻\",\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8ds99q-412ph2\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"skillDmgBonus\",\"scope\":\"skill\",\"value\":40,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"skillTargets\":[{\"kind\":\"skillType\",\"skillType\":\"basic\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxant3i\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxao3w5\"},{\"kind\":\"skill\",\"skillId\":\"sk-nangongyu-disorder-muz0ske2\"},{\"kind\":\"skill\",\"skillId\":\"sk-pheony-nk-1641005-异放倍率\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw4ckz\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw4o0y\"},{\"kind\":\"skill\",\"skillId\":\"sk-vivian-anomalyRelease-mv0m7t20\"}],\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":\"强攻\",\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dsjt3-d8p5rs\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"reduceDefense\",\"scope\":\"skill\",\"value\":20,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"skillTargets\":[{\"kind\":\"skillType\",\"skillType\":\"basic\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxant3i\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxao3w5\"},{\"kind\":\"skill\",\"skillId\":\"sk-nangongyu-disorder-muz0ske2\"},{\"kind\":\"skill\",\"skillId\":\"sk-pheony-nk-1641005-异放倍率\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw4ckz\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw4o0y\"},{\"kind\":\"skill\",\"skillId\":\"sk-vivian-anomalyRelease-mv0m7t20\"}],\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":\"强攻\",\"teamProfessionValues\":null,\"teamProfessionMinCount\":null}],\"enabledDefault\":true}]},{\"desc\":\"· 代理人的攻击力提升16%，敌人的失衡易伤倍率提升30%。\\n· 处于以太帷幕中的代理人，攻击命中敌人时无视其10%的物理属性伤害抗性和15%的防御力。\",\"title\":\"聚气\",\"buff_image\":null,\"effect_blocks\":[{\"id\":\"blk-mt8dnqig-5ha6yh\",\"name\":\"聚气\",\"note\":\"\",\"effects\":[{\"id\":\"eff-mt8dnqif-s3kgn0\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"inCombatAtkPercent\",\"scope\":\"general\",\"value\":16,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dnv5y-dhzhid\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"staggerVulnerable\",\"scope\":\"general\",\"value\":30,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8do6gb-1ymghh\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"resPen\",\"scope\":\"general\",\"value\":10,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":[\"物理\"],\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dojqj-9wifsm\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"reduceDefense\",\"scope\":\"general\",\"value\":15,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null}],\"enabledDefault\":true}]}]",
+      "buffs_json": "[{\"desc\":\"· 代理人的以太属性异常积蓄效率和物理属性异常积蓄效率将提升25%，异常精通提升60点。\\n· 触发属性异常时，敌人的防御力降低10%，且承受的属性异常伤害提升30%，持续20秒，重复触发时刷新持续时间。\",\"title\":\"蓄变\",\"buff_image\":null,\"effect_blocks\":[{\"id\":\"blk-mt8dp13n-buf1mu\",\"name\":\"蓄变\",\"note\":\"\",\"effects\":[{\"id\":\"eff-mt8dp13n-zin4rv\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"mastery\",\"scope\":\"general\",\"value\":60,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dpaa1-2ws6xb\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"reduceDefense\",\"scope\":\"general\",\"value\":10,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dplt8-5770v9\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"attributeAnomalyDmgBonus\",\"scope\":\"general\",\"value\":30,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null}],\"enabledDefault\":true}]},{\"desc\":\"· 代理人的喧响值获取效率提升20%。\\n·[终结技]和[强化特殊技]命中敌人时，无视其20%的伤害抗性，[终结技]命中敌人后，代理人的[终结技]和[强化特殊技]造成的伤害提升50%，持续30秒，重复触发时刷新持续时间。\",\"title\":\"奏鸣\",\"buff_image\":null,\"effect_blocks\":[{\"id\":\"blk-mt8d5xkx-jy9nek\",\"name\":\"奏鸣\",\"note\":\"\",\"effects\":[{\"id\":\"eff-mt8d5xkx-3kguiv\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"resPen\",\"scope\":\"skill\",\"value\":20,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"skillTargets\":[{\"kind\":\"skillType\",\"skillType\":\"ultimate\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9\"},{\"kind\":\"skill\",\"skillId\":\"sk-pheony-nk-1641019-异放倍率\"},{\"kind\":\"skill\",\"skillId\":\"sk-promeia-anomalyRelease-mv0m5aaa\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw3ov1\"},{\"kind\":\"skill\",\"skillId\":\"sk-velina-anomalyRelease-mv0ltpc8\"},{\"kind\":\"skill\",\"skillId\":\"sk-yanagi-disorder-mv0l80ea\"},{\"kind\":\"skillType\",\"skillType\":\"specialEnhanced\"}],\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8d6bze-5f1tss\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"skillDmgBonus\",\"scope\":\"skill\",\"value\":50,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"skillTargets\":[{\"kind\":\"skillType\",\"skillType\":\"ultimate\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9\"},{\"kind\":\"skill\",\"skillId\":\"sk-pheony-nk-1641019-异放倍率\"},{\"kind\":\"skill\",\"skillId\":\"sk-promeia-anomalyRelease-mv0m5aaa\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw3ov1\"},{\"kind\":\"skill\",\"skillId\":\"sk-velina-anomalyRelease-mv0ltpc8\"},{\"kind\":\"skill\",\"skillId\":\"sk-yanagi-disorder-mv0l80ea\"},{\"kind\":\"skillType\",\"skillType\":\"specialEnhanced\"}],\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null}],\"enabledDefault\":true}]},{\"desc\":\"· 代理人造成的伤害提升20%，攻击命中敌人时，无视其10%的全伤害抗性。\\n· [强攻]特性的代理人攻击力提升20%，[普通攻击]造成的伤害提升40%，并无视敌人20%的防御力。\",\"title\":\"淬体\",\"buff_image\":null,\"effect_blocks\":[{\"id\":\"blk-mt8dride-0ycg9y\",\"name\":\"淬体\",\"note\":\"\",\"effects\":[{\"id\":\"eff-mt8dride-787ixx\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"dmgBonus\",\"scope\":\"general\",\"value\":20,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8drpx0-vw43po\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"resPen\",\"scope\":\"general\",\"value\":10,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8drw1n-lizy0c\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"inCombatAtkPercent\",\"scope\":\"general\",\"value\":20,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":\"强攻\",\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8ds99q-412ph2\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"skillDmgBonus\",\"scope\":\"skill\",\"value\":40,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"skillTargets\":[{\"kind\":\"skillType\",\"skillType\":\"basic\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxant3i\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxao3w5\"},{\"kind\":\"skill\",\"skillId\":\"sk-nangongyu-disorder-muz0ske2\"},{\"kind\":\"skill\",\"skillId\":\"sk-pheony-nk-1641005-异放倍率\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw4ckz\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw4o0y\"},{\"kind\":\"skill\",\"skillId\":\"sk-vivian-anomalyRelease-mv0m7t20\"}],\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":\"强攻\",\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dsjt3-d8p5rs\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"reduceDefense\",\"scope\":\"skill\",\"value\":20,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"skillTargets\":[{\"kind\":\"skillType\",\"skillType\":\"basic\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxant3i\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxao3w5\"},{\"kind\":\"skill\",\"skillId\":\"sk-nangongyu-disorder-muz0ske2\"},{\"kind\":\"skill\",\"skillId\":\"sk-pheony-nk-1641005-异放倍率\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw4ckz\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw4o0y\"},{\"kind\":\"skill\",\"skillId\":\"sk-vivian-anomalyRelease-mv0m7t20\"}],\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":\"强攻\",\"teamProfessionValues\":null,\"teamProfessionMinCount\":null}],\"enabledDefault\":true}]},{\"desc\":\"· 代理人的攻击力提升16%，敌人的失衡易伤倍率提升30%。\\n· 处于以太帷幕中的代理人，攻击命中敌人时无视其10%的物理属性伤害抗性和15%的防御力。\",\"title\":\"聚气\",\"buff_image\":null,\"effect_blocks\":[{\"id\":\"blk-mt8dnqig-5ha6yh\",\"name\":\"聚气\",\"note\":\"\",\"effects\":[{\"id\":\"eff-mt8dnqif-s3kgn0\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"inCombatAtkPercent\",\"scope\":\"general\",\"value\":16,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dnv5y-dhzhid\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"staggerVulnerable\",\"scope\":\"general\",\"value\":30,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8do6gb-1ymghh\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"resPen\",\"scope\":\"general\",\"value\":10,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":[\"物理\"],\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dojqj-9wifsm\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"reduceDefense\",\"scope\":\"general\",\"value\":15,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null}],\"enabledDefault\":true}]}]",
       "sort_order": 1,
       "period_name": "临界推演：千面终局"
     },
@@ -7734,7 +7734,7 @@
       "story_text": null,
       "story_options_json": "[]",
       "layers_json": "[{\"name\":\"结局1 · 叛律孤歌·薇斯珀\",\"ending\":\"结局1\",\"isBoss\":true,\"monsters\":[{\"hp\":19703471,\"name\":\"叛律孤歌·薇斯珀\",\"level\":70,\"defense\":476,\"weakness\":\"风属性、以太\",\"resistance\":\"冰、火\"}]},{\"name\":\"结局1 · 3-1\",\"ending\":\"结局1\",\"isBoss\":false,\"monsters\":[{\"hp\":4978263,\"name\":\"塔纳托斯·蓄能型\",\"level\":70,\"defense\":858,\"weakness\":\"火属性、冰属性\",\"resistance\":\"电\"},{\"hp\":18381653,\"name\":\"赫由托\",\"level\":70,\"defense\":1588,\"weakness\":\"火属性、冰属性\",\"resistance\":\"电\"}]},{\"name\":\"结局1 · 3-2\",\"ending\":\"结局1\",\"isBoss\":false,\"monsters\":[{\"hp\":6646611,\"name\":\"「卫士Ⅱ型」\",\"level\":70,\"defense\":858,\"weakness\":\"物理、电属性\",\"resistance\":\"火\"},{\"hp\":8948882,\"name\":\"秽蚀·「捷足巡游者」\",\"level\":70,\"defense\":858,\"weakness\":\"物理、电属性\",\"resistance\":\"冰\"}]},{\"name\":\"结局1 · 3-3\",\"ending\":\"结局1\",\"isBoss\":false,\"monsters\":[{\"hp\":1060597,\"name\":\"赫斯克龙\",\"level\":70,\"defense\":635,\"weakness\":\"物理、以太\",\"resistance\":null},{\"hp\":1817623,\"name\":\"秽息原牲\",\"level\":70,\"defense\":635,\"weakness\":\"物理、以太\",\"resistance\":null},{\"hp\":25013808,\"name\":\"秽息行者·蝎骸\",\"level\":70,\"defense\":953,\"weakness\":\"物理、以太\",\"resistance\":\"火\"}]},{\"name\":\"结局1 · 3-4\",\"ending\":\"结局1\",\"isBoss\":false,\"monsters\":[{\"hp\":1125289,\"name\":\"秽息残兵·盾卫\",\"level\":70,\"defense\":730,\"weakness\":\"物理、火属性\",\"resistance\":null},{\"hp\":1125289,\"name\":\"秽息残兵·炮手\",\"level\":70,\"defense\":635,\"weakness\":\"物理、火属性\",\"resistance\":null},{\"hp\":14646282,\"name\":\"秽蚀·多佩冈亚·「变节者」\",\"level\":70,\"defense\":953,\"weakness\":\"物理、火属性\",\"resistance\":\"以太\"}]},{\"name\":\"结局2 · 太初梦魇·「始主」\",\"ending\":\"结局2\",\"isBoss\":true,\"monsters\":[{\"hp\":27823635,\"name\":\"太初梦魇·「始主」\",\"level\":70,\"defense\":476,\"weakness\":\"物理\",\"resistance\":\"冰、以太\"}]},{\"name\":\"结局2 · 3-1\",\"ending\":\"结局2\",\"isBoss\":false,\"monsters\":[{\"hp\":4462594,\"name\":\"重装炮手\",\"level\":70,\"defense\":858,\"weakness\":\"火属性、电属性\",\"resistance\":\"以太\"},{\"hp\":16899556,\"name\":\"秽蚀·「骇鸟」\",\"level\":70,\"defense\":953,\"weakness\":\"火属性、电属性\",\"resistance\":\"以太\"}]},{\"name\":\"结局2 · 3-2\",\"ending\":\"结局2\",\"isBoss\":false,\"monsters\":[{\"hp\":6664871,\"name\":\"多佩冈亚·波可娜\",\"level\":70,\"defense\":794,\"weakness\":\"物理、电属性\",\"resistance\":\"冰\"},{\"hp\":17506698,\"name\":\"缄枢\",\"level\":70,\"defense\":953,\"weakness\":\"物理、电属性\",\"resistance\":\"以太\"}]},{\"name\":\"结局2 · 3-3\",\"ending\":\"结局2\",\"isBoss\":false,\"monsters\":[{\"hp\":19038575,\"name\":\"秽蚀·色雷斯人\",\"level\":70,\"defense\":953,\"weakness\":\"风属性、以太\",\"resistance\":\"电\"},{\"hp\":11023122,\"name\":\"秽蚀·盛怒恶霸\",\"level\":70,\"defense\":794,\"weakness\":\"风属性、以太\",\"resistance\":\"电\"}]},{\"name\":\"结局2 · 3-4\",\"ending\":\"结局2\",\"isBoss\":false,\"monsters\":[{\"hp\":912779,\"name\":\"恶灵\",\"level\":70,\"defense\":572,\"weakness\":\"冰属性\",\"resistance\":null},{\"hp\":15190558,\"name\":\"秽蚀·狛野真斗\",\"level\":70,\"defense\":953,\"weakness\":\"冰属性\",\"resistance\":\"物理\"}]}]",
-      "buffs_json": "[{\"desc\":\"· 代理人的属性异常积蓄效率提升20%。\\n· 对敌人施加属性异常效果时，全队提升60点异常精通，紊乱造成的伤害提升40%，持续15秒。\",\"title\":\"异象\",\"effect_blocks\":[{\"id\":\"blk-mt8b73ur-2ma9d0\",\"name\":\"异象\",\"note\":\"\",\"effects\":[{\"id\":\"eff-mt8b73ur-yevwxx\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"mastery\",\"scope\":\"general\",\"value\":60,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8b7ehh-vo2kzf\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"disorderDmgBonus\",\"scope\":\"general\",\"value\":40,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null}],\"enabledDefault\":true}]},{\"desc\":\"· 代理人的生命值上限提升30%，终结技造成的伤害提升40%。\\n· 代理人释放终结技后，能量和闪能获得效率 提升15%，以太属性伤害和冰属性伤害提升40%，持续20秒。\",\"title\":\"凝神\",\"effect_blocks\":[{\"id\":\"blk-mt8dkyyq-wt6m5j\",\"name\":\"凝神\",\"note\":\"\",\"effects\":[{\"id\":\"eff-mt8dkyyp-npm6k8\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"inCombatHpPercent\",\"scope\":\"general\",\"value\":30,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dl63l-ah3usd\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"skillDmgBonus\",\"scope\":\"skill\",\"value\":40,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"skillTargets\":[{\"kind\":\"skillType\",\"skillType\":\"ultimate\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9\"},{\"kind\":\"skill\",\"skillId\":\"sk-pheony-nk-1641019-异放倍率\"},{\"kind\":\"skill\",\"skillId\":\"sk-promeia-anomalyRelease-mv0m5aaa\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw3ov1\"},{\"kind\":\"skill\",\"skillId\":\"sk-velina-anomalyRelease-mv0ltpc8\"},{\"kind\":\"skill\",\"skillId\":\"sk-yanagi-disorder-mv0l80ea\"}],\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dlih2-0rqi93\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"dmgBonus\",\"scope\":\"general\",\"value\":40,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":[\"以太\",\"冰\"],\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null}],\"enabledDefault\":true}]},{\"desc\":\"· 代理人造成的伤害提升20%，攻击命中敌人时，无视其10%的全伤害抗性。\\n· [强攻]特性的代理人攻击力提升20%，[普通攻击]造成的伤害提升40%，并无视敌人20%的防御力。\",\"title\":\"淬体\",\"effect_blocks\":[{\"id\":\"blk-mt8dride-0ycg9y\",\"name\":\"淬体\",\"note\":\"\",\"effects\":[{\"id\":\"eff-mt8dride-787ixx\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"dmgBonus\",\"scope\":\"general\",\"value\":20,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8drpx0-vw43po\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"resPen\",\"scope\":\"general\",\"value\":10,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8drw1n-lizy0c\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"inCombatAtkPercent\",\"scope\":\"general\",\"value\":20,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":\"强攻\",\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8ds99q-412ph2\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"skillDmgBonus\",\"scope\":\"skill\",\"value\":40,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"skillTargets\":[{\"kind\":\"skillType\",\"skillType\":\"basic\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxant3i\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxao3w5\"},{\"kind\":\"skill\",\"skillId\":\"sk-nangongyu-disorder-muz0ske2\"},{\"kind\":\"skill\",\"skillId\":\"sk-pheony-nk-1641005-异放倍率\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw4ckz\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw4o0y\"},{\"kind\":\"skill\",\"skillId\":\"sk-vivian-anomalyRelease-mv0m7t20\"}],\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":\"强攻\",\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dsjt3-d8p5rs\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"reduceDefense\",\"scope\":\"skill\",\"value\":20,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"skillTargets\":[{\"kind\":\"skillType\",\"skillType\":\"basic\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxant3i\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxao3w5\"},{\"kind\":\"skill\",\"skillId\":\"sk-nangongyu-disorder-muz0ske2\"},{\"kind\":\"skill\",\"skillId\":\"sk-pheony-nk-1641005-异放倍率\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw4ckz\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw4o0y\"},{\"kind\":\"skill\",\"skillId\":\"sk-vivian-anomalyRelease-mv0m7t20\"}],\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":\"强攻\",\"teamProfessionValues\":null,\"teamProfessionMinCount\":null}],\"enabledDefault\":true}]},{\"desc\":\"· 代理人使敌人进入属性异常状态后，其全属性伤害抗性降低10%，以太伤害抗性降低10%，持续15秒，重复触发刷新持续时间。\\n· 代理人造成的属性异常伤害提升15%，异放伤害提升15%，[连携技]、[终结技]造成的属性异常积蓄值提升20%。\",\"title\":\"掠火\",\"effect_blocks\":[{\"id\":\"blk-mt8dm282-gbk2vy\",\"name\":\"掠火\",\"note\":\"\",\"effects\":[{\"id\":\"eff-mt8dm282-xd2ssv\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"resPen\",\"scope\":\"general\",\"value\":10,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dm9zp-spps45\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"resPen\",\"scope\":\"general\",\"value\":10,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":[\"以太\"],\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dmi8u-hyu0ww\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"anomalyDmgBonus\",\"scope\":\"general\",\"value\":15,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dmwkw-5l7qgk\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"anomalyReleaseDmgBonus\",\"scope\":\"general\",\"value\":15,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null}],\"enabledDefault\":true}]},{\"desc\":\"· 代理人造成的伤害提升20%，造成的物理属性伤害额外提升20%。\\n· 使敌人进入属性异常后，敌人的防御力降低10%，持续10秒；对敌人施加[紊乱]效果后，敌人的防御力额外降低25%，持续10秒，两个效果独立刷新持续时间。\",\"title\":\"奇巧\",\"effect_blocks\":[{\"id\":\"blk-mt8d3qpw-5kpcs8\",\"name\":\"奇巧\",\"note\":\"\",\"effects\":[{\"id\":\"eff-mt8d3qpw-8j8j4c\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"dmgBonus\",\"scope\":\"general\",\"value\":20,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8d3xc5-jmiil1\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"dmgBonus\",\"scope\":\"general\",\"value\":20,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":[\"物理\"],\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8d40wr-c6ln1i\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"reduceDefense\",\"scope\":\"general\",\"value\":10,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8d4bzf-21kbty\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"reduceDefense\",\"scope\":\"general\",\"value\":25,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null}],\"enabledDefault\":true}]},{\"desc\":\"· [命破]特性的代理人贯穿伤害提升10%，造成的秽息盾削减值提升30%。\\n· 处于以太帷幕中的代理人，贯穿伤害额外提升30%，攻击命中敌人后使其失衡易伤倍率提升45%，持续10秒，重复触发时刷新持续时间。\",\"title\":\"极境\",\"effect_blocks\":[{\"id\":\"blk-mt8dt602-juzp0y\",\"name\":\"极境\",\"note\":\"\",\"effects\":[{\"id\":\"eff-mt8dt602-7cv9lm\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"pierceDmgBonus\",\"scope\":\"general\",\"value\":10,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dtbnn-13hvw8\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"pierceDmgBonus\",\"scope\":\"general\",\"value\":30,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dtk65-yks1da\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"staggerVulnerable\",\"scope\":\"general\",\"value\":45,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null}],\"enabledDefault\":true}]}]",
+      "buffs_json": "[{\"desc\":\"· 代理人的属性异常积蓄效率提升20%。\\n· 对敌人施加属性异常效果时，全队提升60点异常精通，紊乱造成的伤害提升40%，持续15秒。\",\"title\":\"异象\",\"effect_blocks\":[{\"id\":\"blk-mt8b73ur-2ma9d0\",\"name\":\"异象\",\"note\":\"\",\"effects\":[{\"id\":\"eff-mt8b73ur-yevwxx\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"mastery\",\"scope\":\"general\",\"value\":60,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8b7ehh-vo2kzf\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"disorderDmgBonus\",\"scope\":\"general\",\"value\":40,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null}],\"enabledDefault\":true}]},{\"desc\":\"· 代理人的生命值上限提升30%，终结技造成的伤害提升40%。\\n· 代理人释放终结技后，能量和闪能获得效率 提升15%，以太属性伤害和冰属性伤害提升40%，持续20秒。\",\"title\":\"凝神\",\"effect_blocks\":[{\"id\":\"blk-mt8dkyyq-wt6m5j\",\"name\":\"凝神\",\"note\":\"\",\"effects\":[{\"id\":\"eff-mt8dkyyp-npm6k8\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"inCombatHpPercent\",\"scope\":\"general\",\"value\":30,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dl63l-ah3usd\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"skillDmgBonus\",\"scope\":\"skill\",\"value\":40,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"skillTargets\":[{\"kind\":\"skillType\",\"skillType\":\"ultimate\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9\"},{\"kind\":\"skill\",\"skillId\":\"sk-pheony-nk-1641019-异放倍率\"},{\"kind\":\"skill\",\"skillId\":\"sk-promeia-anomalyRelease-mv0m5aaa\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw3ov1\"},{\"kind\":\"skill\",\"skillId\":\"sk-velina-anomalyRelease-mv0ltpc8\"},{\"kind\":\"skill\",\"skillId\":\"sk-yanagi-disorder-mv0l80ea\"}],\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dlih2-0rqi93\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"dmgBonus\",\"scope\":\"general\",\"value\":40,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":[\"以太\",\"冰\"],\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null}],\"enabledDefault\":true}]},{\"desc\":\"· 代理人造成的伤害提升20%，攻击命中敌人时，无视其10%的全伤害抗性。\\n· [强攻]特性的代理人攻击力提升20%，[普通攻击]造成的伤害提升40%，并无视敌人20%的防御力。\",\"title\":\"淬体\",\"effect_blocks\":[{\"id\":\"blk-mt8dride-0ycg9y\",\"name\":\"淬体\",\"note\":\"\",\"effects\":[{\"id\":\"eff-mt8dride-787ixx\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"dmgBonus\",\"scope\":\"general\",\"value\":20,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8drpx0-vw43po\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"resPen\",\"scope\":\"general\",\"value\":10,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8drw1n-lizy0c\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"inCombatAtkPercent\",\"scope\":\"general\",\"value\":20,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":\"强攻\",\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8ds99q-412ph2\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"skillDmgBonus\",\"scope\":\"skill\",\"value\":40,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"skillTargets\":[{\"kind\":\"skillType\",\"skillType\":\"basic\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxant3i\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxao3w5\"},{\"kind\":\"skill\",\"skillId\":\"sk-nangongyu-disorder-muz0ske2\"},{\"kind\":\"skill\",\"skillId\":\"sk-pheony-nk-1641005-异放倍率\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw4ckz\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw4o0y\"},{\"kind\":\"skill\",\"skillId\":\"sk-vivian-anomalyRelease-mv0m7t20\"}],\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":\"强攻\",\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dsjt3-d8p5rs\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"reduceDefense\",\"scope\":\"skill\",\"value\":20,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"skillTargets\":[{\"kind\":\"skillType\",\"skillType\":\"basic\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxant3i\"},{\"kind\":\"skill\",\"skillId\":\"sk-avatar_female_size03_kafka_en-disorder-mwxao3w5\"},{\"kind\":\"skill\",\"skillId\":\"sk-nangongyu-disorder-muz0ske2\"},{\"kind\":\"skill\",\"skillId\":\"sk-pheony-nk-1641005-异放倍率\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw4ckz\"},{\"kind\":\"skill\",\"skillId\":\"sk-remiel-radiance-mtsw4o0y\"},{\"kind\":\"skill\",\"skillId\":\"sk-vivian-anomalyRelease-mv0m7t20\"}],\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":\"强攻\",\"teamProfessionValues\":null,\"teamProfessionMinCount\":null}],\"enabledDefault\":true}]},{\"desc\":\"· 代理人使敌人进入属性异常状态后，其全属性伤害抗性降低10%，以太伤害抗性降低10%，持续15秒，重复触发刷新持续时间。\\n· 代理人造成的属性异常伤害提升15%，异放伤害提升15%，[连携技]、[终结技]造成的属性异常积蓄值提升20%。\",\"title\":\"掠火\",\"effect_blocks\":[{\"id\":\"blk-mt8dm282-gbk2vy\",\"name\":\"掠火\",\"note\":\"\",\"effects\":[{\"id\":\"eff-mt8dm282-xd2ssv\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"resPen\",\"scope\":\"general\",\"value\":10,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dm9zp-spps45\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"resPen\",\"scope\":\"general\",\"value\":10,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":[\"以太\"],\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dmi8u-hyu0ww\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"attributeAnomalyDmgBonus\",\"scope\":\"general\",\"value\":15,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dmwkw-5l7qgk\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"anomalyReleaseDmgBonus\",\"scope\":\"general\",\"value\":15,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null}],\"enabledDefault\":true}]},{\"desc\":\"· 代理人造成的伤害提升20%，造成的物理属性伤害额外提升20%。\\n· 使敌人进入属性异常后，敌人的防御力降低10%，持续10秒；对敌人施加[紊乱]效果后，敌人的防御力额外降低25%，持续10秒，两个效果独立刷新持续时间。\",\"title\":\"奇巧\",\"effect_blocks\":[{\"id\":\"blk-mt8d3qpw-5kpcs8\",\"name\":\"奇巧\",\"note\":\"\",\"effects\":[{\"id\":\"eff-mt8d3qpw-8j8j4c\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"dmgBonus\",\"scope\":\"general\",\"value\":20,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8d3xc5-jmiil1\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"dmgBonus\",\"scope\":\"general\",\"value\":20,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":[\"物理\"],\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8d40wr-c6ln1i\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"reduceDefense\",\"scope\":\"general\",\"value\":10,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8d4bzf-21kbty\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"reduceDefense\",\"scope\":\"general\",\"value\":25,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null}],\"enabledDefault\":true}]},{\"desc\":\"· [命破]特性的代理人贯穿伤害提升10%，造成的秽息盾削减值提升30%。\\n· 处于以太帷幕中的代理人，贯穿伤害额外提升30%，攻击命中敌人后使其失衡易伤倍率提升45%，持续10秒，重复触发时刷新持续时间。\",\"title\":\"极境\",\"effect_blocks\":[{\"id\":\"blk-mt8dt602-juzp0y\",\"name\":\"极境\",\"note\":\"\",\"effects\":[{\"id\":\"eff-mt8dt602-7cv9lm\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"pierceDmgBonus\",\"scope\":\"general\",\"value\":10,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dtbnn-13hvw8\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"pierceDmgBonus\",\"scope\":\"general\",\"value\":30,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null},{\"id\":\"eff-mt8dtk65-yks1da\",\"kind\":\"fixed\",\"note\":\"\",\"stat\":\"staggerVulnerable\",\"scope\":\"general\",\"value\":45,\"origin\":\"\",\"maxStacks\":1,\"stackable\":false,\"applyTarget\":\"team\",\"defaultStacks\":1,\"elementFilter\":\"all\",\"valuePerStack\":0,\"applySituation\":\"global\",\"enabledDefault\":true,\"teamProfession\":null,\"applyProfession\":null,\"teamProfessionValues\":null,\"teamProfessionMinCount\":null}],\"enabledDefault\":true}]}]",
       "sort_order": 3,
       "period_name": "临界推演：千面终局"
     }

@@ -28,7 +28,7 @@ const selectedBangboo = computed(() =>
   <section id="damage-bangboo" class="section-card damage-anchor">
     <header class="section-header">
       <div>
-        <h2>
+        <h2 class="calc-peer-title">
           邦布
           <InfoTip label="邦布说明" text="选择本次出分使用的邦布与精炼等级；可不佩戴。" />
         </h2>

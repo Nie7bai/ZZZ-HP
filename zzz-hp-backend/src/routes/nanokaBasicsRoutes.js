@@ -1,3 +1,4 @@
+import { requireSkillFormulaVersion } from '../middleware/skillFormulaVersion.js'
 import { Router } from 'express'
 import {
   applyNanokaCandidatesHandler,
@@ -24,6 +25,6 @@ router.post('/collect', requireAdmin, collectNanokaBasicsHandler)
 // gaps 是纯本地查询；collect-skills 只算不写；apply-skills 才算并写（dryRun 只算不写）。
 router.get('/agent-skill-gaps', requireAdmin, listNanokaSkillGapsHandler)
 router.post('/collect-skills', requireAdmin, collectNanokaSkillsHandler)
-router.post('/apply-skills', requireAdmin, applyNanokaSkillsHandler)
+router.post('/apply-skills', requireAdmin, requireSkillFormulaVersion, applyNanokaSkillsHandler)
 
 export default router

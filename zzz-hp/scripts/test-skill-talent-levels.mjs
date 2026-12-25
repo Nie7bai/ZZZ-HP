@@ -66,7 +66,7 @@ check('L7', computeNanokaBaseMultPercent(pct, growth, 7), computeBaseMultPercent
 console.log('\n=== 3. resolveEffectiveBaseMult ===')
 const nanokaSkill = {
   baseMult: computeNanokaBaseMultPercent(pct, growth, 12),
-  damageType: 'direct',
+  damageType: 'normal',
   skillTypes: ['special'],
   multSource: 'nanoka',
   multiplierMode: 'growth',
@@ -141,7 +141,7 @@ const existing = {
   id: 'sk-a',
   agentId: 'agent-a',
   name: '普攻伤害倍率',
-  damageType: 'direct',
+  damageType: 'normal',
   skillTypes: ['basic'],
   element: '火',
   note: '手改备注',

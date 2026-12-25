@@ -32,11 +32,13 @@ import {
 } from '../utils/buffEffectConditions.js'
 import {
   buildRulesTable,
+  buffSelfNames,
   CONVERT_FROM_LABELS,
   CONVERT_PANEL_SOURCE_LABELS,
   CONVERT_SLOT_HINTS,
   CONVERT_SLOT_LABELS,
   extractAgentBuffItems,
+  prepareAgentSources,
   extractWengineBuffItems,
   formatSourceBlock,
   mapKeywordsToEffect,
@@ -57,7 +59,7 @@ import {
   upsertWengine,
 } from './calculatorBuffService.js'
 import { appendNanokaSkillNote, listAgentSkills, listSkills } from './skillLibraryService.js'
-import { isNanokaSkill, nanokaSkillProtectionReason } from '../utils/nanokaSkillReview.js'
+import { canUpdateNanokaSkill, isNanokaSkill, nanokaSkillProtectionReason } from '../utils/nanokaSkillReview.js'
 
 const KIND_LABELS = { agent: '角色', wengine: '音擎' }
 
@@ -88,7 +90,7 @@ const CONVERT_FROM_VALUES = new Set([
   'skillLevelSpecial',
   'skillLevelChainUltimate',
 ])
-const CONVERT_PANEL_SOURCES = new Set(['external', 'final', 'manual'])
+const CONVERT_PANEL_SOURCES = new Set(['external', 'final'])
 const STAT_KEY_SET = new Set(BUFF_STAT_KEYS)
 
 // ================================================================== 小工具
@@ -199,6 +201,9 @@ export function sanitizeEffect(input, index = 0) {
     id: String(raw.id ?? `eff-${index}`).trim() || `eff-${index}`,
     origin: typeof raw.origin === 'string' ? raw.origin : '',
     applyTarget: normalizeEffectApplyTarget(raw.applyTarget),
+    ...(raw.applyTarget === 'single' && raw.singleTeammateOnly === true ? { singleTeammateOnly: true } : {}),
+    ...(raw.applyTarget === 'single' && typeof raw.singleGroup === 'string' && raw.singleGroup.trim()
+      ? { singleGroup: raw.singleGroup.trim() } : {}),
     applySituation: APPLY_SITUATION_VALUES.has(raw.applySituation) ? raw.applySituation : 'global',
     applyProfession:
       raw.applyProfession == null || String(raw.applyProfession).trim() === ''
@@ -249,9 +254,12 @@ export function sanitizeEffect(input, index = 0) {
     if (!CONVERT_FROM_VALUES.has(from)) {
       throw new Error(`第 ${index + 1} 条转模效果的「来源属性」不合法：${from || '(空)'}`)
     }
+    if (convert.panelSource != null && !CONVERT_PANEL_SOURCES.has(convert.panelSource)) {
+      throw new Error(`第 ${index + 1} 条转模请重新选择局外或局内属性`)
+    }
     effect.convert = {
       from,
-      panelSource: CONVERT_PANEL_SOURCES.has(convert.panelSource) ? convert.panelSource : 'external',
+      panelSource: convert.panelSource ?? 'external',
       ratioPercent: toNumber(convert.ratioPercent),
       ratioLevelSource: CONVERT_FROM_VALUES.has(String(convert.ratioLevelSource ?? ''))
         ? String(convert.ratioLevelSource)
@@ -267,10 +275,6 @@ export function sanitizeEffect(input, index = 0) {
         ? { capPerLevel: toNumber(convert.capPerLevel) }
         : {}),
       cap: convert.cap == null || convert.cap === '' ? null : toNumber(convert.cap),
-      defaultBase:
-        convert.defaultBase == null || convert.defaultBase === ''
-          ? null
-          : toNumber(convert.defaultBase),
       initialBase: convert.initialBase == null || convert.initialBase === '' ? 0 : toNumber(convert.initialBase),
     }
   } else {
@@ -297,7 +301,7 @@ function effectSignature(input) {
         : `invalid|${JSON.stringify(target)}`
   return JSON.stringify({
     stat: effect.stat, kind: effect.kind,
-    applyTarget: effect.applyTarget, applySituation: effect.applySituation,
+    applyTarget: effect.applyTarget, singleGroup: effect.singleGroup, singleTeammateOnly: effect.singleTeammateOnly, applySituation: effect.applySituation,
     applyProfession: effect.applyProfession, teammateProfessions: effect.teammateProfessions,
     teamProfession: effect.teamProfession,
     teamProfessionValues: effect.teamProfessionValues, teamProfessionMinCount: effect.teamProfessionMinCount,
@@ -657,6 +661,8 @@ export const MERGE_FIELD_LIST = [
   { id: 'defaultStacks', label: '默认层数' },
   { id: 'stackable', label: '可叠层' },
   { id: 'applyTarget', label: '生效目标' },
+  { id: 'singleGroup', label: '单角色增益关联状态' },
+  { id: 'singleTeammateOnly', label: '单角色增益仅可指定队友' },
   { id: 'applySituation', label: '生效情形' },
   { id: 'applyProfession', label: '受益职业' },
   { id: 'teammateProfessions', label: '队友职业（满足任一）' },
@@ -676,8 +682,7 @@ export const CONVERT_FIELD_LIST = [
   { id: 'convert.from', label: '来源属性' },
   { id: 'convert.panelSource', label: '取值层' },
   { id: 'convert.ratioPercent', label: '比例%' },
-  { id: 'convert.defaultBase', label: '基础值' },
-  { id: 'convert.initialBase', label: '初始值' },
+  { id: 'convert.initialBase', label: '折算门槛' },
   { id: 'convert.cap', label: '上限' },
 ]
 
@@ -695,6 +700,8 @@ function toKeywordPayload(row) {
   const keyword = isPlainObject(row?.keyword) ? row.keyword : row
   return {
     slots: isPlainObject(keyword?.slots) ? keyword.slots : {},
+    singleGroup: keyword?.singleGroup,
+    singleTeammateOnly: keyword?.singleTeammateOnly,
     convert: isPlainObject(keyword?.convert) ? keyword.convert : null,
     stackMax: keyword?.stackMax ?? null,
     durationSeconds: keyword?.durationSeconds ?? null,
@@ -1098,7 +1105,7 @@ export function planBuffApply({ kind, local, rows = [], skills = [] } = {}) {
       continue
     }
     for (const skill of targets) {
-      if (!isNanokaSkill(skill)) {
+      if (!canUpdateNanokaSkill(skill)) {
         skillPlan.set(String(skill.id), {
           skillId: String(skill.id), skillName: String(skill.name ?? ''),
           appended: false, duplicate: false, reason: nanokaSkillProtectionReason(skill),
@@ -1210,24 +1217,32 @@ export async function extractBuffItems({ kind, nanokaId, meta, detail, termNames
  * 「化简」（阶段一）：把（可能被编辑过的）原文重跑阶段1 → 关键字。
  * 纯计算 + 只读锚点；**不写库、不联网**。
  */
-export async function simplifyBuffTexts({ kind, nanokaId, items = [], corePassiveText = '' } = {}) {
+export async function simplifyBuffTexts({ kind, nanokaId, items = [], focusSlot, corePassiveText = '', extraPassiveText = '' } = {}) {
   const normalizedKind = kind === 'wengine' ? 'wengine' : 'agent'
   const list = Array.isArray(items) ? items : []
   const agentId = normalizedKind === 'agent' ? String(list[0]?.agentId ?? nanokaId ?? '') : ''
+  if (normalizedKind === 'agent' && list.some(item => item?.agentId && String(item.agentId) !== agentId)) {
+    throw new Error('化简时不能混用不同角色的原文')
+  }
+  const sources = normalizedKind === 'agent' ? prepareAgentSources(list) : list
   const [buffs, skills] = await Promise.all([listCalculatorBuffs(), listAgentSkills(agentId)])
   const agent = (buffs.agents ?? []).find((candidate) => String(candidate.id) === agentId)
   const emberMarkContext = {
     corePassiveText: list.find((item) => item?.slot === 'core')?.rawText ?? corePassiveText,
+    extraPassiveText: list.find((item) => item?.slot === 'extra')?.rawText ?? extraPassiveText,
     profession: agent?.profession,
     skills,
   }
   return {
     kind: normalizedKind,
-    items: list.map((item) => {
+    items: sources.filter(item => !focusSlot || item?.slot === focusSlot).map((item) => {
+      const aliases = Array.isArray(item?.selfNames) ? item.selfNames : []
+      const selfNames = buffSelfNames(normalizedKind, aliases.length ? aliases : [agent?.name])
       const simplified = simplifyText({
+        sourceContext: normalizedKind === 'agent' ? item.sourceContext : undefined,
         text: item?.rawText ?? '',
         origin: String(item?.origin ?? ''),
-        selfNames: Array.isArray(item?.selfNames) ? item.selfNames : agent?.name ? [agent.name] : [],
+        selfNames,
         agentId: String(item?.agentId ?? agentId ?? ''),
         skills,
         emberMarkContext,
@@ -1238,6 +1253,7 @@ export async function simplifyBuffTexts({ kind, nanokaId, items = [], corePassiv
         slotLabel: String(item?.slotLabel ?? ''),
         source: String(item?.source ?? ''),
         containerIndex: item?.containerIndex ?? null,
+        selfNames,
         rawText: simplified.rawText,
         effects: simplified.effects,
         /** 按句配对视图（界面左侧只显示 hasKeywords 的句子） */
@@ -1266,7 +1282,15 @@ export async function simplifyBuffTexts({ kind, nanokaId, items = [], corePassiv
  *
  * `rows` 是阶段二确认过的最终效果行；新版调用携带明确的 block，可由一个来源拆分出多条。
  */
-export async function applyBuffItems({ kind, id, rows = [], dryRun = false } = {}) {
+export async function applyBuffItems(input = {}) {
+  if (input.learningPreview != null || input.rows?.some?.((row) => row?.learning !== undefined)) {
+    const { learningService } = await import('./nanoka/nanokaBuffLearningService.js')
+    return learningService().withApply(input, (verify) => applyWithPlan(input, verify))
+  }
+  return applyWithPlan(input)
+}
+
+async function applyWithPlan({ kind, id, rows = [], dryRun = false }, verify) {
   const normalizedKind = kind === 'wengine' ? 'wengine' : kind === 'agent' ? 'agent' : ''
   if (!normalizedKind) throw new Error(`未知的增益来源类型：${kind ?? '(空)'}`)
   const localId = String(id ?? '').trim()
@@ -1286,6 +1310,7 @@ export async function applyBuffItems({ kind, id, rows = [], dryRun = false } = {
     row.effect.skillTargets.some((target) => target?.kind === 'skill')))
   const skills = needsSkills ? await listSkills() : []
   const plan = planBuffApply({ kind: normalizedKind, local, rows, skills })
+  verify?.(local, plan)
 
   const result = {
     kind: normalizedKind,

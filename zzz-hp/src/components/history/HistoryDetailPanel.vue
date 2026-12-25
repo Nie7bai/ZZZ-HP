@@ -560,8 +560,7 @@ async function loadCrisisAssaultData() {
     loadError.value = error instanceof Error ? error.message : '加载失败'
     crisisPhases.value = []
   } finally {
-    if (!crisisLoadEpoch.isCurrent(token)) return
-    loading.value = false
+    if (crisisLoadEpoch.isCurrent(token)) loading.value = false
   }
 }
 

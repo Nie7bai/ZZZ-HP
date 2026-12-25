@@ -1,7 +1,10 @@
+import { ordinaryFlowSlots } from '@shared/skillFlowArchive.js'
+import { collectRecoveryDependencies, schemeStructureIssue } from '@shared/schemeValidation.js'
+import { inspectStoredFlows } from './skillFlowVariants'
 import type { DamageCalcHistoryEntry } from '@/types/damageCalcHistory'
 import { containsRetiredSkillData } from './retiredSkillFormat'
 
-export type SchemeQuarantineReason = 'invalid-record' | 'retired-skill-data' | 'duplicate-path'
+export type SchemeQuarantineReason = 'invalid-record' | 'retired-skill-data' | 'duplicate-path' | 'skill-group-conflict' | 'invalid-flow'
 
 export interface SchemeQuarantineSummary {
   id: string
@@ -9,6 +12,7 @@ export interface SchemeQuarantineSummary {
   source: 'import' | 'storage'
   name: string
   reason: SchemeQuarantineReason
+  detail?: string
 }
 
 export interface SchemeQuarantineRecord extends SchemeQuarantineSummary {
@@ -25,37 +29,22 @@ export function isSchemeRecord(value: unknown): value is Record<string, unknown>
   return value != null && typeof value === 'object' && !Array.isArray(value)
 }
 
-function invalidObjects(value: unknown): boolean {
-  return value != null && (!Array.isArray(value) || value.some((item) => !isSchemeRecord(item)))
-}
-
-/** 仅校验使用方依赖的结构，不把空位、未解析引用或可选字段视为损坏。 */
 export function isUsableScheme(value: unknown): value is DamageCalcHistoryEntry {
-  return isSchemeRecord(value)
-    && typeof value.id === 'string'
-    && typeof value.name === 'string'
-    && Number.isFinite(value.savedAt)
-    && (value.folder == null || typeof value.folder === 'string')
-    && Array.isArray(value.teamSlots)
-    && !invalidObjects(value.teamSlots)
-    && isSchemeRecord(value.panelState)
-    && !invalidObjects(value.slots)
-    && (!Array.isArray(value.slots) || value.slots.every((slot) =>
-      !invalidObjects(slot.prepared) && !invalidObjects(slot.flow)
-      && (!Array.isArray(slot.prepared) || slot.prepared.every((item: Record<string, unknown>) =>
-        !invalidObjects(item.memberAgents)))
-      && (!Array.isArray(slot.flow) || slot.flow.every((item: Record<string, unknown>) =>
-        !invalidObjects(item.memberOverrides)))))
+  return !schemeStructureIssue(value)
 }
 
 export function schemeQuarantineReason(value: unknown): SchemeQuarantineReason | null {
   if (!isUsableScheme(value)) return 'invalid-record'
-  return containsRetiredSkillData(value) ? 'retired-skill-data' : null
+  const { slots, flowVariants, ...scheme } = inspectStoredFlows(value)
+  // 退役条件检查只扫描会被使用的正文，不读取旧准备项内仅供追溯的字段。
+  const flows = flowVariants?.variants.map(row => row.kind === 'editable'
+    ? { ...row, slots: ordinaryFlowSlots(row.slots) } : row) ?? ordinaryFlowSlots(slots)
+  return containsRetiredSkillData([scheme, flows]) ? 'retired-skill-data' : null
 }
 
 export function summarizeQuarantine(record: SchemeQuarantineRecord): SchemeQuarantineSummary {
-  const { id, sourceKey, source, name, reason } = record
-  return { id, sourceKey, source, name, reason }
+  const { id, sourceKey, source, name, reason, detail } = record
+  return { id, sourceKey, source, name, reason, ...(detail && { detail }) }
 }
 
 /** 从损坏结构尽力抓取可识别引用；可能缺失的依赖仍通过 ID 追踪。 */
@@ -64,37 +53,12 @@ export function makeQuarantineRecord(input: {
   sourceKey: string
   source: SchemeQuarantineSummary['source']
   reason: SchemeQuarantineReason
+  detail?: string
   raw: unknown
   entry?: unknown
   customSkills?: unknown
   skillGroups?: unknown
 }): SchemeQuarantineRecord {
-  const skillIds = new Set<string>()
-  const groupIds = new Set<string>()
-  const readId = (value: unknown, ids: Set<string>) => {
-    if (typeof value === 'string' && value.trim()) ids.add(value.trim())
-  }
-  const seen = new WeakSet<object>()
-  const queue = [input.entry ?? input.raw]
-  while (queue.length) {
-    const node = queue.pop()
-    if (node == null || typeof node !== 'object' || seen.has(node)) continue
-    seen.add(node)
-    if (Array.isArray(node)) {
-      for (const item of node) queue.push(item)
-    } else if (isSchemeRecord(node)) {
-      readId(node.skillId, skillIds)
-      readId(node.skillGroupId, groupIds)
-      readId(node.groupId, groupIds)
-      for (const child of Object.values(node)) queue.push(child)
-    }
-  }
-  const records = (value: unknown) => Array.isArray(value) ? value.filter(isSchemeRecord) : []
-  const groups = records(input.skillGroups).filter((item) => typeof item.id === 'string' && groupIds.has(item.id))
-  for (const group of groups) {
-    for (const member of records(group.members)) readId(member.skillId, skillIds)
-  }
-  const skills = records(input.customSkills).filter((item) => typeof item.id === 'string' && skillIds.has(item.id))
   const entry = input.entry ?? input.raw
   return {
     id: input.id,
@@ -102,20 +66,18 @@ export function makeQuarantineRecord(input: {
     source: input.source,
     name: (isSchemeRecord(entry) && typeof entry.name === 'string' && entry.name.trim()) || input.sourceKey,
     reason: input.reason,
+    ...(input.detail && { detail: input.detail }),
     raw: input.raw,
-    dependencies: {
-      referencedSkillIds: [...skillIds].sort(),
-      referencedGroupIds: [...groupIds].sort(),
-      customSkills: skills,
-      skillGroups: groups,
-    },
+    dependencies: collectRecoveryDependencies(input, entry),
   }
 }
 
 export function schemeQuarantineReasonLabel(reason: SchemeQuarantineReason): string {
   switch (reason) {
+    case 'skill-group-conflict': return '同号技能组与招式定义冲突。新版无法直接使用旧技能组，请导出原件并自行重建'
+    case 'invalid-flow': return '当前流程不可用，请核对出招和招式来源'
     case 'duplicate-path': return '原始路径冲突'
-    case 'retired-skill-data': return '含已退役的招式条件，需离线迁移'
+    case 'retired-skill-data': return '含已退役的招式条件，请保留原件并自行重建'
     case 'invalid-record': return '方案结构损坏'
   }
 }

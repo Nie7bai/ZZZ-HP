@@ -44,7 +44,7 @@ export type NanokaConvertSlotId =
   | 'convertFrom'
   | 'convertPanelSource'
   | 'convertRatio'
-  | 'convertBase'
+  | 'convertInitialBase'
   | 'convertCap'
 
 /** 一条关键字的槽位取值（`无` = 该维度没出现；`无法提取` = 出现了但归不了类） */
@@ -70,11 +70,17 @@ export interface NanokaKeywordSlots {
 
 /** 转模专用槽位取值 */
 export interface NanokaKeywordConvert {
+  conditionalDouble?: boolean
   convertFrom: string
   convertPanelSource: string
   convertRatio: number | string
-  convertBase: number | null
-  convertCap: number | null
+  ratioLevelSource?: string
+  ratioPercentPerLevel?: number
+  capPerLevel?: number
+  /** 旧草稿的基础值需要人工核对用途。 */
+  convertBase?: number | null
+  convertInitialBase?: number | '无法提取' | null
+  convertCap: number | '无法提取' | null
 }
 
 /** 待人工确认的招式原文与候选 Skill.id（与预览行同一组目标） */
@@ -101,6 +107,8 @@ export type NanokaLayerCEffect = Omit<BuffEffect, 'scope'> & {
 
 /** 阶段1 的一条关键字效果（层B → 层C） */
 export interface NanokaKeywordEffect {
+  singleGroup?: string
+  singleTeammateOnly?: boolean
   id: string
   origin: string
   index: number
@@ -122,6 +130,8 @@ export interface NanokaKeywordEffect {
   inherited: { from: string; fields: string[]; label: string } | null
   /** 同义反复被忽略的条件原文（界面标淡色提示；**不入库**） */
   tautologyDropped: string[]
+  /** 只用于提示需要复核或手动模拟的限制。 */
+  reviewReasons?: string[]
   /** 被槽位白名单硬校验改写成「无法提取」的槽位（界面用；**不入库**） */
   unmappableSlots: { slot: string; value: string; reason: string }[]
   /**
@@ -158,7 +168,7 @@ export type NanokaStateReference = NanokaStateMention & (
   | {
       kind: 'reference'
       resolution: 'linked' | 'ambiguous' | 'unresolved'
-      grant: { sentenceIndex: number; clauseIndex: number } | null
+      grant: { sentenceIndex: number; clauseIndex: number; slot?: string; title?: string; raw?: string } | null
     }
 )
 
@@ -179,6 +189,8 @@ export interface NanokaBuffSentence {
 
 /** 一个「原文项」（四类来源之一段；**入库单位**是整块） */
 export interface NanokaBuffItem {
+  /** 首次抽取使用的原文称谓，重新化简时沿用。 */
+  selfNames?: string[]
   slot: string
   slotLabel: string
   containerIndex: number | null
@@ -197,6 +209,13 @@ export interface NanokaBuffItem {
     blockHint?: string
   } | null
   skillDesc: { agentId: string; skillName: string; category: string } | null
+  /** 仅用于本次招式参数复核和重新化简。 */
+  skillData?: {
+    potential: string
+    ambiguous?: boolean
+    parameterOnly?: boolean
+    parameters: { name: string; desc: string; main?: number; growth?: number; format?: string }[]
+  }
   verdict: 'buff' | 'waste'
   verdictReason: string
   localId?: string
@@ -298,6 +317,7 @@ export interface NanokaParseResult {
 
 /** `POST /apply` 提交的一行 = 一条最终效果；可携带来源关键字和明确的效果块。 */
 export interface NanokaApplyRow {
+  learning?: NanokaPrefillProof
   key: string
   slot: string
   slotLabel: string
@@ -353,6 +373,7 @@ export interface NanokaApplySkillDetail {
 }
 
 export interface NanokaApplyResult {
+  learningPreview?: string
   kind: NanokaBuffKind
   id: string
   name: string
@@ -437,9 +458,11 @@ export async function extractNanokaBuffs(payload: {
 
 /** 化简：阶段一按段重跑阶段1（`items` 里的原文可以是界面上编辑过的） */
 export async function simplifyNanokaBuffs(payload: {
+  focusSlot?: string
   kind: NanokaBuffKind
   nanokaId: string
   corePassiveText?: string
+  extraPassiveText?: string
   items: {
     slot: string
     slotLabel?: string
@@ -449,6 +472,8 @@ export async function simplifyNanokaBuffs(payload: {
     origin?: string
     agentId?: string
     selfNames?: string[]
+    title?: string
+    skillData?: NanokaBuffItem['skillData']
     landing?: NanokaBuffItem['landing']
     skillDesc?: NanokaBuffItem['skillDesc']
   }[]
@@ -490,6 +515,7 @@ export async function parseNanokaBuffs(payload: {
 
 /** 写入：只写确认过的行（`dryRun: true` 只算不写） */
 export async function applyNanokaBuffs(payload: {
+  learningPreview?: string
   kind: NanokaBuffKind
   id: string
   rows: NanokaApplyRow[]
@@ -555,4 +581,109 @@ export async function fetchNanokaEmptyTargets(
     `/api/admin/nanoka-buffs/empty-targets?${query}`,
   )
   return { result: data, message }
+}
+
+/** 学习资料和正式增益分开请求。调用方只能显式提交学习操作。 */
+export interface NanokaEvidence {
+  source: string
+  name: string
+  slot: string
+  start?: number
+  end?: number
+  text?: string
+  context: string
+  status: string
+  reason: string
+  selected: Record<string, unknown>
+  previous?: Record<string, unknown>
+  historical?: Record<string, unknown>
+  related?: Record<string, unknown>[]
+}
+export interface NanokaRelation {
+  key: string
+  version: string
+  field?: string
+  state?: string
+  sources: number
+  verified?: number
+  reason: string
+  affected?: number
+  examples: NanokaEvidence[]
+  counterexamples: NanokaEvidence[]
+  old?: unknown
+  proposed?: unknown
+  output?: unknown
+  text?: string
+  start?: number
+  end?: number
+  scope?: (string | number | null)[]
+  alternatives?: unknown[]
+  review?: { verdict: string; reason: string }
+}
+interface NanokaLearningMeta {
+  revision: string
+  version: string
+  writable: boolean
+  message: string
+  recovery?: string
+  fields: Record<string, string>
+}
+export interface NanokaSuggestions extends NanokaLearningMeta {
+  sourceVersion: string
+  examples: NanokaEvidence[]
+  differences: NanokaRelation[]
+  warnings: string[]
+  numbers: { start: number; end: number; role: string; value: number; unit: string }[]
+}
+export interface NanokaPrefillProof {
+  epoch: string
+  validation: string
+  rule: string
+  basis: string
+  version: string
+  source: string
+  name: string
+  terms: [string, string]
+}
+export interface NanokaPrefillResult extends NanokaLearningMeta {
+  predictions: { slot: string; keyword: NanokaKeywordEffect; proof: NanokaPrefillProof }[]
+}
+interface NanokaFixedScores {
+  expected: number; correct: number; wrong: number; missing: number; pending: number; exact: number; net: number
+  precision: number | null; recall: number | null; fieldRate: number | null; blockRate: number | null; edits: number
+}
+export interface NanokaValidation {
+  id: string
+  time: string
+  enabled: boolean
+  eligible: boolean
+  rollback: boolean
+  stale: boolean
+  report: {
+    passed: boolean; positives: number; negatives: number; before: NanokaFixedScores; after: NanokaFixedScores
+    boundary: { risk: string; passed: boolean }[]
+    changes: { object: string; change: string; through: boolean; passed: boolean }[]
+    changed: string[]
+    regressions: string[]
+  }
+}
+export interface NanokaReviewBatch extends NanokaLearningMeta {
+  enabled: number
+  suspended: string[]
+  impacts: { object: string; slot: string; validation: string; stat: string; time: string; confirmed: boolean; invalid: boolean }[]
+  cards: {
+    key: string; field: string; version: string; slot: string; scope: (string | number | null)[]
+    sources: number; verified: number; status: string; ready: boolean; approved: boolean; history: NanokaValidation[]
+  }[]
+  entries: NanokaRelation[]
+  history: { id: string; name?: string; slot?: string; fragment?: string; action: string; mode?: string;
+    fields?: string[]; reason?: string; verdict?: string; active: boolean; archived: boolean; time: string }[]
+}
+export async function nanokaLearning<T>(
+  operation: 'batch' | 'suggest' | 'feedback' | 'review' | 'revoke' | 'recover' | 'prefill' | 'validate' | 'release',
+  payload?: object,
+) {
+  const response = await requestApi<T>('/api/admin/nanoka-buffs/learning/' + operation,
+    payload ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) } : {})
+  return response.data
 }

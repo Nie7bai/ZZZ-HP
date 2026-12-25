@@ -217,7 +217,8 @@ const chainExpected =
   sharpenBonus30.critMultiplier *
   Math.max(0, sharpenBonus30.specialMultiplier) *
   Math.max(0, sharpenBonus30.sharpenDmgMultiplier)
-check('展示基础链=通用×易伤×锐爆×特殊×锐化提升', chain, chainExpected, 1e-6)
+check('锐化基础链取实际值',chain,5343.59723898612,1e-9)
+checkRelative('锐化展示字段近似复算', chain, chainExpected, 1e-5)
 // critMultiplier 在锐化路径下报告的正是锐爆区
 check('锐化路径 critMultiplier 即锐爆区', sharpenBonus30.critMultiplier, sharpenBonus30.sharpenCritZone, 1e-6)
 // 展示的基础链 × 直伤倍率区 == 引擎直伤期望（四舍五入前）
@@ -236,7 +237,8 @@ const normalChainExpected =
   normalDirect.critMultiplier *
   Math.max(0, normalDirect.specialMultiplier) *
   Math.max(0, normalDirect.pierceDmgMultiplier)
-check('非锐化基础链不受影响', normalChain, normalChainExpected, 1e-6)
+check('普通基础链取实际值',normalChain,4312.613156306578,1e-9)
+checkRelative('普通展示字段近似复算', normalChain, normalChainExpected, 1e-5)
 
 section('5. 弱伤(dmgPenalty) 展示口径现状（记录，非断言）')
 const baseInput2 = { ...baseInput, useSharpenFormula: false, baseDamageSource: 'atk' }

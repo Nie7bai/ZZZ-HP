@@ -1,0 +1,199 @@
+.calculator-admin .data-split {
+  display: grid; grid-template-rows: minmax(0,1fr); grid-template-columns: minmax(0,1.28fr) minmax(0,1fr); gap: var(--gap);
+}
+.calculator-admin .data-split .admin-card-title :is(small,label) { color: var(--yellow); font-size: 14px; font-style: normal; margin-left: auto }
+.calculator-admin .data-split .admin-card-title label { display: flex; flex: none; align-items: center; gap: 10px; color: white; white-space: nowrap }
+.calculator-admin .data-split .admin-card-title .field-input { width: auto; min-width: 142px }
+.calculator-admin .data-split :is(.io-actions,.apply-toolbar) {
+  display: flex; align-items: center; justify-content: flex-end; flex: none; gap: 9px; background: var(--wash);
+  border-top: 1px solid var(--line); padding: 11px var(--gap);
+}
+.calculator-admin .data-empty {
+  display: flex; justify-content: center; flex-direction: column; align-items: center; height: 100%;
+  gap: 10px; padding: 24px; text-align: center; color: var(--sub);
+}
+.calculator-admin .data-empty svg { width: 55px; height: 55px; padding: 11px; background: var(--wash); color: var(--ink); border-radius: 50% }
+.calculator-admin .data-empty strong { font-size: 18px; color: var(--ink); font-weight: 800 }
+.calculator-admin .data-empty p { margin: 0; line-height: 1.8; max-width: 26em }
+.calculator-admin .transfer .hidden-input { display: none }
+.calculator-admin .import-export-panel .count-grid, .calculator-admin .nanoka-panel > .io-actions {
+  display: flex; align-items: center; flex-wrap: nowrap; overflow: auto; gap: 7px; scrollbar-width: thin;
+}
+.calculator-admin .nanoka-panel > .io-actions button { flex: none }
+.calculator-admin .count-card {
+  position: relative;
+  display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 7px; color: white;
+  font-size: 14px; font-weight: 750; border: 1px solid #484b50; background: #282a2c; border-radius: 21px; padding: 8px 14px;
+}
+.calculator-admin .count-card strong { color: var(--yellow); font-weight: 800 }
+.calculator-admin .count-card:is(:hover,.active) { border-color: var(--yellow) }
+.calculator-admin .count-card.active { background: var(--accent); color: #101113 }
+.calculator-admin .count-card.active strong { color: inherit }
+.calculator-admin .count-card small {
+  position: absolute; top: -5px; right: -3px; font: 900 11px/15px sans-serif; width: 17px; text-align: center;
+  border-radius: 50%; color: var(--yellow); background: #17181b; border: 1px solid var(--yellow);
+}
+.calculator-admin .transfer :is(.picker,.import-body) { display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; overflow: auto; padding: var(--gap) }
+.calculator-admin .transfer .picker-toolbar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap }
+.calculator-admin .transfer .picker-toolbar .search-input { flex: 1 1 150px }
+.calculator-admin .transfer .picker-toolbar .compact { padding-inline: 12px }
+.calculator-admin .transfer :is(.current-note,.empty-hint,.io-hint,.import-rules p,.file-choice span) { margin: 0; font-size: 14px; color: var(--sub); line-height: 1.7 }
+.calculator-admin .transfer .current-note { flex: none; white-space: nowrap; overflow: auto; scrollbar-width: thin; min-height: 34px }
+.calculator-admin .transfer .pick-list { display: flex; flex-direction: column; min-height: 100px; flex: 1; overflow: auto; border-top: 1px solid var(--line); scrollbar-gutter: stable }
+.calculator-admin .transfer .pick-item { display: flex; align-items: center; padding: 10px 8px; border-bottom: 1px solid var(--line); gap: 12px; cursor: pointer }
+.calculator-admin .transfer .pick-item:hover { background: var(--wash) }
+.calculator-admin .transfer .pick-item:has(input:checked) { background: var(--mark); box-shadow: inset 3px 0 #dfa200 }
+.calculator-admin .transfer .pick-text { display: grid; gap: 4px; overflow-wrap: anywhere }
+.calculator-admin .transfer .pick-title { font-weight: 800 }
+.calculator-admin .transfer :is(.pick-hint,.unit-tag) { font-size: 13px; color: var(--sub) }
+.calculator-admin .transfer .import-rules { padding: 14px 18px; border-radius: 12px; background: var(--wash) }
+.calculator-admin .transfer .import-rules strong { display: block; font-weight: 800; margin-bottom: 3px }
+.calculator-admin .transfer .import-rules strong:nth-of-type(2) { margin-top: 14px; color: var(--warning) }
+.calculator-admin .transfer .file-choice { display: flex; align-items: center; gap: 10px; padding-block: 6px }
+.calculator-admin .transfer .file-choice span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+.calculator-admin .transfer .result-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px }
+.calculator-admin .transfer .result-table :is(th,td) { padding: 7px; border-bottom: 1px solid var(--line) }
+.calculator-admin .transfer :is(.preview-list,.error-list) { margin: 0; padding-left: 19px; font-size: 14px; line-height: 1.8; overflow-wrap: anywhere }
+.calculator-admin .transfer .error-list { color: var(--warning) }
+.calculator-admin .nanoka-panel > .io-actions button:nth-child(2) { min-width: 166px }
+.calculator-admin .nanoka-panel .collection-body { grid-template-columns: minmax(314px,32%) minmax(0,1fr) }
+.calculator-admin .nanoka-panel .list-heading .collection-search { width: 100%; flex: none; max-width: none }
+.calculator-admin .nanoka-panel :is(.collect-body,.review-body) { overflow: auto; flex: 1; padding: var(--gap); min-height: 0; overflow-wrap: anywhere; scrollbar-gutter: stable; scrollbar-width: thin; overscroll-behavior: contain }
+.calculator-admin .nanoka-panel .collect-list { max-height: none; overflow: visible }
+.calculator-admin .nanoka-panel .collect-row { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 5px 10px; padding: 10px; border-radius: 10px; font-size: 14px }
+.calculator-admin .nanoka-panel .collect-row:has(.collect-head input:checked) { border-color: #d5a400; background: var(--mark) }
+.calculator-admin .nanoka-panel .collect-head { flex: 1 1 180px }
+.calculator-admin .nanoka-panel .collect-title { font-weight: 800 }
+.calculator-admin .nanoka-panel .collect-status { max-width: 100%; white-space: normal }
+.calculator-admin .nanoka-panel .collect-meta { flex-basis: 100%; font-size: 13px }
+.calculator-admin .nanoka-panel .review-body .io-card { padding: 0; border: none; gap: 12px; margin-bottom: var(--gap) }
+.calculator-admin .nanoka-panel .apply-toolbar { justify-content: space-between; flex-wrap: nowrap }
+.calculator-admin .nanoka-panel :is(.io-hint,.empty-hint,.legend,.hint-line,.current-note) { font-size: 14px; color: var(--sub); opacity: 1; line-height: 1.7; margin: 0 }
+.calculator-admin .nanoka-panel .legend li + li { margin-top: 8px }
+.calculator-admin .nanoka-panel .empty-hint { padding: 16px 0 }
+.calculator-admin .nanoka-panel .skill-review-row { padding: 10px; border-color: var(--line); font-size: 14px }
+.calculator-admin .nanoka-panel .review-body .entry-title { font-size: 16px; font-weight: 800 }
+.calculator-admin .nanoka-panel .review-body { container: candidate-review / inline-size }
+.calculator-admin .nanoka-panel .review-body .field-row {
+  grid-template-columns: 16px minmax(0,1fr) minmax(0,.85fr) auto;
+  min-height: 38px; font-size: 14px; background: var(--wash);
+}
+.calculator-admin .nanoka-panel .review-body .field-row.whole-entry-field { grid-template-columns: minmax(0,1fr) minmax(0,.85fr) auto }
+.calculator-admin .nanoka-panel .field-row .field-label { color: var(--ink); flex-wrap: wrap; gap: 2px 8px }
+.calculator-admin .nanoka-panel .field-row .field-values { color: var(--ink); white-space: normal; text-align: right; font-size: 14px; overflow-wrap: anywhere }
+.calculator-admin .nanoka-panel .review-body :is(.group-hint,.field-code) { font-size: 13px; color: var(--sub); opacity: 1 }
+.calculator-admin .nanoka-panel .review-body .field-status { justify-self: end; border: 0; background: var(--paper); color: var(--sub); font-size: 13px }
+.calculator-admin .nanoka-panel .review-body .field-status:is(.status-fill,.status-insert) { background: var(--index-active); color: var(--index-ink) }
+.calculator-admin .nanoka-panel .review-body .field-status:is(.status-conflict,.status-stale,.status-exists) { background: color-mix(in srgb,var(--warning) 11%,var(--paper)); color: var(--warning) }
+@container candidate-review (max-width: 500px) {
+  .calculator-admin .nanoka-panel .review-body .field-row { grid-template-columns: 16px minmax(0,1fr) auto; gap: 4px 7px; padding-block: 8px }
+  .calculator-admin .nanoka-panel .review-body .field-row.whole-entry-field { grid-template-columns: minmax(0,1fr) auto }
+  .calculator-admin .nanoka-panel .field-row .field-values { grid-column: -3; grid-row: 2; text-align: left }
+  .calculator-admin .nanoka-panel .field-row .field-status { grid-column: -2; grid-row: 1 / 3 }
+  .calculator-admin .nanoka-panel .skill-review-row { grid-template-columns: minmax(0,1fr) auto; gap: 5px 10px }
+  .calculator-admin .nanoka-panel .skill-review-row .skill-multiplier { grid-column: 1/-1; text-align: left }
+}
+.calculator-admin .nanoka-panel .review-body .field-row:has(input:checked) { background: var(--mark) }
+.calculator-admin .nanoka-panel .admin-dialog-body .doc-textarea { padding: 12px; min-height: 230px; border: 1px solid var(--line); background: var(--field); color: var(--ink) }
+
+.calculator-admin .pair-switch { display: none }
+.calculator-admin .import-export-panel .selection-count { min-width: 130px; font-variant-numeric: tabular-nums }
+.calculator-admin .transfer .current-note { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.calculator-admin .transfer .inline-link {
+  display: inline-flex; gap: 4px; padding: 4px; font-weight: 800; background: none; color: var(--index-ink); align-items: center; border: 0;
+}
+.calculator-admin .transfer .inline-link:enabled:hover { text-decoration: underline }
+.calculator-admin .transfer .pick-list { scrollbar-width: thin; overscroll-behavior: contain }
+.calculator-admin .pick-item > svg { flex: none; color: var(--sub) }
+.calculator-admin .transfer .io-actions small { color: var(--sub); margin-right: auto; font-size: 14px; white-space: nowrap }
+.calculator-admin .transfer .export-scope { overflow: auto; padding: var(--gap); flex: 1; line-height: 1.75 }
+.calculator-admin .export-scope > svg { padding: 6px; background: var(--accent); color: #161719; border-radius: 50%; vertical-align: middle; margin-right: 10px }
+.calculator-admin .export-scope > strong { font-size: 19px; font-weight: 900; vertical-align: middle }
+.calculator-admin .export-scope p { color: var(--sub); margin-block: 14px }
+.calculator-admin .transfer .preview-list { display: grid; gap: 8px; padding: 0; grid-template-columns: repeat(auto-fit,minmax(min(195px,100%),1fr)) }
+.calculator-admin .preview-list li { display: flex; justify-content: space-between; padding: 9px 13px; background: var(--wash); border-radius: 10px; gap: 6px }
+.calculator-admin .preview-list li strong { font-weight: 850; margin: 0; color: var(--index-ink); white-space: nowrap }
+.calculator-admin .transfer .file-choice { padding: 0 0 12px; border-bottom: 1px solid var(--line) }
+.calculator-admin .transfer .import-body { scrollbar-gutter: stable; scrollbar-width: thin }
+.calculator-admin .transfer .import-result { overflow-wrap: anywhere }
+.calculator-admin .selection-dialog .admin-dialog-body { display: flex; flex-direction: column; padding: 0; height: min(580px,68dvh) }
+.calculator-admin .selection-scroll h3 { position: sticky; top: 0; display: block; background: var(--wash); color: var(--ink); font-weight: 850; padding: 9px var(--gap); margin: 0; font-size: 16px }
+.calculator-admin .selection-dialog :is(.selection-line,footer) { display: flex; align-items: center; justify-content: space-between; padding: 12px var(--gap); gap: 15px }
+.calculator-admin .selection-dialog .selection-line { border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+.calculator-admin .selection-line > span { font-weight: 750 }
+.calculator-admin .selection-line small { display: block; color: var(--sub); font-size: 13px }
+.calculator-admin .selection-dialog footer { border-top: 1px solid var(--line); background: var(--wash) }
+.calculator-admin .selection-dialog .empty-hint { text-align: center; margin: 24px 0 }
+
+/* 采集和写入分栏，核对工具与提交按钮不随候选滚动。 */
+.calculator-admin .nanoka-panel :is(.list-heading,.review-tools) {
+  display: flex; flex: none; align-items: center; padding: 10px var(--gap); gap: 8px;
+  height: var(--index-tools); border-bottom: 1px solid var(--line); background: var(--wash);
+}
+.calculator-admin .review-tools select { flex: 1; min-width: 0; text-overflow: ellipsis; white-space: nowrap }
+.calculator-admin .nanoka-panel .review-body .located { outline: 2px solid #d6a500; outline-offset: 2px; scroll-margin-block: 10px }
+.calculator-admin .nanoka-panel .collect-list { margin-top: 8px; gap: 8px }
+.calculator-admin .nanoka-panel .collect-row { color: var(--ink); border-color: var(--line); padding: 11px; gap: 6px; background: var(--field) }
+.calculator-admin .nanoka-panel .collect-row .collect-head { flex: 1 1 auto; gap: 8px; min-width: 0; align-items: center }
+.calculator-admin .nanoka-panel .collect-title { font-size: 15px; color: var(--ink) }
+.calculator-admin .nanoka-panel .collect-meta { order: 2; color: var(--sub); opacity: 1 }
+.calculator-admin .nanoka-panel :is(.collect-status,.entry-tag,.empty-skill-badge,.field-status) { padding: 2px 8px; font-size: 12px; font-weight: 750; border-radius: 14px }
+.calculator-admin .nanoka-panel .review-body :is(.entry-row,.skill-review-group) { padding: 13px; border: 1px solid var(--line); border-radius: 13px; background: var(--field) }
+.calculator-admin .nanoka-panel .group-header h4,.calculator-admin .nanoka-panel .skill-review-group :is(h3,h4) { margin: 0; font-weight: 850; font-size: 17px }
+.calculator-admin .nanoka-panel .skill-review-row:has(input:checked) { background: var(--mark) }
+.calculator-admin .nanoka-panel .review-body .skill-review-definition { font-size: 13px; color: var(--sub); opacity: 1 }
+.calculator-admin .nanoka-panel .stat-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(94px,1fr)); gap: 9px }
+.calculator-admin .nanoka-panel .stat-card { background: var(--wash); padding: 12px; border-radius: 12px; border: none }
+.calculator-admin .nanoka-panel .stat-value { font-size: 21px; font-weight: 900; color: var(--ink) }
+.calculator-admin .nanoka-panel .stat-label { font-size: 13px; color: var(--sub); opacity: 1 }
+.calculator-admin .nanoka-panel .admin-dialog-body .io-actions { margin-block: 12px }
+.calculator-admin .nanoka-panel .admin-dialog-body .legend { padding-left: 18px }
+.calculator-admin .nanoka-panel .skill-pending-controls select { background: var(--field); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; min-width: 0; max-width: 100%; padding: 6px 11px }
+@media(max-width: 1240px) {
+  .calculator-admin .transfer .picker-toolbar .search-input { flex-basis: 100% }
+  .calculator-admin .transfer .picker-toolbar .compact { padding-inline: 8px; font-size: 13px }
+  .calculator-admin .data-split .apply-toolbar .io-hint { font-size: 12px }
+  .calculator-admin .nanoka-panel .review-tools .secondary-btn { padding-inline: 8px; font-size: 13px }
+}
+@media(max-width: 1010px) {
+  .calculator-admin .nanoka-panel .collection-body { grid-template-columns: minmax(245px,34%) minmax(0,1fr) }
+  .calculator-admin .transfer .io-actions small { display: none }
+}
+@media(max-width: 780px) {
+  .calculator-admin .pair-switch { display: flex; flex: none; background: #1a1b1d; padding: 4px 10px 8px; gap: 8px }
+  .calculator-admin .pair-switch button { flex: 1; font-size: 14px; font-weight: 800; padding: 6px; color: white; border: 1px solid #ffffff45; border-radius: 20px; background: #27282a }
+  .calculator-admin .pair-switch button[aria-pressed=true] { background: var(--accent); color: #141517; border-color: #121315 }
+  .calculator-admin .editor-panel .data-split { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) }
+  .calculator-admin .data-split:not(.second-pane) > section:nth-child(2),
+  .calculator-admin .data-split.second-pane > section:first-child { display: none }
+  .calculator-admin .transfer .picker-toolbar .compact { font-size: 12px; padding-inline: 6px }
+  .calculator-admin .transfer .current-note { font-size: 12px }
+  .calculator-admin .nanoka-panel .apply-toolbar { gap: 4px }
+  .calculator-admin .data-split .admin-card-title label { gap: 4px }
+  .calculator-admin .data-split .admin-card-title .field-input { min-width: 0; width: 124px }
+}
+@media(max-width: 470px) {
+  .calculator-admin .nanoka-panel .review-tools { height: 90px; flex-wrap: wrap; gap: 5px; padding-block: 7px }
+  .calculator-admin .nanoka-panel .review-tools select { flex-basis: 100% }
+}
+
+.calculator-admin .editor-panel :is(.transfer-types,.collection-more) { display: none }
+.calculator-admin .nanoka-panel .review-warning summary { color: var(--warning); font-weight: 850; cursor: pointer }
+@media(max-width: 1140px) {
+  .calculator-admin .import-export-panel .count-grid .count-card,
+  .calculator-admin .nanoka-panel > .io-actions :is(.compact,.toolbar-spacer) { display: none }
+  .calculator-admin .import-export-panel .count-grid .transfer-types,
+  .calculator-admin .nanoka-panel > .io-actions .collection-more {
+    display: flex; align-items: center; color: white; padding: 6px 10px; border: 1px solid #666;
+    background: #303135; border-radius: 20px; font: inherit; font-size: 14px; font-weight: 750; min-height: 34px;
+  }
+  .calculator-admin .import-export-panel .count-grid .transfer-types { width: min(440px,100%) }
+  .calculator-admin .nanoka-panel > .io-actions .collection-more { margin-left: auto; width: 90px; flex: none }
+}
+@media(max-width: 520px) {
+  .calculator-admin .nanoka-panel > .io-actions button:nth-child(3):not(.active-cancel),
+  .calculator-admin .nanoka-panel > .io-actions:has(.active-cancel) > :is(.primary-btn,.collection-more) { display: none }
+  .calculator-admin .nanoka-panel > .io-actions button:nth-child(2) { min-width: 0 }
+  .calculator-admin .nanoka-panel > .io-actions button:is(.secondary-btn,.primary-btn),
+  .calculator-admin .nanoka-panel > .io-actions .collection-more { width: auto; font-size: 13px; padding-inline: 8px }
+}

@@ -105,7 +105,7 @@ const wengineProfessionMatch = computed(() => {
       </div>
 
       <footer class="slot-footer" @click.stop>
-        <span v-if="isActive" class="editing-badge">编辑中</span>
+        <span v-if="isActive" class="editing-badge">选中</span>
         <button type="button" class="remove-btn" @click="emit('remove')">移除</button>
       </footer>
     </template>

@@ -12,7 +12,7 @@ const props = defineProps<{
   refreshToken?: number
 }>()
 
-const model = defineModel<number>({ required: true })
+const model = defineModel<number | null>({ required: true })
 
 const suggestions = ref<number[]>([])
 const menuOpen = ref(false)
@@ -27,10 +27,11 @@ function refreshSuggestions() {
   if (!suggestions.value.length) menuOpen.value = false
 }
 
-function toggleMenu() {
+function toggleMenu(event: MouseEvent) {
   if (!suggestions.value.length) return
   refreshSuggestions()
   menuOpen.value = !menuOpen.value
+  if (menuOpen.value) (event.currentTarget as HTMLButtonElement).focus({ preventScroll: true })
 }
 
 function selectValue(value: number) {
@@ -82,7 +83,8 @@ refreshSuggestions()
 <template>
   <label class="field stat-field">
     <span class="field-label">{{ fieldLabel() }}</span>
-    <div ref="rootRef" class="remembered-number-input">
+    <div ref="rootRef" class="remembered-number-input" @keydown.esc.stop="menuOpen = false"
+      @focusout="!rootRef?.contains($event.relatedTarget as Node | null) && (menuOpen = false)">
       <input v-model.number="model" type="number" step="any" class="remembered-input" />
       <button
         type="button"
@@ -95,7 +97,7 @@ refreshSuggestions()
       />
       <ul v-if="menuOpen && suggestions.length" class="history-menu" role="listbox">
         <li v-for="item in suggestions" :key="item" class="history-item" role="option">
-          <button type="button" class="history-value" @click="selectValue(item)">
+          <button type="button" class="history-value" :aria-selected="model === item" @click="selectValue(item)">
             {{ item }}
           </button>
           <button

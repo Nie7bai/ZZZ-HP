@@ -1,0 +1,122 @@
+/* 词条、方案与导入采集共用的目录和编辑区。 */
+.calculator-admin {
+  --index-active: #ccebdd;
+  --index-ink: #00614a;
+  --index-height: 58px;
+  --index-tools: 58px;
+}
+[data-theme=dark] .calculator-admin { --index-active: #193e35; --index-ink: #93efc9 }
+.calculator-admin :is(.preset-work,.shared-work,.inspector,.data-split) .admin-sheet {
+  display: flex; flex-direction: column; min-height: 0; min-width: 0;
+}
+.calculator-admin :is(.preset-work,.shared-work,.inspector,.data-split) .admin-card-title {
+  height: var(--index-height); min-height: var(--index-height); gap: 10px; white-space: nowrap;
+}
+.calculator-admin :is(.preset-work,.shared-work,.inspector,.data-split) .admin-card-title h2 {
+  font-size: 19px; font-weight: 900; color: white; flex: 1; margin: 0; padding-right: 3px;
+  overflow: hidden; text-overflow: ellipsis; min-width: 0;
+}
+.calculator-admin :is(.preset-work,.shared-work,.inspector,.data-split) .admin-card-title small {
+  margin-left: auto; font: 750 13px "Microsoft YaHei", sans-serif; color: var(--yellow);
+}
+.calculator-admin :is(.preset-work,.shared-work,.inspector) {
+  display: grid; grid-template-columns: clamp(220px,23%,345px) minmax(0,1fr); grid-template-rows: minmax(0,1fr); gap: var(--gap);
+}
+.calculator-admin :is(.preset-nav,.zone-scroll,.shared-list,.selection-scroll) {
+  flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; scrollbar-width: thin; overscroll-behavior: contain;
+}
+.calculator-admin .preset-nav button {
+  display: flex; align-items: center; width: 100%; text-align: left; border: none; gap: 12px;
+  border-bottom: 1px solid var(--line); color: var(--ink); background: none;
+  padding: 12px 14px 12px calc(15px + var(--indent,0) * 10px); font: inherit;
+}
+.calculator-admin .preset-nav button > span { flex: 1; display: grid; min-width: 0; gap: 3px }
+.calculator-admin .preset-nav :is(strong,small) { text-overflow: ellipsis; overflow: hidden; white-space: nowrap }
+.calculator-admin .preset-nav strong { font-size: 15px; font-weight: 800 }
+.calculator-admin .preset-nav small { color: var(--sub); font-size: 13px }
+.calculator-admin .preset-nav b { font: italic 850 16px Bahnschrift,Arial,sans-serif }
+.calculator-admin .preset-nav button:hover { background: var(--wash) }
+.calculator-admin .preset-nav button:focus-visible { outline-offset: -3px }
+.calculator-admin .preset-nav button[aria-pressed=true] {
+  background: var(--index-active); color: var(--index-ink); box-shadow: inset 4px 0 var(--index-ink);
+}
+.calculator-admin :is(.preset-index,.shared-folders) > footer {
+  height: 46px; font-weight: 700; color: var(--sub); background: var(--wash); flex: none; padding-inline: 15px;
+  display: flex; align-items: center; border-top: 1px solid var(--line); font-size: 13px;
+}
+.calculator-admin :is(.affix-preset-panel,.shared-scheme-panel,.directory,.nanoka-panel,.import-export-panel) .primary-btn { min-width: 0 }
+.calculator-admin :is(.affix-preset-panel,.shared-scheme-panel,.nanoka-panel,.import-export-panel) :is(.preset-work,.scheme-bar,.shared-work,.data-split,.admin-dialog-body) :is(.primary-btn,.secondary-btn,.danger-btn,.chip) { flex: none }
+.calculator-admin :is(.affix-preset-panel,.shared-scheme-panel,.directory,.nanoka-panel,.import-export-panel) > .admin-tools {
+  flex-wrap: nowrap; white-space: nowrap; gap: 10px; padding-block: 9px; min-height: 62px;
+}
+.calculator-admin :is(.affix-preset-panel,.shared-scheme-panel,.nanoka-panel) > .admin-tools { overflow-x: auto; scrollbar-width: thin }
+.calculator-admin .editor-panel :is(.scheme-bar,.import-bar,.filters) :is(.field-input,.search-input,select) {
+  color-scheme: dark; background: #303235; color: white; border: 1px solid #ffffff45; border-radius: 20px; padding: 7px 13px;
+  min-height: 38px; font-size: 14px; font-weight: 700; text-overflow: ellipsis; min-width: 0;
+}
+.calculator-admin .editor-panel :is(.scheme-bar,.import-bar,.filters) :is(.field-input,.search-input,select):is(:hover,:focus) { border-color: var(--yellow) }
+.calculator-admin :is(.preset-work,.shared-work,.data-split,.inspector) :is(button,input,select) { font-family: inherit }
+.calculator-admin :is(.affix-preset-panel,.shared-scheme-panel,.directory,.nanoka-panel,.import-export-panel,.learning) input:is([type=checkbox],[type=radio]) {
+  width: 16px; height: 16px; margin: 0; accent-color: #b68c00; flex: none;
+}
+@supports (appearance: base-select) {
+  .calculator-admin :is(.affix-preset-panel,.shared-scheme-panel,.directory,.nanoka-panel,.import-export-panel,.learning) select,
+  .calculator-admin :is(.affix-preset-panel,.shared-scheme-panel,.directory,.nanoka-panel,.import-export-panel,.learning) select::picker(select) { appearance: base-select }
+  .calculator-admin :is(.affix-preset-panel,.shared-scheme-panel,.directory,.nanoka-panel,.import-export-panel,.learning) select::picker(select) {
+    color-scheme: dark; background: #1d1f21; color: white; border: 2px solid var(--yellow); border-radius: 14px; padding: 5px;
+    box-shadow: 0 8px 24px #0006; max-height: min(390px,50dvh); max-width: min(640px,94vw); scrollbar-width: thin; margin-block: 4px;
+  }
+  .calculator-admin :is(.affix-preset-panel,.shared-scheme-panel,.directory,.nanoka-panel,.import-export-panel,.learning) option {
+    white-space: normal; overflow-wrap: anywhere; font-size: 14px; padding: 8px 10px; font-weight: 700; border-radius: 10px;
+  }
+  .calculator-admin :is(.affix-preset-panel,.shared-scheme-panel,.directory,.nanoka-panel,.import-export-panel,.learning) option::checkmark { order: 1; margin-left: auto }
+  .calculator-admin :is(.affix-preset-panel,.shared-scheme-panel,.directory,.nanoka-panel,.import-export-panel,.learning) option:hover { background: #35373a; color: var(--yellow) }
+  .calculator-admin :is(.affix-preset-panel,.shared-scheme-panel,.directory,.nanoka-panel,.import-export-panel,.learning) option:checked { color: #151618; background: var(--accent) }
+}
+@media(max-width:1230px) {
+  .calculator-admin .preset-work { grid-template-columns: minmax(0,1fr); grid-template-rows: 55px minmax(0,1fr); gap: 10px }
+  .calculator-admin .preset-work .preset-index { border-radius: 14px; background: #1d1e20 }
+  .calculator-admin .preset-index :is(.admin-card-title,footer,small) { display: none }
+  .calculator-admin .preset-index .preset-nav { display: flex; align-items: center; overflow: auto; scrollbar-width: none; padding: 6px; gap: 5px }
+  .calculator-admin .preset-index .preset-nav button { flex: none; width: auto; padding: 7px 11px; border: 0; border-radius: 20px; color: white }
+  .calculator-admin .preset-index .preset-nav button:hover { background: #383a3c }
+  .calculator-admin .preset-index .preset-nav button[aria-pressed=true] { background: var(--accent); color: #18191b; box-shadow: none }
+}
+@media(max-width:780px) {
+  .calculator-admin { --index-height: 48px; --index-tools: 52px }
+  .calculator-admin :is(.preset-work,.shared-work,.inspector,.data-split) .admin-card-title { gap: 6px }
+  .calculator-admin :is(.preset-work,.shared-work,.inspector,.data-split) .admin-card-title h2 { font-size: 16px }
+  .calculator-admin :is(.affix-preset-panel,.shared-scheme-panel,.directory,.nanoka-panel,.import-export-panel) > .admin-tools { min-height: 52px; gap: 7px; padding-block: 6px }
+  .calculator-admin .editor-panel :is(.preset-work,.scheme-bar,.shared-work,.data-split,.import-bar) :is(.primary-btn,.secondary-btn,.danger-btn,.chip) { padding: 5px 9px; font-size: 13px; min-height: 32px }
+}
+
+/* 增益学习嵌在传送到 body 的复核弹窗内。 */
+.calculator-admin .nanoka-buff-panel .learning, .calculator-admin .learning .learning-host { display: contents }
+.calculator-admin .learning > .secondary-btn { border-radius: 20px; color: #141517; padding: 7px 16px; font-weight: 800; background: var(--accent); border: 1px solid #151617; box-shadow: 0 2px #111214 }
+.calculator-admin .learning .editor-panel .learning-dialog { width: min(970px,94vw) }
+.calculator-admin .learning-dialog > section { height: min(87dvh,810px) }
+.calculator-admin .learning-dialog > section > .admin-dialog-body { scrollbar-gutter: stable; scrollbar-width: thin; padding-top: 0 }
+.calculator-admin .learning-dialog .learning-nav {
+  position: sticky; top: 0; z-index: 1; background: var(--paper); padding-block: 14px; margin: 0 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+.calculator-admin .learning-dialog .actions { gap: 8px }
+.calculator-admin .learning-dialog :is(select,textarea,input:not([type=checkbox],[type=radio])) {
+  min-width: 0; max-width: 100%; font: inherit; background: var(--field); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px;
+}
+.calculator-admin .learning-dialog select { white-space: nowrap; text-overflow: ellipsis }
+.calculator-admin .learning-dialog textarea { resize: vertical; min-height: 72px }
+.calculator-admin .learning-dialog :is(fieldset,details) { background: var(--wash); border-radius: 13px; border: 1px solid var(--line); padding: 12px 15px; margin: 14px 0 }
+.calculator-admin .learning-dialog :is(legend,summary,h3,h4,strong) { font-weight: 850; color: var(--ink) }
+.calculator-admin .learning-dialog .admin-dialog-body button:not(.primary-btn,.danger-btn) {
+  font: 750 14px/1.5 "Microsoft YaHei",sans-serif; color: var(--ink); border-radius: 20px; padding: 6px 13px;
+  border: 1px solid var(--line); background: var(--field);
+}
+.calculator-admin .learning-dialog .admin-dialog-body button:enabled:hover { border-color: #dda900 }
+.calculator-admin .learning-dialog .admin-dialog-body .learning-nav button[aria-pressed=true] {
+  background: var(--accent); color: #161719; box-shadow: 0 2px #121315; border-color: #121315; opacity: 1; cursor: default;
+}
+.calculator-admin .learning-dialog .learning-nav span { font-size: 13px; color: var(--sub) }
+.calculator-admin .learning-dialog .form-success { color: var(--index-ink) }
+.calculator-admin .learning-dialog .example { padding: 8px 0; border-bottom: 1px solid var(--line) }

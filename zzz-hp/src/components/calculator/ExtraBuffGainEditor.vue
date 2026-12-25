@@ -48,6 +48,25 @@ function signatureOf(cards: readonly ExtraBuffGain[]): string {
 
 /** 右侧正在编辑的那条（只存 id；不持久化） */
 const selectedId = ref<string>(local.value[0]?.id ?? '')
+const gainList = ref<HTMLElement>()
+
+// 只滚动横向选择条，切换和新增时保持编辑区与外层弹窗原位。
+watch([selectedId, gainList], ([, list], _, onCleanup) => {
+  if (!list?.closest('.bc-extra-dialog')) return
+  const reveal = () => {
+    const active = list.querySelector<HTMLElement>('.is-active')
+    if (!active || list.scrollWidth <= list.clientWidth) return
+    const item = active.getBoundingClientRect()
+    const view = list.getBoundingClientRect()
+    if (item.left < view.left) list.scrollLeft += item.left - view.left
+    else if (item.right > view.right) list.scrollLeft += item.right - view.right
+  }
+  reveal()
+  if (typeof ResizeObserver === 'undefined') return
+  const observer = new ResizeObserver(reveal)
+  observer.observe(list)
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
 
 function ensureSelection() {
   if (!local.value.length) {
@@ -180,6 +199,10 @@ function summaryOf(card: ExtraBuffGain): string {
 defineExpose({
   /** 给测试/调试用：当前卡片数 */
   gainCount: computed(() => local.value.length),
+  addGain,
+  selectGain(id: string) {
+    if (local.value.some(card => card.id === id)) selectedId.value = id
+  },
   appliesToLabel,
   extraGainAppliesToSlot,
 })
@@ -201,7 +224,7 @@ defineExpose({
         左侧是**清单**：一条一行依次排下去（用户 2026-10-26：下拉框里只看得到一条、点不到其它）。
         条目多时在框内滚动（`max-height` + `overflow`），弹窗高度不跟着涨。
       -->
-      <ul v-else class="extra-buff-list">
+      <ul v-else ref="gainList" class="extra-buff-list">
         <li v-for="card in local" :key="card.id">
           <button
             type="button"
@@ -212,7 +235,7 @@ defineExpose({
           >
             <span class="extra-buff-list-name" :title="listNameOf(card)">{{ listNameOf(card) }}</span>
             <span class="extra-buff-list-slot">
-              {{ appliesToLabel(card) }} · {{ summaryOf(card) }}
+              {{ appliesToLabel(card) }}<span class="extra-buff-list-summary"> · {{ summaryOf(card) }}</span>
             </span>
           </button>
         </li>

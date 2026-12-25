@@ -43,7 +43,7 @@ function makeStore() {
 }
 function sourceSkill(overrides = {}) {
   return {
-    id: 'p3-a', name: '源 A', agentId: owner, source: 'preset', damageType: 'direct',
+    id: 'p3-a', name: '源 A', agentId: owner, source: 'preset', damageType: 'normal',
     skillTypes: ['basic'], baseMult: 250, cloneRelationMode: 'none', creationSource: 'manual',
     multiplierMode: 'fixed', multiplierCorrectionPercent: 100, definitionRevision: 'a1',
     intrinsicMultipliers: { settlementDmgMult: 0 },
@@ -136,7 +136,7 @@ check('K5 自建招式成长类别随个人方案往返，同 ID 异定义换号
   assert.ok(newId && newId !== skill.id)
   const rewritten = rewriteScheme({ slots: [{
     prepared: [{ id: 'prepare', skillId: skill.id, skillSource: 'custom' }], flow: [],
-  }] }, merged.idMap, {})
+  }] }, merged.idMap)
   assert.equal(rewritten.slots[0].prepared[0].skillId, newId)
   const byId = new Map(merged.skills.map(item => [item.id, item]))
   assert.equal(byId.get(newId).multiplierTalentLevelKey, 'special')
@@ -154,7 +154,7 @@ check('K3 四种等级下，采集、自建和克隆招式都按本次事件的�
   const zeroGrowth = { ...a, id: 'zero-growth', damagePercentageGrowth: 0 }
   const skills = [a, manual, copy, fixed, zeroGrowth]
   store.presetSkills = skills
-  const prepared = skills.map(skill => ({ id: 'prepare-' + skill.id, skillId: skill.id }))
+  const prepared = skills.map(skill => ({ id: 'prepare-' + skill.id, skillId: skill.id, skillSource: skill.source }))
   const flow = prepared.map(prep => ({ id: 'flow-' + prep.skillId, preparedId: prep.id, count: 1, staggerPhase: 'normal' }))
   for (const [level, rank, expected] of [[1, 0, 200], [12, 0, 310], [14, 3, 330], [16, 5, 350]]) {
     const teamSlots = [testSlot(owner, rank)]
@@ -225,15 +225,20 @@ check('目录：持续跟随继承源、快照独立、缺源状态与候选', (
   assert.ok(store.skills.some(skill => skill.id === b.id))
 })
 
-check('目录：presetSkills 可直接赋值，preset 优先于同 ID custom', () => {
+check('目录：同号预设仍可管理，计算和选择不得误用，冲突解除后恢复', () => {
   const store = makeStore()
   const preset = sourceSkill({ id: 'p3-dup', name: '预设' })
   const custom = sourceSkill({ id: 'p3-dup', name: '自建', source: 'custom' })
   store.presetSkills = [preset]
   store.customSkills = [custom]
-  assert.equal(store.findSkill('p3-dup')?.name, '预设')
+  assert.equal(store.findSkill('p3-dup'), null)
+  assert.match(store.localArchiveConflict, /p3-dup/)
+  assert.ok(!store.availableSkills.some(skill => skill.id === preset.id))
   assert.equal(store.findSkillRecord('p3-dup')?.name, '预设')
   assert.equal(store.skills.filter(skill => skill.id === 'p3-dup').length, 1)
+  store.customSkills = []
+  assert.equal(store.findSkill('p3-dup')?.name, '预设')
+  assert.equal(store.localArchiveConflict, '')
 })
 
 check('publicAnomaly：成功读库保留来源/定义/版本，兜底不冒用版本', () => {
@@ -261,7 +266,7 @@ check('publicAnomaly：成功读库保留来源/定义/版本，兜底不冒用�
 
 check('倍率：显式固定忽略成长痕迹，显式成长支持 0/0/负数', () => {
   const fixed = {
-    baseMult: 250, damageType: 'direct', skillTypes: ['basic'], multSource: 'nanoka',
+    baseMult: 250, damageType: 'normal', skillTypes: ['basic'], multSource: 'nanoka',
     damagePercentage: 20000, damagePercentageGrowth: 1000, multiplierMode: 'fixed',
   }
   const fixedResult = resolveEffectiveBaseMult(fixed, { basic: 12 }, 0)
@@ -275,7 +280,7 @@ check('倍率：显式固定忽略成长痕迹，显式成长支持 0/0/负数',
   assert.ok(buildSkillBaseMultNote(growth, 12)?.includes('310'))
 
   const zero = {
-    baseMult: 0, damageType: 'direct', skillTypes: ['basic'], multiplierMode: 'growth',
+    baseMult: 0, damageType: 'normal', skillTypes: ['basic'], multiplierMode: 'growth',
     multiplierTalentLevelKey: 'basic', damagePercentage: 0, damagePercentageGrowth: 0,
   }
   assert.equal(resolveEffectiveBaseMult(zero, { basic: 12 }, 0).baseMult, 0)
@@ -292,7 +297,7 @@ check('倍率：显式固定忽略成长痕迹，显式成长支持 0/0/负数',
   assert.equal(unsupportedResult.talentLevel, null)
 
   const legacy = {
-    baseMult: 310, damageType: 'direct', skillTypes: ['special'], multSource: 'nanoka',
+    baseMult: 310, damageType: 'normal', skillTypes: ['special'], multSource: 'nanoka',
     damagePercentage: 20000, damagePercentageGrowth: 1000,
   }
   const noInferredGrowth = resolveEffectiveBaseMult(legacy, { special: 7 }, 0)
@@ -312,7 +317,7 @@ check('热缓存：源写入后同一 store 重新取得事件，副本 ID/详�
   function calculate() {
     return resolveFlow({
       slots: [{ prepared, flow }], teamSlots: [testSlot(owner, 6)],
-      findSkill: store.findSkill, findSkillGroup: () => null,
+      findSkill: store.findSkill,
       skillTalentLevelsByAgent: { [owner]: { basic: 12 } },
     })
   }

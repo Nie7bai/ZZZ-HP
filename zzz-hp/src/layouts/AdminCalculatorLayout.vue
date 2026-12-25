@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import AdminCalculatorSidebar from '@/components/admin/calculator/AdminCalculatorSidebar.vue'
@@ -14,17 +14,14 @@ import AdminZoneSchemePanel from '@/components/admin/calculator/AdminZoneSchemeP
 import AdminBuffImportExportPanel from '@/components/admin/calculator/AdminBuffImportExportPanel.vue'
 import AdminNanokaCollectPanel from '@/components/admin/calculator/AdminNanokaCollectPanel.vue'
 import AdminNanokaBuffPanel from '@/components/admin/calculator/AdminNanokaBuffPanel.vue'
-import type { AgentBuffEditActionId, AgentBuffEditSectionId } from '@/constants/agentBuffEditNav'
-import type { BangbooBuffEditActionId, BangbooBuffEditSectionId } from '@/constants/bangbooBuffEditNav'
-import type { DriveDiscBuffEditActionId, DriveDiscBuffEditSectionId } from '@/constants/driveDiscBuffEditNav'
-import type { WengineBuffEditActionId, WengineBuffEditSectionId } from '@/constants/wengineBuffEditNav'
+import NanokaSkillTypePicker from '@/components/admin/calculator/NanokaSkillTypePicker.vue'
 import { isAdminCalculatorPanelId } from '@/constants/sidebarPanelIds'
-import { getSidebarPanelLocation } from '@/router/sidebarPanelRoutes'
+
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import type { AdminCalculatorPanel } from '@/types/calculator'
 
 const route = useRoute()
-const router = useRouter()
+provide('adminSkillTypePicker', NanokaSkillTypePicker)
 
 const activePanel = computed<AdminCalculatorPanel>(() => {
   const fromRoute = route.meta.sidebarPanelId
@@ -32,25 +29,27 @@ const activePanel = computed<AdminCalculatorPanel>(() => {
   return 'agent'
 })
 
-const agentPanelRef = ref<InstanceType<typeof AdminAgentBuffPanel> | null>(null)
-const wenginePanelRef = ref<InstanceType<typeof AdminWengineBuffPanel> | null>(null)
-const bangbooPanelRef = ref<InstanceType<typeof AdminBangbooBuffPanel> | null>(null)
-const driveDiscPanelRef = ref<InstanceType<typeof AdminDriveDiscBuffPanel> | null>(null)
-const skillLibraryPanelRef = ref<InstanceType<typeof AdminSkillLibraryPanel> | null>(null)
+// 浏览器前进/后退可以绕过遮罩。面板由 v-show 或 KeepAlive 保留，
+// 隐藏前须走与 Esc 一样的取消逻辑，避免不可见的原生模态框锁住新页面。
+const removePanelGuard = useRouter().beforeResolve(async (to, from) => {
+  if (!isAdminCalculatorPanelId(to.meta.sidebarPanelId) || to.meta.sidebarPanelId === from.meta.sidebarPanelId) return
+  const dialogs = Array.from(document.querySelectorAll<HTMLDialogElement>(
+    '.calculator-admin dialog[open], body > dialog.nbf-modal-mask[open], body > dialog.confirm-overlay[open]',
+  ))
+  for (const dialog of dialogs.reverse()) {
+    if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close()
+    await nextTick()
+    // 正在提交的弹窗拒绝关闭时留在原页。
+    if (dialog.isConnected && dialog.open) return false
+  }
+  for (const menu of document.querySelectorAll<HTMLElement>('.calculator-admin [popover]')) {
+    menu.hidePopover?.()
+  }
+})
+onBeforeUnmount(removePanelGuard)
 
 const calculatorBuffStore = useCalculatorBuffStore()
 const { loading, loaded, error } = storeToRefs(calculatorBuffStore)
-
-const agentSaving = computed(() => agentPanelRef.value?.saving ?? false)
-const agentCanDelete = computed(() => Boolean(agentPanelRef.value?.selectedId))
-const wengineSaving = computed(() => wenginePanelRef.value?.saving ?? false)
-const wengineCanDelete = computed(() => Boolean(wenginePanelRef.value?.selectedId))
-const bangbooSaving = computed(() => bangbooPanelRef.value?.saving ?? false)
-const bangbooCanDelete = computed(() => Boolean(bangbooPanelRef.value?.selectedId))
-const driveDiscSaving = computed(() => driveDiscPanelRef.value?.saving ?? false)
-const driveDiscCanDelete = computed(() => Boolean(driveDiscPanelRef.value?.selectedId))
-const skillLibrarySaving = computed(() => skillLibraryPanelRef.value?.saving ?? false)
-const skillLibraryCanDelete = computed(() => Boolean(skillLibraryPanelRef.value?.selectedId))
 
 onMounted(() => {
   void calculatorBuffStore.ensureLoaded().catch(() => {
@@ -67,122 +66,15 @@ watch(
   },
 )
 
-async function ensurePanel(panelId: AdminCalculatorPanel): Promise<boolean> {
-  if (activePanel.value === panelId) return false
-  const basePath =
-    typeof route.meta.sidebarPanelBasePath === 'string' && route.meta.sidebarPanelBasePath
-      ? route.meta.sidebarPanelBasePath
-      : '/admin/character-calculator'
-  await router.push(getSidebarPanelLocation(basePath, panelId, route))
-  await nextTick()
-  return true
-}
-
-async function scrollToAgentSection(sectionId: AgentBuffEditSectionId) {
-  const switched = await ensurePanel('agent')
-  await nextTick()
-  if (switched) await nextTick()
-  await agentPanelRef.value?.scrollToSection(sectionId)
-}
-
-async function handleAgentAction(actionId: AgentBuffEditActionId) {
-  await ensurePanel('agent')
-  await nextTick()
-  if (actionId === 'save') {
-    await agentPanelRef.value?.saveAgent()
-    return
-  }
-  await agentPanelRef.value?.removeAgent()
-}
-
-async function scrollToWengineSection(sectionId: WengineBuffEditSectionId) {
-  const switched = await ensurePanel('wengine')
-  await nextTick()
-  if (switched) await nextTick()
-  await wenginePanelRef.value?.scrollToSection(sectionId)
-}
-
-async function handleWengineAction(actionId: WengineBuffEditActionId) {
-  await ensurePanel('wengine')
-  await nextTick()
-  if (actionId === 'save') {
-    await wenginePanelRef.value?.saveItem()
-    return
-  }
-  await wenginePanelRef.value?.removeItem()
-}
-
-async function scrollToBangbooSection(sectionId: BangbooBuffEditSectionId) {
-  const switched = await ensurePanel('bangboo')
-  await nextTick()
-  if (switched) await nextTick()
-  await bangbooPanelRef.value?.scrollToSection(sectionId)
-}
-
-async function handleBangbooAction(actionId: BangbooBuffEditActionId) {
-  await ensurePanel('bangboo')
-  await nextTick()
-  if (actionId === 'save') {
-    await bangbooPanelRef.value?.saveItem()
-    return
-  }
-  await bangbooPanelRef.value?.removeItem()
-}
-
-async function scrollToDriveDiscSection(sectionId: DriveDiscBuffEditSectionId) {
-  const switched = await ensurePanel('drive-disc')
-  await nextTick()
-  if (switched) await nextTick()
-  await driveDiscPanelRef.value?.scrollToSection(sectionId)
-}
-
-async function handleDriveDiscAction(actionId: DriveDiscBuffEditActionId) {
-  await ensurePanel('drive-disc')
-  await nextTick()
-  if (actionId === 'save') {
-    await driveDiscPanelRef.value?.saveItem()
-    return
-  }
-  await driveDiscPanelRef.value?.removeItem()
-}
-
-async function handleSkillLibraryAction(actionId: 'save' | 'delete') {
-  await ensurePanel('skill-library')
-  await nextTick()
-  if (actionId === 'save') {
-    await skillLibraryPanelRef.value?.saveItem()
-    return
-  }
-  await skillLibraryPanelRef.value?.removeItem()
-}
 </script>
 
 <template>
-  <div class="admin-layout">
+  <div class="admin-layout calculator-admin" :data-panel="activePanel" :class="{ 'nanoka-workspace': activePanel === 'nanoka-buffs' }">
     <AdminCalculatorSidebar
       :active-panel="activePanel"
       title="角色计算器"
       back-to="/admin"
       back-label="← 返回管理员入口"
-      :agent-saving="agentSaving"
-      :agent-can-delete="agentCanDelete"
-      :wengine-saving="wengineSaving"
-      :wengine-can-delete="wengineCanDelete"
-      :bangboo-saving="bangbooSaving"
-      :bangboo-can-delete="bangbooCanDelete"
-      :drive-disc-saving="driveDiscSaving"
-      :drive-disc-can-delete="driveDiscCanDelete"
-      :skill-library-saving="skillLibrarySaving"
-      :skill-library-can-delete="skillLibraryCanDelete"
-      @scroll-agent-section="scrollToAgentSection"
-      @agent-action="handleAgentAction"
-      @scroll-wengine-section="scrollToWengineSection"
-      @wengine-action="handleWengineAction"
-      @scroll-bangboo-section="scrollToBangbooSection"
-      @bangboo-action="handleBangbooAction"
-      @scroll-drive-disc-section="scrollToDriveDiscSection"
-      @drive-disc-action="handleDriveDiscAction"
-      @skill-library-action="handleSkillLibraryAction"
     />
 
     <main class="admin-content">
@@ -190,14 +82,16 @@ async function handleSkillLibraryAction(actionId: 'save' | 'delete') {
       <p v-else-if="error && !loaded" class="load-error">{{ error }}</p>
       <template v-else>
         <p v-if="error" class="load-error">{{ error }}（显示缓存数据）</p>
-        <AdminAgentBuffPanel v-show="activePanel === 'agent'" ref="agentPanelRef" />
-        <AdminWengineBuffPanel v-show="activePanel === 'wengine'" ref="wenginePanelRef" />
-        <AdminBangbooBuffPanel v-show="activePanel === 'bangboo'" ref="bangbooPanelRef" />
-        <AdminDriveDiscBuffPanel v-show="activePanel === 'drive-disc'" ref="driveDiscPanelRef" />
-        <AdminSkillLibraryPanel v-show="activePanel === 'skill-library'" ref="skillLibraryPanelRef" />
+        <AdminAgentBuffPanel v-show="activePanel === 'agent'" />
+        <AdminWengineBuffPanel v-show="activePanel === 'wengine'" />
+        <AdminBangbooBuffPanel v-show="activePanel === 'bangboo'" />
+        <AdminDriveDiscBuffPanel v-show="activePanel === 'drive-disc'" />
+        <AdminSkillLibraryPanel v-show="activePanel === 'skill-library'" />
         <AdminAffixPresetPanel v-show="activePanel === 'affix-preset'" />
-        <AdminSharedSchemePanel v-if="activePanel === 'shared-schemes'" />
-        <AdminZoneSchemePanel v-if="activePanel === 'zones'" />
+        <KeepAlive>
+          <AdminSharedSchemePanel v-if="activePanel === 'shared-schemes'" />
+          <AdminZoneSchemePanel v-else-if="activePanel === 'zones'" />
+        </KeepAlive>
         <AdminBuffImportExportPanel v-show="activePanel === 'import-export'" />
         <AdminNanokaCollectPanel v-show="activePanel === 'nanoka'" />
         <AdminNanokaBuffPanel v-show="activePanel === 'nanoka-buffs'" />
@@ -206,38 +100,4 @@ async function handleSkillLibraryAction(actionId: 'save' | 'delete') {
   </div>
 </template>
 
-<style scoped>
-.admin-layout {
-  display: flex;
-  height: 100vh;
-  width: 100%;
-  overflow: hidden;
-}
-
-.admin-content {
-  flex: 1;
-  min-height: 0;
-  padding: 1.5rem 1rem;
-  overflow-y: auto;
-}
-
-.load-hint,
-.load-error {
-  margin: 0;
-  padding: 0.85rem 1rem;
-  border-radius: 10px;
-  font-size: 0.9rem;
-}
-
-.load-hint {
-  border: 1px solid var(--color-border);
-  background: var(--color-background-soft);
-  color: var(--color-heading);
-}
-
-.load-error {
-  border: 1px solid #5a2f2f;
-  background: #241515;
-  color: #ffb4b4;
-}
-</style>
+<style src="@/components/admin/calculator/adminWorkspace.css"></style>

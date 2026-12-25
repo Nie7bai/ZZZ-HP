@@ -1,9 +1,11 @@
+import { isSkillDamageType } from '@shared/skillDefinition.js'
 import type { DamageEnemyInput } from '@/utils/enemyResistance'
 import type { ResolvedHit } from '@/utils/resolvedHit'
 import {
   buildOptimalEvalContext,
   buildGlobalPanelContext,
   resolveEventBuffPreviewInputs,
+  resolveConfigurationParameters,
   resolveContextConfigurationParameters,
   withAffixLibraryExtraGains,
   evaluateOptimalEventDetail,
@@ -14,7 +16,6 @@ import { readHitEvalCache, writeHitEvalCache, buildHitEvalFingerprint, createHit
 import { computePanelStages, buffMasterDataVersion, buildPanelSourceValuesBySlotRecord, type ConvertResolveInputs, type PanelSourceValues } from '@/utils/panelBuffCalc'
 import { resolveSlotExternalPanel } from '@/utils/panelSourceResolution'
 import { buildSkillFlowHitContextSignature } from '@/utils/skillFlowPanelSource'
-import { getRuntimeConfigVersions } from '@/zones/schemeSource'
 import { buildGenericPanelSkillContext } from '@/utils/resolvedHit'
 import type { DamageCalcKind, StaggerPhase } from '@/types/calculator'
 import type { PanelStats } from '@/types/calculatorPanel'
@@ -34,23 +35,38 @@ export interface BuffCalculationRuntime {
   readonly signature: string
   getGlobalPanelStages(slotIndex: number): Readonly<ReturnType<typeof computePanelStages>>
   getGlobalPanelSources(slotIndex: number): Readonly<Record<number, PanelSourceValues>>
-  getConfigurationInputs(slotIndex: number, scope: 'global' | 'group', rowOverride?: FlowBuffOverride | null): ConvertResolveInputs
+  getConfigurationInputs(slotIndex: number, scope: 'global' | 'unavailable', rowOverride?: FlowBuffOverride | null): ConvertResolveInputs
   getHitNumbers(hit: ResolvedHit): HitEvalCacheEntry | null
   getHitDetail(hit: ResolvedHit): SkillFlowCalculationDetail | null
+  getHitConfiguration(slotIndex: number, hit: ResolvedHit): ConvertResolveInputs['configurationParameters']
   getHitBuffPreview(slotIndex: number, hit: ResolvedHit | null, rowOverride?: FlowBuffOverride | null): ConvertResolveInputs
+}
+
+/** 一次只收集一种来源。准备实例编号和流程行编号可以相同。 */
+export function evaluateFlowHitMaps(runtime: BuffCalculationRuntime | undefined, hits: ResolvedHit[] = []) {
+  const map: Record<string, number> = Object.create(null)
+  const results: Record<string, HitEvalCacheEntry['result']> = Object.create(null)
+  if (runtime) for (const hit of hits) {
+    if (hit.count <= 0) continue
+    const evaluated = runtime.getHitNumbers(hit)
+    if (!evaluated) continue
+    map[hit.id] = evaluated.total
+    results[hit.id] = evaluated.result
+  }
+  // 结果整批替换。避免 Vue 深层代理拦截与其内部属性同名的合法行号。
+  return { map: Object.freeze(map), results: Object.freeze(results) }
 }
 
 /** 同一份捕获输入同时决定身份与求值；组件只消费本运行期，不再另配 key/context。 */
 export function createBuffCalculationRuntime(input: BuffCalculationRuntimeInput): BuffCalculationRuntime {
   const source = input.contextInput
   // 在隔离/解包前完成响应式依赖采集。主数据按加载版本共享，元素是可变事件依赖。
-  const runtimeVersions = getRuntimeConfigVersions()
   const signature = buildSkillFlowHitContextSignature({
-    baseDamageSource: source.baseDamageSource, teamSlots: source.teamSlots, mainSlotIndex: source.mainSlotIndex,
+    teamSlots: source.teamSlots, mainSlotIndex: source.mainSlotIndex,
     agentElements: source.agents.map(agent => [agent.id, agent.element]),
     enemy: source.enemyInput, extraGains: source.extraGains, sourceExtraGains: input.sourceExtraGains,
     buffSelection: source.buffSelection, slotBuffSelections: source.slotBuffSelections,
-    convertSlotPanels: source.convertSlotPanels, activeSlotPanels: source.activeSlotPanels,
+    activeSlotPanels: source.activeSlotPanels,
     environmentBuffIds: (source.environmentBuffs ?? []).map(item => item.id),
     bangbooId: source.bangboo.id, bangbooRefine: source.bangbooRefine,
     driveDiscMainStats: source.driveDiscMainStats, skillTalentLevelsByAgent: source.skillTalentLevelsByAgent,
@@ -58,8 +74,6 @@ export function createBuffCalculationRuntime(input: BuffCalculationRuntimeInput)
     mainExternalPanel: input.mainExternal, calcMode: input.externalPanelPolicy,
     triggerAnomalyAgentId: source.triggerAnomalyAgentId,
   }) + '|catalog=' + buffMasterDataVersion(source)
-    + '|zones=' + (runtimeVersions.zoneSchemeVersion ?? '')
-    + '|chains=' + JSON.stringify(runtimeVersions.damageChainVersions)
     + '|configuration=' + JSON.stringify(
     Object.fromEntries(Object.entries(source).filter(([key, value]) =>
       // `hits` 不进上下文：单条求值只读传进来的那一条命中，命中内容由整条指纹承担
@@ -96,13 +110,13 @@ export function createBuffCalculationRuntime(input: BuffCalculationRuntimeInput)
     const ctx = buildGlobalPanelContext(context, mainExternal, slotIndex)
     if (!rowOverride) return ctx
     const changed = { ...ctx, rowBuffOverride: snapshotCalculationInput(rowOverride) }
-    // 组覆盖只属于本次配置查询，不能复用未覆盖的惰性来源地图。
+    // 行级例外只属于本次配置查询，不能复用未覆盖的惰性来源地图。
     changed.panelSourceValuesBySlot = undefined
     changed.panelSourceValues = undefined
     return changed
   }
-  function configuration(slotIndex: number, scope: 'global' | 'group', rowOverride?: FlowBuffOverride | null): ConvertResolveInputs {
-    const ctx = globalContext(slotIndex, scope === 'group' ? rowOverride ?? null : null)
+  function configuration(slotIndex: number, scope: 'global' | 'unavailable', rowOverride?: FlowBuffOverride | null): ConvertResolveInputs {
+    const ctx = globalContext(slotIndex, scope === 'unavailable' ? rowOverride ?? null : null)
     const external = context.panelContext.slotExternalPanels?.[slotIndex] ?? mainPanel
     const sources = scope === 'global'
       ? Object.fromEntries(stagesForSlot(slotIndex).panelSourceValuesBySlot)
@@ -110,10 +124,11 @@ export function createBuffCalculationRuntime(input: BuffCalculationRuntimeInput)
     ctx.panelSourceValuesBySlot = new Map(Object.entries(sources).map(([slot, values]) => [Number(slot), values]))
     return { contextKind: scope, configurationOnly: true, attrDefaults: ctx.attrValues ?? {},
       panelSourceValues: sources[slotIndex], panelSourceValuesBySlot: sources,
-      configurationParameters: resolveContextConfigurationParameters(context, ctx, slotIndex),
+      ...resolveContextConfigurationParameters(context, ctx),
     }
   }
   function detail(inputHit: ResolvedHit) {
+    if (!isSkillDamageType(inputHit.skill.damageType)) return null
     const hit = snapshotCalculationInput(inputHit)
     return resolveSkillFlowCalculationDetail(context, mainExternal, hit,
       cacheKey(buildHitEvalFingerprint(hit), true))
@@ -124,6 +139,7 @@ export function createBuffCalculationRuntime(input: BuffCalculationRuntimeInput)
     getGlobalPanelSources(slotIndex: number) { return Object.fromEntries(stagesForSlot(slotIndex).panelSourceValuesBySlot) },
     getConfigurationInputs: configuration,
     getHitNumbers(inputHit: ResolvedHit) {
+      if (!isSkillDamageType(inputHit.skill.damageType)) return null
       const hit = snapshotCalculationInput(inputHit)
       const key = cacheKey(buildHitEvalFingerprint(hit), false)
       const cached = readHitEvalCache(key)
@@ -135,8 +151,11 @@ export function createBuffCalculationRuntime(input: BuffCalculationRuntimeInput)
       return entry
     },
     getHitDetail: detail,
+    getHitConfiguration(slotIndex: number, hit: ResolvedHit) {
+      return resolveConfigurationParameters(context, hit, slotIndex, mainExternal)
+    },
     getHitBuffPreview(slotIndex: number, hit: ResolvedHit | null, rowOverride?: FlowBuffOverride | null) {
-      if (!hit) return { ...configuration(slotIndex, 'group', rowOverride), contextKind: 'unavailable' as const }
+      if (!hit || !isSkillDamageType(hit.skill.damageType)) return configuration(slotIndex, 'unavailable', rowOverride)
       const effectiveHit = rowOverride === undefined ? snapshotCalculationInput(hit) : { ...snapshotCalculationInput(hit), buffOverride: snapshotCalculationInput(rowOverride) }
       const key = `${slotIndex}|${token}|${buildHitEvalFingerprint(effectiveHit)}`
       const cached = previews.get(key)
@@ -206,7 +225,7 @@ function toDetail(
   return {
     evaluation,
     enemyInput: context.enemyInput,
-    isMb: evaluation.kind === 'direct' && evaluation.result.baseDamageSource === 'pierce',
+    isMb: evaluation.kind === 'pierce',
     teamAgentIds: context.panelContext.teamSlots
       .map((slot) => slot.agentId)
       .filter((agentId): agentId is string => Boolean(agentId)),

@@ -77,8 +77,8 @@ const withoutOptional = { ...full }
 for (const field of OPTIONAL_INPUT_FIELDS) withoutOptional[field.key] = null
 const resolvedWithoutOptional = resolveExternalPanelDraft(withoutOptional)
 check(
-  '可选字段留空 → 落库补 0（不是 null）',
-  resolvedWithoutOptional !== null && resolvedWithoutOptional.impact === 0,
+  '可选字段留空 → 保留未知',
+  resolvedWithoutOptional !== null && resolvedWithoutOptional.impact === null,
   `impact = ${resolvedWithoutOptional?.impact}`,
 )
 check(
@@ -164,7 +164,7 @@ check(
   '初始面板没有的键（减防）落 0',
   fromBase !== null && fromBase.reduceDefense === 0,
 )
-check('可选键冲击力仍落 0', fromBase !== null && fromBase.impact === 0)
+check('可选键冲击力保留未知', fromBase !== null && fromBase.impact === null)
 
 const zeroStillZero = resolveExternalPanelDraft({ ...empty, hp: 0 }, agentBase)
 check(
@@ -174,12 +174,12 @@ check(
 
 const allFromBase = resolveExternalPanelDraft(empty, agentBase)
 check(
-  '全部未填 → 整份就是角色初始面板',
+  '全部未填时三项来源属性不套用初始值',
   allFromBase !== null &&
     allFromBase.hp === agentBase.hp &&
     allFromBase.atk === agentBase.atk &&
     allFromBase.def === agentBase.def &&
-    allFromBase.anomalyControl === agentBase.anomalyControl,
+    allFromBase.anomalyControl === null && allFromBase.impact === null && allFromBase.energyRegen === null,
 )
 
 check(

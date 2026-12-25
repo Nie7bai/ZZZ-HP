@@ -1,6 +1,11 @@
 <script setup lang="ts">
+import { resourceRecoveryRows } from '@/utils/calculatorUi'
+import { additionalPairs, discInputs } from '@/utils/driveDiscBuild'
+import { AGENT_ELEMENTS, type AgentElement } from '@/constants/agentElements'
 import { computed, watch } from 'vue'
 import InfoTip from '@/components/common/InfoTip.vue'
+import DiscSetText from './DiscSetText.vue'
+import { commonDiscStat } from '@/components/calculator/discDisplay'
 import type { AgentBuffDoc, CharacterAttrKey, DriveDiscBuffDoc, WengineBuffDoc } from '@/types/calculator'
 import { CHARACTER_ATTR_OPTIONS } from '@/types/calculator'
 import {
@@ -20,8 +25,9 @@ import {
   DRIVE_DISC_SLOT_5_OPTIONS,
   DRIVE_DISC_SLOT_6_OPTIONS,
 } from '@/utils/affixDriveDiscConfig'
-import { AFFIX_COUNT_FIELDS, computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
-import { formatCalcDecimal } from '@/utils/calcNumberFormat'
+import { hasCompleteAffixCounts, normalizeBlankAffixCounts } from '@/types/calculatorPanel'
+import { AFFIX_COUNT_FIELDS, computeExternalPanelFromTeamSlot, hasAvailableWengine } from '@/utils/affixPanelCalc'
+import { formatStat as formatValue } from '@/utils/teamPanelPreview'
 import {
   CONVERT_SOURCE_ATTRS_OFF_PANEL,
   externalConvertFieldClass,
@@ -41,6 +47,7 @@ const calcMode = defineModel<Extract<PanelCalcMode, 'panel' | 'affix'>>('calcMod
 })
 
 const props = defineProps<{
+  arcade?: boolean
   agents: AgentBuffDoc[]
   wengines: WengineBuffDoc[]
   driveDiscs: DriveDiscBuffDoc[]
@@ -48,6 +55,7 @@ const props = defineProps<{
   /** 当前槽位影画，决定技能等级上下限 */
   agentRank?: number
   wengineId: string
+  discBuild?: import('@/utils/driveDiscBuild').DiscBuild
   twoPieceId: string
   fourPieceId: string
   /** 当前槽位局内最终面板（只读预览；随局外草稿与增益实时更新） */
@@ -74,8 +82,29 @@ const affixCounts = defineModel<AffixCounts>('affixCounts', { required: true })
 const affixDriveDiscMainStats = defineModel<AffixDriveDiscMainStats>('affixDriveDiscMainStats', {
   required: true,
 })
+const emit = defineEmits<{ 'update:discElement': [element: AgentElement | undefined] }>()
 const skillTalentLevels = defineModel<SkillTalentLevels>('skillTalentLevels', {
   default: () => createDefaultSkillTalentLevels(),
+})
+
+// 下拉框只展示具体增伤，存档仍分开记录主属性 ID 和元素。
+const slot5Options = DRIVE_DISC_SLOT_5_OPTIONS.flatMap<{ id: string; label: string }>(option =>
+  option.id === 'dmgBonus'
+    ? AGENT_ELEMENTS.map(element => ({ id: element, label: element + option.label }))
+    : [option],
+)
+const slot5Main = computed<string>({
+  get() {
+    const stat = affixDriveDiscMainStats.value.slot5MainStat
+    return stat === 'dmgBonus' ? props.discBuild?.element ?? '' : stat
+  },
+  set(value) {
+    const element = AGENT_ELEMENTS.find(item => item === value)
+    emit('update:discElement', element)
+    affixDriveDiscMainStats.value.slot5MainStat = element
+      ? 'dmgBonus'
+      : DRIVE_DISC_SLOT_5_OPTIONS.find(item => item.id === value)?.id ?? ''
+  },
 })
 
 const talentBounds = computed(() => skillTalentLevelBoundsForRank(props.agentRank))
@@ -104,21 +133,25 @@ const wengine = computed(() =>
     : undefined,
 )
 
-const derivedExternal = computed(() =>
-  computeExternalPanelFromTeamSlot({
+const derivedExternal = computed(() => {
+  if (!hasAvailableWengine(props.wengineId, props.wengines)) return null
+  const counts = props.discBuild?.individual ? undefined : normalizeBlankAffixCounts(affixCounts.value)
+  if (counts && !hasCompleteAffixCounts(counts)) return null
+  return computeExternalPanelFromTeamSlot({
     slot: {
       agentId: props.agentId,
       wengineId: props.wengineId,
+      discBuild: props.discBuild,
       twoPieceDriveDiscId: props.twoPieceId,
       fourPieceDriveDiscId: props.fourPieceId,
-      affixCounts: affixCounts.value,
-      affixDriveDiscMainStats: affixDriveDiscMainStats.value,
+      affixCounts: counts,
+      affixDriveDiscMainStats: props.discBuild?.individual ? discInputs(props.discBuild.pieces) : affixDriveDiscMainStats.value,
     },
     agents: props.agents,
     wengines: props.wengines,
     driveDiscs: props.driveDiscs,
-  }),
-)
+  })
+})
 
 /** 录入项留空（清空输入框）= null，不是 0 —— 「没填」和「填了 0」是两回事 */
 function onExternalPanelInput(key: ExternalPanelInputKey, raw: string) {
@@ -131,7 +164,11 @@ const driveDiscSummary = computed(() => {
   const parts: string[] = []
   if (four) parts.push(`4件：${four}`)
   if (two && two !== four) parts.push(`2件：${two}`)
-  return parts.length ? parts.join(' · ') : '未选择驱动盘（请先在「驱动盘」Tab 选择）'
+  for (const id of additionalPairs(props.discBuild)) {
+    const disc = props.driveDiscs.find(d => d.id === id)
+    if (disc) parts.push('2件：' + disc.name)
+  }
+  return parts.length ? parts.join(' · ') : '未选择套装，4～6 号位主属性可留空'
 })
 
 const convertAttrs = computed(() => {
@@ -178,7 +215,7 @@ const FINAL_FIELDS: { key: keyof PanelStats; label: string }[] = [
   { key: 'reduceDefense', label: '无视防御/减防%' },
   { key: 'mastery', label: '精通' },
   { key: 'anomalyControl', label: '异常掌控' },
-  { key: 'energyRegen', label: '能量回复效率%' },
+  { key: 'energyRegen', label: 'SP 能量回复效率%' },
   { key: 'impact', label: '冲击力' },
   { key: 'attributeAnomalyCritRate', label: '属性异常暴击%' },
   { key: 'attributeAnomalyCritDmg', label: '属性异常爆伤%' },
@@ -195,21 +232,6 @@ const visibleFinalFields = computed(() => {
   return FINAL_FIELDS.filter((field) => field.key !== 'sharpenCritDmgBonus')
 })
 
-function formatValue(key: keyof PanelStats, value: number) {
-  if (
-    key === 'hp' ||
-    key === 'atk' ||
-    key === 'def' ||
-    key === 'pen' ||
-    key === 'mastery' ||
-    key === 'anomalyControl' ||
-    key === 'impact' ||
-    key === 'anomalyDuration'
-  ) {
-    return Math.round(value).toLocaleString('en-US')
-  }
-  return formatCalcDecimal(value, 4)
-}
 </script>
 
 <template>
@@ -217,7 +239,15 @@ function formatValue(key: keyof PanelStats, value: number) {
     <div class="entry-mode-row">
       <span class="entry-mode-label">
         录入方式
-        <InfoTip
+        <InfoTip v-if="arcade" label="录入方式说明" title="录入方式">
+          <dl class="arc-tip-guide">
+            <dt>面板导入</dt><dd>填写局外面板，或用截图识别填入。</dd>
+            <dt>词条导入</dt><dd>选择汇总词条可直接填写条数。逐盘录入时查看已选盘和词条汇总，点「调整驱动盘」换盘或试算。</dd>
+            <dt>逐盘与汇总</dt><dd>只保存当前方式，另一种方式的草稿会清空。</dd>
+            <dt>保存范围</dt><dd>只保存当前方式的草稿。已有的另一份面板仍保留，可在「面板来源」切换。</dd>
+          </dl>
+        </InfoTip>
+        <InfoTip v-else
           label="录入方式说明"
           text="导入方式 2 者取其一，以最后一次点击「确认导入」时的选择作为基准的局外面板。"
         />
@@ -265,11 +295,14 @@ function formatValue(key: keyof PanelStats, value: number) {
       </div>
     </section>
 
-    <section class="panel-block">
+    <slot v-if="isAffixMode" />
+    <section v-if="!discBuild?.individual" class="panel-block">
       <header class="panel-block-header">
         <h3>驱动盘主属性</h3>
         <p>
-          {{ driveDiscSummary }} · 1 号盘固定生命 {{ AFFIX_DRIVE_DISC_SLOT_1_HP }}，2 号盘固定攻击
+          <DiscSetText v-if="arcade" :sets="driveDiscs" :text="driveDiscSummary" />
+          <template v-else>{{ driveDiscSummary }}</template>
+          · 1 号盘固定生命 {{ AFFIX_DRIVE_DISC_SLOT_1_HP }}，2 号盘固定攻击
           {{ AFFIX_DRIVE_DISC_SLOT_2_ATK }}
           <template v-if="!isAffixMode">
             · 面板导入也可填写；不参与局外数字计算，写入后供词条分析（上限 / 组合试算）使用，可留空
@@ -288,9 +321,9 @@ function formatValue(key: keyof PanelStats, value: number) {
         </label>
         <label class="field">
           <span>5 号盘主属性</span>
-          <select v-model="affixDriveDiscMainStats.slot5MainStat" :disabled="disabled">
+          <select v-model="slot5Main" :disabled="disabled">
             <option value="">{{ MAIN_STAT_EMPTY_LABEL }}</option>
-            <option v-for="option in DRIVE_DISC_SLOT_5_OPTIONS" :key="option.id" :value="option.id">
+            <option v-for="option in slot5Options" :key="option.id" :value="option.id">
               {{ option.label }}
             </option>
           </select>
@@ -307,11 +340,18 @@ function formatValue(key: keyof PanelStats, value: number) {
       </div>
     </section>
 
-    <section v-if="isAffixMode" class="panel-block">
+    <section v-if="isAffixMode && !discBuild?.individual" class="panel-block">
       <header class="panel-block-header">
         <h3>
           词条数
-          <InfoTip
+          <InfoTip v-if="arcade" label="词条数说明" title="词条数">
+            <dl class="arc-tip-guide">
+              <dt>填写</dt><dd>填副词条的条数，每条按输入框下方的数值折算。</dd>
+              <dt>底色</dt><dd>底色稍深的是当前职业常用的副词条，仅供参考。</dd>
+              <dt>预览</dt><dd>局外面板包含角色基础面板、音擎和驱动盘属性。</dd>
+            </dl>
+          </InfoTip>
+          <InfoTip v-else
             label="词条数说明"
             text="基于角色基础面板、音擎与驱动盘属性推导局外；每条副词条按固定数值折算。"
           />
@@ -319,7 +359,8 @@ function formatValue(key: keyof PanelStats, value: number) {
       </header>
       <p v-if="!agent" class="hint">请先在「角色」Tab 选择代理人。</p>
       <div class="grid four">
-        <label v-for="field in AFFIX_COUNT_FIELDS" :key="field.key" class="field">
+        <label v-for="field in AFFIX_COUNT_FIELDS" :key="field.key" class="field"
+          :class="{ 'common-stat': arcade && commonDiscStat(agent?.profession, field.key) }">
           <span>{{ field.label }}（{{ field.unitLabel }}）</span>
           <input
             v-model.lazy.number="affixCounts[field.key]"
@@ -344,7 +385,7 @@ function formatValue(key: keyof PanelStats, value: number) {
           {{
             isAffixMode
               ? '由词条数、驱动盘与角色/音擎基础属性自动计算，只读预览。'
-              : '手填当前槽位局外面板，不含战斗增益；未填项按角色初始面板填充。'
+              : '填写局外面板。冲击力、异常掌控和能量回复留空时显示未知，依赖该值的自动转模不生效。其余未填项沿用初始面板。'
           }}
           <template v-if="convertAttrs.external.size"> 实线绿框为局外转模来源。</template>
           <template v-if="convertAttrs.final.size"> 虚线绿框为局内转模对应的局外属性。</template>
@@ -380,11 +421,15 @@ function formatValue(key: keyof PanelStats, value: number) {
           />
           <input
             v-else
-            :value="formatValue(field.key, derivedExternal[field.key])"
+            :value="derivedExternal ? formatValue(field.key, derivedExternal[field.key]) : '—'"
             type="text"
             readonly
             :disabled="disabled"
           />
+        </label>
+        <label v-for="row in resourceRecoveryRows(agent?.basePanel)" :key="row.key" class="field">
+          <span>{{ row.label }}</span>
+          <input type="text" :value="row.value" readonly />
         </label>
       </div>
     </section>
@@ -407,6 +452,10 @@ function formatValue(key: keyof PanelStats, value: number) {
         >
           <span>{{ field.label }}</span>
           <input :value="formatValue(field.key, finalPanel[field.key])" type="text" readonly />
+        </label>
+        <label v-for="row in resourceRecoveryRows(agent?.basePanel)" :key="row.key" class="field">
+          <span>{{ row.label }}</span>
+          <input type="text" :value="row.value" readonly />
         </label>
       </div>
     </section>

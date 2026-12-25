@@ -4,12 +4,14 @@
  * 覆盖：
  * - 面板字段、增益 `stat`、词条目标 `panel:`/`gain:`、效果模板 `spec.stat`/`legacyTarget`；
  * - 子类类型值 `anomaly` → `attributeAnomaly`，类级 `damageKind` / `modeType` 保持 `anomaly`；
- * - 方案包覆盖/合并导入、词条库导入、自建招式、旧自建事件模式、流程伤害记录；
+ * - 词条库导入、现行招式的旧字段拒绝、旧自建事件模式、流程伤害记录；
  * - 新值优先（含新值为 0）、旧键移除、重复转换幂等；
  * - 历史工具生成行 `属性=` 槽位改名，原文与自由备注不动。
  *
  * 运行：npx --no-install vite-node scripts/test-anomaly-field-migration.mjs
  */
+
+import assert from 'node:assert/strict'
 
 // localStorage 桩必须在导入被测模块前装好
 const memory = new Map()
@@ -36,7 +38,7 @@ const { normalizeBuffEffect } = await import('../src/utils/buffEffect.ts')
 const { computeDamageResult } = await import('../src/utils/damageCalc.ts')
 const { parseAffixEffectTemplate } = await import('../src/utils/affixEffectTemplate.ts')
 const { importAffixLibrarySet, createDefaultAffixLibraryStore } = await import('../src/utils/affixLibrary.ts')
-const { importDamageCalcHistory } = await import('../src/utils/damageCalcHistory.ts')
+const { importDamageCalcHistoryIntoStorage } = await import('../src/utils/damageCalcHistory.ts')
 const { skillFingerprint } = await import('../src/utils/schemePack.ts')
 const { parseCustomSkillList } = await import('../src/utils/skillLibrary.ts')
 const { loadCustomModes } = await import('../src/utils/customDamageEventModes.ts')
@@ -192,84 +194,11 @@ console.log('\n[C6-3] 子类类型值 vs 类级值')
   check('界面异常类分组 id = anomalyClass', (await import('../src/types/calculator.ts')).BUFF_DAMAGE_TYPE_GROUPS.find((g) => g.label === '异常类')?.id === 'anomalyClass')
 }
 
-console.log('\n[C6-4] 旧方案包覆盖导入 / 合并导入')
-{
-  const oldPack = {
-    type: 'zzz-hp-schemes',
-    dirs: {},
-    schemes: {
-      's:/旧方案': {
-        id: 's:/旧方案',
-        name: '旧方案',
-        folder: '/',
-        order: 0,
-        savedAt: 1,
-        teamSlots: [],
-        slots: [],
-        panelState: {
-          externalPanel: legacyPanelSnapshot(),
-          extraGains: [
-            {
-              id: 'gain-1',
-              label: '旧额外增益',
-              applySlot: 0,
-              effects: [
-                {
-                  id: 'gain-eff-1',
-                  kind: 'fixed',
-                  stat: 'anomalyDmgBonus',
-                  value: 15,
-                  applyTarget: 'self',
-                  scope: ['anomaly'],
-                },
-              ],
-            },
-          ],
-          enemyInput: { level: 60, defense: 953, resistanceType: 'normal', vulnerableMultiplier: 1, staggerMultiplier: 1, specialMultiplier: 1 },
-        },
-        customSkills: [
-          { id: 'sk-1', name: '属性异常招式', agentId: 'a', source: 'custom', damageType: 'anomaly', skillTypes: [], baseMult: 100, multiplierMode: 'fixed' },
-        ],
-        skillGroups: [],
-      },
-    },
-    customSkills: [
-      { id: 'sk-1', name: '属性异常招式', agentId: 'a', source: 'custom', damageType: 'anomaly', skillTypes: [], baseMult: 100, multiplierMode: 'fixed' },
-    ],
-    skillGroups: [],
-  }
-  const replaced = importDamageCalcHistory(JSON.stringify(oldPack), { mode: 'replace' })
-  check('覆盖导入无错误', replaced.errors.length === 0, JSON.stringify(replaced.errors))
-  const replacedText = JSON.stringify(memory.get('zzz-hp-damage-calc-history') ?? '')
-  check('覆盖导入后存档不含旧字段名', !/"anomalyDmgBonus"/.test(replacedText) && !/"anomalyCritRate"/.test(replacedText), '')
-  check('覆盖导入后存档用新字段名', replacedText.includes('attributeAnomalyDmgBonus'), replacedText.slice(0, 160))
-  const customText = memory.get('zzz-hp-skill-library-custom') ?? ''
-  check('自建招式保存用新类型值', customText.includes('attributeAnomaly') && !customText.includes('"anomaly"'), customText.slice(0, 120))
-
-  const merged = importDamageCalcHistory(JSON.stringify(oldPack), { mode: 'merge' })
-  check('合并导入无错误', merged.errors.length === 0, JSON.stringify(merged.errors))
-  const mergedStore = JSON.parse(memory.get('zzz-hp-damage-calc-history') ?? '{}')
-  const mergedSkills = JSON.parse(memory.get('zzz-hp-skill-library-custom') ?? '[]')
-  check('合并导入不因类型拼写重复自建招式', mergedSkills.length === 1, JSON.stringify(mergedSkills.map((item) => [item.id, item.damageType])))
-  check('合并导入后存档无旧字段名', !JSON.stringify(mergedStore).includes('"anomalyDmgBonus"'), '')
-  check('合并导入后自建招式类型为新值', mergedSkills.every((item) => item.damageType === 'attributeAnomaly'), JSON.stringify(mergedSkills.map((item) => item.damageType)))
-
-  // 已转换内容再导入一次 → 结果不变（幂等）
-  const again = importDamageCalcHistory(JSON.stringify(oldPack), { mode: 'replace' })
-  check('重复覆盖导入结果稳定', again.errors.length === 0 && JSON.stringify(JSON.parse(memory.get('zzz-hp-skill-library-custom') ?? '[]').map((item) => item.damageType)) === '["attributeAnomaly"]')
-
-  // 指纹：同名招式只是旧/新类型拼写不同 → 指纹相同
-  const oldSkill = { name: '属性异常招式', agentId: 'a', element: '', damageType: 'anomaly', skillTypes: [], buffAnchorId: null, baseMult: 100, settlementMult: null, note: '', multiplierMode: 'fixed', multiplierCorrectionPercent: 100 }
-  const newSkill = { ...oldSkill, damageType: 'attributeAnomaly' }
-  check('旧/新类型拼写不改变招式指纹', skillFingerprint(oldSkill) === skillFingerprint(newSkill))
-}
-
 console.log('\n[C6-5] 自建招式 / 旧事件模式 / 流程伤害记录')
 {
-  const skills = parseCustomSkillList([
+  assert.throws(() => parseCustomSkillList([
     { id: 'sk-a', name: '属性异常招式', agentId: 'a', source: 'custom', damageType: 'anomaly', skillTypes: [], baseMult: 100, multiplierMode: 'fixed' },
-  ])
-  check('parseCustomSkillList 转换 damageType', skills?.[0]?.damageType === 'attributeAnomaly', skills?.[0]?.damageType)
+  ]), /伤害类型无效/)
 
   memory.set(
     'zzz-hp-custom-damage-event-modes',

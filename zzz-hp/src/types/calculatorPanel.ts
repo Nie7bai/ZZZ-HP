@@ -17,15 +17,15 @@ export interface PanelStats {
    * 冲击力（平铺值，与游戏面板一致，**不是百分比**）。
    *
    * 它不进伤害乘区，是**转模来源属性**：青衣「额外能力：阳关三叠」读局内冲击力
-   * `(冲击力 − 120) × 600% → 攻击`，莱特的额外能力 / 影画 2 / 影画 6 读自行设置的冲击力。
+   * `(冲击力 − 120) × 600% → 攻击`，莱特的额外能力 / 影画 2 / 影画 6 读取局内转模前的冲击力。
    * 改动前 `PanelStats` 没有这个字段，转模取值恒为 0（青衣那条实测就是 0）。
    * 口径与缺口见 `dev-docs/calculator/affixes/affix-calc-manual.md` §1.9。
    */
-  impact: number
+  impact: number | null
   /** 异常掌控（不进伤害乘区） */
-  anomalyControl: number
+  anomalyControl: number | null
   /** 能量回复效率（不进伤害乘区） */
-  energyRegen: number
+  energyRegen: number | null
   attributeAnomalyCritRate: number
   attributeAnomalyCritDmg: number
   turbulenceCritRate: number
@@ -159,10 +159,17 @@ export interface AffixDriveDiscMainStats {
  * 那是**别人的配置**，凭空塞进来会让人以为「已经配好了」。
  */
 export function createEmptyAffixDriveDiscMainStats(): AffixDriveDiscMainStats {
+  return normalizeAffixDriveDiscMainStats()
+}
+
+/** 旧方案缺字段和主动留空都按未选择处理。保留非空原值，由号位校验识别错误。 */
+export function normalizeAffixDriveDiscMainStats(
+  mains?: Partial<AffixDriveDiscMainStats> | null,
+): AffixDriveDiscMainStats {
   return {
-    slot4MainStat: '',
-    slot5MainStat: '',
-    slot6MainStat: '',
+    slot4MainStat: mains?.slot4MainStat ?? '',
+    slot5MainStat: mains?.slot5MainStat ?? '',
+    slot6MainStat: mains?.slot6MainStat ?? '',
   }
 }
 
@@ -187,6 +194,31 @@ export function createEmptyAffixCounts(): AffixCounts {
     critDmg: 0,
     mastery: 0,
   }
+}
+
+/** 数字输入框清空时 Vue 给出空串，预览按 0 档计算。缺失键和非空非法值不在此补齐。 */
+export function normalizeBlankAffixCounts(counts: AffixCounts): AffixCounts {
+  const result = { ...counts }
+  for (const key of Object.keys(counts) as (keyof AffixCounts)[]) {
+    const value: unknown = counts[key]
+    if (value === '') result[key] = 0
+  }
+  return result
+}
+
+const requiredAffixKeys = Object.keys(createEmptyAffixCounts()) as (keyof AffixCounts)[]
+
+function validAffixCount(value: number): boolean {
+  return Number.isFinite(value) && value >= 0
+}
+
+export function missingAffixCountKeys(counts: AffixCounts) {
+  return requiredAffixKeys.filter(key => !validAffixCount(counts[key]))
+}
+
+/** 缺失档数不能按零档重算；已保存面板仍可直接使用。 */
+export function hasCompleteAffixCounts(counts: AffixCounts | undefined | null): counts is AffixCounts {
+  return !!counts && requiredAffixKeys.every(key => validAffixCount(counts[key]))
 }
 
 /** 方案不持久化的乘区入口；缺字段时必须补成数字，否则 `undefined + convert` 会变成 NaN。 */
@@ -253,7 +285,7 @@ export const EXTERNAL_PANEL_INPUT_FIELDS: readonly {
   // 无视防御/减防%：局外面板没有这一项（只有局内面板与增益侧才有），不作为录入项
   { key: 'mastery', label: '精通' },
   { key: 'anomalyControl', label: '异常掌控' },
-  { key: 'energyRegen', label: '能量回复效率%', hint: '（填写示例：120）' },
+  { key: 'energyRegen', label: 'SP 能量回复效率%', hint: '（填写示例：120）' },
   /** 转模来源（青衣 / 莱特）；不填按 0 算，不影响面板是否算「填齐」 */
   { key: 'impact', label: '冲击力', optional: true },
 ]
@@ -270,6 +302,7 @@ export type ExternalPanelInputKey = (typeof EXTERNAL_PANEL_INPUT_FIELDS)[number]
 export function createEmptyExternalPanel(): PanelStats {
   const panel = createDefaultExternalPanel()
   for (const field of EXTERNAL_PANEL_INPUT_FIELDS) panel[field.key] = 0
+  panel.impact = panel.energyRegen = panel.anomalyControl = null
   panel.sharpenCritDmgBonus = 0
   return panel
 }
@@ -310,12 +343,7 @@ export function missingExternalPanelInputs(
 /**
  * 草稿 → 完整面板。
  *
- * - 不带 `fallback`（旧口径 2026-09-12）：还有必填项没填就返回 null（空就是空，没填完不能进计算）。
- * - 带 `fallback`（角色初始面板，新口径 2026-10-08）：没填的必填项回落 `fallback[key]`
- *   （键不存在或非有限数按 0），照常返回完整面板 —— 「没填 = 用初始面板」；
- *   **显式填 0 仍然是 0**，只有 null 才算「没填」。
- *
- * 可选字段留空一律按 **0** 落库：它们已经进了 `PanelStats`，留 `null` 会在后续加法里变 NaN。
+ * 无初始面板时缺必填项则拒绝。提供初始面板时，冲击力、异常掌控和能量回复留空表示未知，其余空项沿用初始面板。
  */
 export function resolveExternalPanelDraft(
   draft: ExternalPanelDraft,
@@ -326,7 +354,9 @@ export function resolveExternalPanelDraft(
   const panel = { ...(draft as PanelStats) }
   for (const field of EXTERNAL_PANEL_INPUT_FIELDS) {
     if (panel[field.key] != null) continue
-    if (!field.optional && fallback) {
+    if (field.key === 'impact' || field.key === 'anomalyControl' || field.key === 'energyRegen') {
+      panel[field.key] = null
+    } else if (!field.optional && fallback) {
       const baseValue = (fallback as Record<string, unknown>)[field.key]
       panel[field.key] = typeof baseValue === 'number' && Number.isFinite(baseValue) ? baseValue : 0
     } else {
@@ -338,7 +368,7 @@ export function resolveExternalPanelDraft(
 
 /** 读盘 / 队友槽面板可能缺键；用默认值补齐后再进乘区。 */
 export function fillPanelStatsDefaults(panel?: Partial<PanelStats> | null): PanelStats {
-  return { ...DEFAULT_EXTERNAL_PANEL, ...panel }
+  return { ...DEFAULT_EXTERNAL_PANEL, impact: null, energyRegen: null, anomalyControl: null, ...panel }
 }
 
 /** 方案快照里把内部乘区入口重置为默认，而不是 delete（delete 会让后续加法得到 NaN）。 */
@@ -363,8 +393,9 @@ export type AgentBaseLike = {
   penRate: number
   pen: number
   mastery?: number
-  anomalyControl: number
-  energyRegen: number
+  impact?: number | null
+  anomalyControl: number | null
+  energyRegen: number | null
   attributeAnomalyCritRate: number
   attributeAnomalyCritDmg: number
   attributeAnomalyDmgBonus: number
@@ -398,6 +429,7 @@ export function applyAgentBaseToPanelStats(target: PanelStats, base: AgentBaseLi
   target.attributeAnomalyCritRate = base.attributeAnomalyCritRate
   target.attributeAnomalyCritDmg = base.attributeAnomalyCritDmg
   target.attributeAnomalyDmgBonus = base.attributeAnomalyDmgBonus
+  target.impact = base.impact ?? null
   target.anomalyControl = base.anomalyControl
   target.energyRegen = base.energyRegen
   target.disorderBaseMult = base.disorderBaseMult

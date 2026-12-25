@@ -1,3 +1,4 @@
+import { parseMembers, skillGroupFromRow } from './schemePresets.js'
 import pool from '../config/db.js'
 
 const TABLE = '`calculator_skill_groups`'
@@ -20,50 +21,12 @@ async function ensureTable() {
   ensured = true
 }
 
-function readNumber(value, fallback) {
-  const num = Number(value)
-  return Number.isFinite(num) ? num : fallback
-}
-
-function parseMembers(raw) {
-  if (!raw) return []
-  try {
-    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
-    if (!Array.isArray(parsed)) return []
-    return parsed
-      .map((item, index) => {
-        const skillId = String(item?.skillId ?? '').trim()
-        if (!skillId) return null
-        return {
-          skillId,
-          order: readNumber(item?.order, index),
-          count: Math.max(0, readNumber(item?.count, 1)),
-          includeInFlow: item?.includeInFlow !== false,
-        }
-      })
-      .filter(Boolean)
-      .sort((a, b) => a.order - b.order || a.skillId.localeCompare(b.skillId))
-  } catch {
-    return []
-  }
-}
-
-function rowToDoc(row) {
-  return {
-    id: String(row.id),
-    agentId: String(row.agent_id ?? ''),
-    name: String(row.name ?? ''),
-    note: row.note == null ? '' : String(row.note),
-    members: parseMembers(row.members),
-  }
-}
-
 export async function listSkillGroups() {
   await ensureTable()
   const [rows] = await pool.query(
     `SELECT * FROM ${TABLE} ORDER BY agent_id ASC, sort_order ASC, name ASC, id ASC`,
   )
-  return rows.map(rowToDoc)
+  return rows.map(skillGroupFromRow)
 }
 
 export async function upsertSkillGroup(doc) {
@@ -94,7 +57,7 @@ export async function upsertSkillGroup(doc) {
   )
 
   const [rows] = await pool.query(`SELECT * FROM ${TABLE} WHERE id = ? LIMIT 1`, [id])
-  return rowToDoc(rows[0])
+  return skillGroupFromRow(rows[0])
 }
 
 export async function deleteSkillGroup(id) {

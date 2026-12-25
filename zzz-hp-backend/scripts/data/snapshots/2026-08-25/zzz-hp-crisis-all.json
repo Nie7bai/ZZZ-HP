@@ -370,7 +370,7 @@
       "room": "1",
       "weakness": "冰 以太",
       "resistance": null,
-      "boss_image": "/boss_image/初生·死路屠夫.png",
+      "boss_image": "/boss_image/5.png",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -387,7 +387,7 @@
       "room": "2",
       "weakness": "风",
       "resistance": null,
-      "boss_image": "/boss_image/基塔布鲁.png",
+      "boss_image": "/boss_image/18.png",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -404,7 +404,7 @@
       "room": "3",
       "weakness": "物理",
       "resistance": "冰 以太",
-      "boss_image": "/boss_image/太初梦魇·始主.png",
+      "boss_image": "/boss_image/14.png",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -455,7 +455,7 @@
       "room": "2",
       "weakness": "冰 物理 风",
       "resistance": "电",
-      "boss_image": "/boss_image/魇缚者·叶释渊.png",
+      "boss_image": "/boss_image/13.png",
       "stagger_multiplier": 2,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -472,7 +472,7 @@
       "room": "3",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽息司祭.jpg",
+      "boss_image": "/boss_image/9.jpg",
       "stagger_multiplier": 1.5,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -540,7 +540,7 @@
       "room": "3",
       "weakness": "电 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/未知复合侵蚀体.png",
+      "boss_image": "/boss_image/7.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -574,7 +574,7 @@
       "room": "1",
       "weakness": "冰 风",
       "resistance": "物理",
-      "boss_image": "/boss_image/焚昼余火·法厄同.png",
+      "boss_image": "/boss_image/17.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -591,7 +591,7 @@
       "room": "2",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/恶名·庞培.png",
+      "boss_image": "/boss_image/8.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -608,7 +608,7 @@
       "room": "3",
       "weakness": "以太 物理",
       "resistance": "火",
-      "boss_image": "/boss_image/秽息妖鬼·名可名.png",
+      "boss_image": "/boss_image/10.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -625,7 +625,7 @@
       "room": "1",
       "weakness": "风",
       "resistance": "无",
-      "boss_image": "/boss_image/基塔布鲁.png",
+      "boss_image": "/boss_image/18.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -642,7 +642,7 @@
       "room": "2",
       "weakness": "物理",
       "resistance": "冰 以太",
-      "boss_image": "/boss_image/太初梦魇·始主.png",
+      "boss_image": "/boss_image/14.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -659,7 +659,7 @@
       "room": "3",
       "weakness": "冰 物理 风",
       "resistance": "电",
-      "boss_image": "/boss_image/魇缚者·叶释渊.png",
+      "boss_image": "/boss_image/13.png",
       "stagger_multiplier": 2,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -676,7 +676,7 @@
       "room": "1",
       "weakness": "风",
       "resistance": "无",
-      "boss_image": "/boss_image/基塔布鲁.png",
+      "boss_image": "/boss_image/18.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -693,7 +693,7 @@
       "room": "2",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·冥宁芙.png",
+      "boss_image": "/boss_image/3.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -710,7 +710,7 @@
       "room": "3",
       "weakness": "冰 物理 风",
       "resistance": "电",
-      "boss_image": "/boss_image/魇缚者·叶释渊.png",
+      "boss_image": "/boss_image/13.png",
       "stagger_multiplier": 2,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -727,7 +727,7 @@
       "room": "1",
       "weakness": "以太 物理",
       "resistance": "火",
-      "boss_image": "/boss_image/秽息妖鬼·名可名.png",
+      "boss_image": "/boss_image/10.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -744,7 +744,7 @@
       "room": "2",
       "weakness": "冰 物理 风",
       "resistance": "电",
-      "boss_image": "/boss_image/魇缚者·叶释渊.png",
+      "boss_image": "/boss_image/13.png",
       "stagger_multiplier": 2,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -761,7 +761,7 @@
       "room": "3",
       "weakness": "电 物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/亵渎者.png",
+      "boss_image": "/boss_image/11.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -778,7 +778,7 @@
       "room": "1",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·死路屠夫.png",
+      "boss_image": "/boss_image/6.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -795,7 +795,7 @@
       "room": "2",
       "weakness": "冰 物理 风",
       "resistance": "电",
-      "boss_image": "/boss_image/魇缚者·叶释渊.png",
+      "boss_image": "/boss_image/13.png",
       "stagger_multiplier": 2,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -812,7 +812,7 @@
       "room": "3",
       "weakness": "以太 风",
       "resistance": "冰 火",
-      "boss_image": "/boss_image/叛律孤歌·薇斯珀.png",
+      "boss_image": "/boss_image/15.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -829,7 +829,7 @@
       "room": "1",
       "weakness": "冰 风",
       "resistance": "物理",
-      "boss_image": "/boss_image/焚昼余火·法厄同.png",
+      "boss_image": "/boss_image/17.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -846,7 +846,7 @@
       "room": "2",
       "weakness": "冰 火",
       "resistance": "物理",
-      "boss_image": "/boss_image/彷徨猎手.png",
+      "boss_image": "/boss_image/12.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -863,7 +863,7 @@
       "room": "3",
       "weakness": "电 物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/亵渎者.png",
+      "boss_image": "/boss_image/11.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -880,7 +880,7 @@
       "room": "1",
       "weakness": "电 以太",
       "resistance": "火 风",
-      "boss_image": "/boss_image/猎血清道夫.png",
+      "boss_image": "/boss_image/16.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -897,7 +897,7 @@
       "room": "2",
       "weakness": "物理",
       "resistance": "冰 以太",
-      "boss_image": "/boss_image/太初梦魇·始主.png",
+      "boss_image": "/boss_image/14.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -914,7 +914,7 @@
       "room": "3",
       "weakness": "电 物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/亵渎者.png",
+      "boss_image": "/boss_image/11.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -931,7 +931,7 @@
       "room": "1",
       "weakness": "以太 风",
       "resistance": "冰 火",
-      "boss_image": "/boss_image/叛律孤歌·薇斯珀.png",
+      "boss_image": "/boss_image/15.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -948,7 +948,7 @@
       "room": "2",
       "weakness": "电 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/未知复合侵蚀体.png",
+      "boss_image": "/boss_image/7.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -965,7 +965,7 @@
       "room": "3",
       "weakness": "冰 物理 风",
       "resistance": "电",
-      "boss_image": "/boss_image/魇缚者·叶释渊.png",
+      "boss_image": "/boss_image/13.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -982,7 +982,7 @@
       "room": "1",
       "weakness": "电 以太",
       "resistance": "火 风",
-      "boss_image": "/boss_image/猎血清道夫.png",
+      "boss_image": "/boss_image/16.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -999,7 +999,7 @@
       "room": "2",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽息司祭.jpg",
+      "boss_image": "/boss_image/9.jpg",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1016,7 +1016,7 @@
       "room": "3",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·冥宁芙.png",
+      "boss_image": "/boss_image/3.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1033,7 +1033,7 @@
       "room": "1",
       "weakness": "以太 物理",
       "resistance": "火",
-      "boss_image": "/boss_image/秽息妖鬼·名可名.png",
+      "boss_image": "/boss_image/10.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1050,7 +1050,7 @@
       "room": "2",
       "weakness": "冰 物理 风",
       "resistance": "电",
-      "boss_image": "/boss_image/魇缚者·叶释渊.png",
+      "boss_image": "/boss_image/13.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1067,7 +1067,7 @@
       "room": "3",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/恶名·庞培.png",
+      "boss_image": "/boss_image/8.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1084,7 +1084,7 @@
       "room": "1",
       "weakness": "以太 风",
       "resistance": "冰 火",
-      "boss_image": "/boss_image/叛律孤歌·薇斯珀.png",
+      "boss_image": "/boss_image/15.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1101,7 +1101,7 @@
       "room": "2",
       "weakness": "电 物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/亵渎者.png",
+      "boss_image": "/boss_image/11.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1118,7 +1118,7 @@
       "room": "3",
       "weakness": "冰 火",
       "resistance": "物理",
-      "boss_image": "/boss_image/彷徨猎手.png",
+      "boss_image": "/boss_image/12.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1135,7 +1135,7 @@
       "room": "1",
       "weakness": "物理",
       "resistance": "冰 以太",
-      "boss_image": "/boss_image/太初梦魇·始主.png",
+      "boss_image": "/boss_image/14.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1152,7 +1152,7 @@
       "room": "2",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽息司祭.jpg",
+      "boss_image": "/boss_image/9.jpg",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1169,7 +1169,7 @@
       "room": "3",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·死路屠夫.png",
+      "boss_image": "/boss_image/6.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1186,7 +1186,7 @@
       "room": "1",
       "weakness": "物理",
       "resistance": "冰 以太",
-      "boss_image": "/boss_image/太初梦魇·始主.png",
+      "boss_image": "/boss_image/14.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1203,7 +1203,7 @@
       "room": "2",
       "weakness": "电 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/未知复合侵蚀体.png",
+      "boss_image": "/boss_image/7.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1220,7 +1220,7 @@
       "room": "3",
       "weakness": "冰 火",
       "resistance": "物理",
-      "boss_image": "/boss_image/彷徨猎手.png",
+      "boss_image": "/boss_image/12.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1237,7 +1237,7 @@
       "room": "1",
       "weakness": "电 物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/亵渎者.png",
+      "boss_image": "/boss_image/11.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1254,7 +1254,7 @@
       "room": "2",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·冥宁芙.png",
+      "boss_image": "/boss_image/3.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1271,7 +1271,7 @@
       "room": "3",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽息司祭.jpg",
+      "boss_image": "/boss_image/9.jpg",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1288,7 +1288,7 @@
       "room": "1",
       "weakness": "物理",
       "resistance": "冰 以太",
-      "boss_image": "/boss_image/太初梦魇·始主.png",
+      "boss_image": "/boss_image/14.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1305,7 +1305,7 @@
       "room": "2",
       "weakness": "以太 物理",
       "resistance": "火",
-      "boss_image": "/boss_image/秽息妖鬼·名可名.png",
+      "boss_image": "/boss_image/10.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1322,7 +1322,7 @@
       "room": "3",
       "weakness": "冰 火",
       "resistance": "物理",
-      "boss_image": "/boss_image/彷徨猎手.png",
+      "boss_image": "/boss_image/12.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1339,7 +1339,7 @@
       "room": "1",
       "weakness": "冰 火",
       "resistance": "物理",
-      "boss_image": "/boss_image/彷徨猎手.png",
+      "boss_image": "/boss_image/12.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1356,7 +1356,7 @@
       "room": "2",
       "weakness": "冰 物理 风",
       "resistance": "电",
-      "boss_image": "/boss_image/魇缚者·叶释渊.png",
+      "boss_image": "/boss_image/13.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1373,7 +1373,7 @@
       "room": "3",
       "weakness": "冰",
       "resistance": "物理",
-      "boss_image": "/boss_image/牲鬼·布林格.png",
+      "boss_image": "/boss_image/1.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1390,7 +1390,7 @@
       "room": "1",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·冥宁芙.png",
+      "boss_image": "/boss_image/3.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1407,7 +1407,7 @@
       "room": "2",
       "weakness": "冰 物理 风",
       "resistance": "电",
-      "boss_image": "/boss_image/魇缚者·叶释渊.png",
+      "boss_image": "/boss_image/13.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1424,7 +1424,7 @@
       "room": "3",
       "weakness": "以太 物理",
       "resistance": "火",
-      "boss_image": "/boss_image/秽息妖鬼·名可名.png",
+      "boss_image": "/boss_image/10.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1441,7 +1441,7 @@
       "room": "1",
       "weakness": "冰 火",
       "resistance": "物理",
-      "boss_image": "/boss_image/彷徨猎手.png",
+      "boss_image": "/boss_image/12.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1458,7 +1458,7 @@
       "room": "2",
       "weakness": "电 风",
       "resistance": "火",
-      "boss_image": "/boss_image/自律强袭单位·提丰·破坏者型.png",
+      "boss_image": "/boss_image/4.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1475,7 +1475,7 @@
       "room": "3",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽息司祭.jpg",
+      "boss_image": "/boss_image/9.jpg",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1492,7 +1492,7 @@
       "room": "1",
       "weakness": "冰 火",
       "resistance": "物理",
-      "boss_image": "/boss_image/彷徨猎手.png",
+      "boss_image": "/boss_image/12.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1509,7 +1509,7 @@
       "room": "2",
       "weakness": "以太 物理",
       "resistance": "火",
-      "boss_image": "/boss_image/秽息妖鬼·名可名.png",
+      "boss_image": "/boss_image/10.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1526,7 +1526,7 @@
       "room": "3",
       "weakness": "电 物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/亵渎者.png",
+      "boss_image": "/boss_image/11.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1543,7 +1543,7 @@
       "room": "1",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽息司祭.jpg",
+      "boss_image": "/boss_image/9.jpg",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1560,7 +1560,7 @@
       "room": "2",
       "weakness": "电 物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/亵渎者.png",
+      "boss_image": "/boss_image/11.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1577,7 +1577,7 @@
       "room": "3",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·死路屠夫.png",
+      "boss_image": "/boss_image/6.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1594,7 +1594,7 @@
       "room": "1",
       "weakness": "以太 物理",
       "resistance": "火",
-      "boss_image": "/boss_image/秽息妖鬼·名可名.png",
+      "boss_image": "/boss_image/10.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1611,7 +1611,7 @@
       "room": "2",
       "weakness": "电 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/未知复合侵蚀体.png",
+      "boss_image": "/boss_image/7.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1628,7 +1628,7 @@
       "room": "3",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽息司祭.jpg",
+      "boss_image": "/boss_image/9.jpg",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1645,7 +1645,7 @@
       "room": "1",
       "weakness": "电 物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/亵渎者.png",
+      "boss_image": "/boss_image/11.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1662,7 +1662,7 @@
       "room": "2",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·死路屠夫.png",
+      "boss_image": "/boss_image/6.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1679,7 +1679,7 @@
       "room": "3",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/恶名·庞培.png",
+      "boss_image": "/boss_image/8.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1696,7 +1696,7 @@
       "room": "1",
       "weakness": "电 物理",
       "resistance": "冰",
-      "boss_image": "/boss_image/亵渎者.png",
+      "boss_image": "/boss_image/11.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1713,7 +1713,7 @@
       "room": "2",
       "weakness": "以太 物理",
       "resistance": "火",
-      "boss_image": "/boss_image/秽息妖鬼·名可名.png",
+      "boss_image": "/boss_image/10.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1730,7 +1730,7 @@
       "room": "3",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽息司祭.jpg",
+      "boss_image": "/boss_image/9.jpg",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1747,7 +1747,7 @@
       "room": "1",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·死路屠夫.png",
+      "boss_image": "/boss_image/6.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1764,7 +1764,7 @@
       "room": "2",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽息司祭.jpg",
+      "boss_image": "/boss_image/9.jpg",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1781,7 +1781,7 @@
       "room": "3",
       "weakness": "电 风",
       "resistance": "火",
-      "boss_image": "/boss_image/自律强袭单位·提丰·破坏者型.png",
+      "boss_image": "/boss_image/4.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1798,7 +1798,7 @@
       "room": "1",
       "weakness": "以太 物理",
       "resistance": "火",
-      "boss_image": "/boss_image/秽息妖鬼·名可名.png",
+      "boss_image": "/boss_image/10.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1815,7 +1815,7 @@
       "room": "2",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·死路屠夫.png",
+      "boss_image": "/boss_image/6.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1832,7 +1832,7 @@
       "room": "3",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·冥宁芙.png",
+      "boss_image": "/boss_image/3.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1849,7 +1849,7 @@
       "room": "1",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽息司祭.jpg",
+      "boss_image": "/boss_image/9.jpg",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1866,7 +1866,7 @@
       "room": "2",
       "weakness": "以太 物理",
       "resistance": "火",
-      "boss_image": "/boss_image/秽息妖鬼·名可名.png",
+      "boss_image": "/boss_image/10.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1883,7 +1883,7 @@
       "room": "3",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/恶名·庞培.png",
+      "boss_image": "/boss_image/8.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1900,7 +1900,7 @@
       "room": "1",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽息司祭.jpg",
+      "boss_image": "/boss_image/9.jpg",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1917,7 +1917,7 @@
       "room": "2",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/霸主侵蚀体·庞培.png",
+      "boss_image": "/boss_image/2.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1934,7 +1934,7 @@
       "room": "3",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·死路屠夫.png",
+      "boss_image": "/boss_image/6.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1951,7 +1951,7 @@
       "room": "1",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/恶名·庞培.png",
+      "boss_image": "/boss_image/8.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1968,7 +1968,7 @@
       "room": "2",
       "weakness": "电 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/未知复合侵蚀体.png",
+      "boss_image": "/boss_image/7.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -1985,7 +1985,7 @@
       "room": "3",
       "weakness": "冰",
       "resistance": "物理",
-      "boss_image": "/boss_image/牲鬼·布林格.png",
+      "boss_image": "/boss_image/1.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2002,7 +2002,7 @@
       "room": "1",
       "weakness": "以太",
       "resistance": "冰",
-      "boss_image": "/boss_image/秽息司祭.jpg",
+      "boss_image": "/boss_image/9.jpg",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2019,7 +2019,7 @@
       "room": "2",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·冥宁芙.png",
+      "boss_image": "/boss_image/3.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2036,7 +2036,7 @@
       "room": "3",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/恶名·庞培.png",
+      "boss_image": "/boss_image/8.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2053,7 +2053,7 @@
       "room": "1",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·冥宁芙.png",
+      "boss_image": "/boss_image/3.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2070,7 +2070,7 @@
       "room": "2",
       "weakness": "冰",
       "resistance": "物理",
-      "boss_image": "/boss_image/牲鬼·布林格.png",
+      "boss_image": "/boss_image/1.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2087,7 +2087,7 @@
       "room": "3",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/恶名·庞培.png",
+      "boss_image": "/boss_image/8.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2104,7 +2104,7 @@
       "room": "1",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·冥宁芙.png",
+      "boss_image": "/boss_image/3.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2121,7 +2121,7 @@
       "room": "2",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·死路屠夫.png",
+      "boss_image": "/boss_image/6.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2138,7 +2138,7 @@
       "room": "3",
       "weakness": "电 风",
       "resistance": "火",
-      "boss_image": "/boss_image/自律强袭单位·提丰·破坏者型.png",
+      "boss_image": "/boss_image/4.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2155,7 +2155,7 @@
       "room": "1",
       "weakness": "冰",
       "resistance": "物理",
-      "boss_image": "/boss_image/牲鬼·布林格.png",
+      "boss_image": "/boss_image/1.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2172,7 +2172,7 @@
       "room": "2",
       "weakness": "电 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/未知复合侵蚀体.png",
+      "boss_image": "/boss_image/7.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2189,7 +2189,7 @@
       "room": "3",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/霸主侵蚀体·庞培.png",
+      "boss_image": "/boss_image/2.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2206,7 +2206,7 @@
       "room": "1",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/初生·死路屠夫.png",
+      "boss_image": "/boss_image/5.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2223,7 +2223,7 @@
       "room": "2",
       "weakness": "冰",
       "resistance": "物理",
-      "boss_image": "/boss_image/牲鬼·布林格.png",
+      "boss_image": "/boss_image/1.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2240,7 +2240,7 @@
       "room": "3",
       "weakness": "电 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/未知复合侵蚀体.png",
+      "boss_image": "/boss_image/7.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2257,7 +2257,7 @@
       "room": "1",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·冥宁芙.png",
+      "boss_image": "/boss_image/3.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2274,7 +2274,7 @@
       "room": "2",
       "weakness": "电 风",
       "resistance": "火",
-      "boss_image": "/boss_image/自律强袭单位·提丰·破坏者型.png",
+      "boss_image": "/boss_image/4.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2291,7 +2291,7 @@
       "room": "3",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/恶名·庞培.png",
+      "boss_image": "/boss_image/8.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2308,7 +2308,7 @@
       "room": "1",
       "weakness": "电 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/未知复合侵蚀体.png",
+      "boss_image": "/boss_image/7.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2325,7 +2325,7 @@
       "room": "2",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/霸主侵蚀体·庞培.png",
+      "boss_image": "/boss_image/2.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2342,7 +2342,7 @@
       "room": "3",
       "weakness": "电 风",
       "resistance": "火",
-      "boss_image": "/boss_image/自律强袭单位·提丰·破坏者型.png",
+      "boss_image": "/boss_image/4.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2359,7 +2359,7 @@
       "room": "1",
       "weakness": "电 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/未知复合侵蚀体.png",
+      "boss_image": "/boss_image/7.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2376,7 +2376,7 @@
       "room": "2",
       "weakness": "冰",
       "resistance": "物理",
-      "boss_image": "/boss_image/牲鬼·布林格.png",
+      "boss_image": "/boss_image/1.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2393,7 +2393,7 @@
       "room": "3",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/恶名·庞培.png",
+      "boss_image": "/boss_image/8.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2410,7 +2410,7 @@
       "room": "1",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/恶名·庞培.png",
+      "boss_image": "/boss_image/8.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2427,7 +2427,7 @@
       "room": "2",
       "weakness": "冰",
       "resistance": "物理",
-      "boss_image": "/boss_image/牲鬼·布林格.png",
+      "boss_image": "/boss_image/1.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2444,7 +2444,7 @@
       "room": "3",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/初生·死路屠夫.png",
+      "boss_image": "/boss_image/5.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2461,7 +2461,7 @@
       "room": "1",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·死路屠夫.png",
+      "boss_image": "/boss_image/6.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2478,7 +2478,7 @@
       "room": "2",
       "weakness": "电 风",
       "resistance": "火",
-      "boss_image": "/boss_image/自律强袭单位·提丰·破坏者型.png",
+      "boss_image": "/boss_image/4.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2495,7 +2495,7 @@
       "room": "3",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·冥宁芙.png",
+      "boss_image": "/boss_image/3.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2512,7 +2512,7 @@
       "room": "1",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·死路屠夫.png",
+      "boss_image": "/boss_image/6.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2529,7 +2529,7 @@
       "room": "2",
       "weakness": "电 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/未知复合侵蚀体.png",
+      "boss_image": "/boss_image/7.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2546,7 +2546,7 @@
       "room": "3",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/霸主侵蚀体·庞培.png",
+      "boss_image": "/boss_image/2.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2563,7 +2563,7 @@
       "room": "1",
       "weakness": "冰",
       "resistance": "物理",
-      "boss_image": "/boss_image/牲鬼·布林格.png",
+      "boss_image": "/boss_image/1.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2580,7 +2580,7 @@
       "room": "2",
       "weakness": "电 风",
       "resistance": "火",
-      "boss_image": "/boss_image/自律强袭单位·提丰·破坏者型.png",
+      "boss_image": "/boss_image/4.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2597,7 +2597,7 @@
       "room": "3",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/初生·死路屠夫.png",
+      "boss_image": "/boss_image/5.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2614,7 +2614,7 @@
       "room": "1",
       "weakness": "冰",
       "resistance": "物理",
-      "boss_image": "/boss_image/牲鬼·布林格.png",
+      "boss_image": "/boss_image/1.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2631,7 +2631,7 @@
       "room": "2",
       "weakness": "火",
       "resistance": "电",
-      "boss_image": "/boss_image/霸主侵蚀体·庞培.png",
+      "boss_image": "/boss_image/2.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"
@@ -2648,7 +2648,7 @@
       "room": "3",
       "weakness": "冰 以太",
       "resistance": "无",
-      "boss_image": "/boss_image/恶名·冥宁芙.png",
+      "boss_image": "/boss_image/3.png",
       "stagger_multiplier": null,
       "field_buff_set_id": null,
       "mode": "crisis"

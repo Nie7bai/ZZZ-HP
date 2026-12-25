@@ -1,3 +1,4 @@
+import { SKILL_FORMULA_VERSION } from '@shared/skillDefinition.js'
 import { handleAdminSessionExpired, withAdminAuthHeaders } from '@/utils/adminAuth'
 
 /**
@@ -154,7 +155,9 @@ async function requestApi<T>(
   init?: RequestInit,
 ): Promise<{ data: T; message: string }> {
   const headers = withAdminAuthHeaders(init?.headers)
-  const response = await fetch(input, { ...init, headers })
+  const requestHeaders = new Headers(headers)
+  if (init?.method && init.method !== 'GET') requestHeaders.set('X-Skill-Formula-Version', SKILL_FORMULA_VERSION)
+  const response = await fetch(input, { ...init, headers: requestHeaders })
   let json: ApiResponse<T>
   try {
     json = (await response.json()) as ApiResponse<T>
@@ -245,12 +248,13 @@ export interface NanokaScanResult {
   buildTag: string
   counts: NanokaScanCounts
   missingAgents: NanokaScanMissingAgent[]
+  existingAgents: (NanokaScanMissingAgent & { localId: string; localName: string })[]
   missingWengines: NanokaScanMissingWengine[]
   extraLocalAgents: NanokaScanLocalItem[]
   extraLocalWengines: NanokaScanLocalItem[]
 }
 
-/** 被丢弃的项（仓库没有对应字段，如角色 basePanel 的 `impact`） */
+/** 被丢弃的项（仓库没有对应字段） */
 export interface NanokaCollectUnsupported {
   name: string
   prop: number | string | null
@@ -315,6 +319,7 @@ export interface NanokaSkillGap {
 
 /** 计划里「可新建」的一条（就是可直接写库的招式文档） */
 export interface NanokaSkillPlanCreate {
+  skillParameters?: import('@/types/calculator').SkillParameters
   id: string
   agentId: string
   name: string
@@ -429,7 +434,17 @@ export interface NanokaSkillPlanManual {
   reason: string
 }
 
+export interface NanokaSkillElementReview {
+  name: string
+  reason: string
+  described: string[]
+  indexed: string[]
+  existing?: string
+}
+
 export interface NanokaSkillPlan {
+  elementReviews?: NanokaSkillElementReview[]
+  unavailable?: Array<{ name: string; reason: string }>
   create: NanokaSkillPlanCreate[]
   overwrite: NanokaSkillPlanOverwrite[]
   skipSame: NanokaSkillPlanSame[]

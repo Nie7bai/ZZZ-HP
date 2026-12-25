@@ -29,6 +29,12 @@ defineProps<{ members: SchemeTeamMember[] }>()
             <span class="scheme-detail-count">2件套</span><strong>{{ member.sets.two.name }}</strong>
           </span>
         </div>
+        <div v-else-if="member.otherSets.length" class="scheme-detail-sets" aria-label="驱动盘">
+          <span v-for="(disc,i) in member.otherSets" :key="i" class="scheme-detail-equipment">
+            <CalculatorAvatar :avatar-image="disc.avatar_image" :name="disc.name" aria-hidden="true" />
+            <span class="scheme-detail-count">{{ disc.count }}件套</span><strong>{{ disc.name }}</strong>
+          </span>
+        </div>
       </div>
     </li>
   </ul>

@@ -80,8 +80,8 @@ function makeInput(overrides = {}) {
   }
 }
 
-const directBase = computeDamageResult(makeInput({ chainId: 'direct' }))
-const directImbue = computeDamageResult(makeInput({ chainId: 'direct', combatImbueDmgBonus: 50 }))
+const directBase = computeDamageResult(makeInput({ eventDamageType: 'normal' }))
+const directImbue = computeDamageResult(makeInput({ eventDamageType: 'normal', combatImbueDmgBonus: 50 }))
 check(
   '普通直伤：浸染增伤区 = 1 + 50% = 1.5',
   directImbue.imbueDmgMultiplier === 1.5,
@@ -99,11 +99,11 @@ check(
 )
 
 const sharpenBase = computeDamageResult(
-  makeInput({ chainId: 'sharpen', baseDamageSource: 'def', useSharpenFormula: true }),
+  makeInput({ eventDamageType: 'sharpen', baseDamageSource: 'def', useSharpenFormula: true }),
 )
 const sharpenImbue = computeDamageResult(
   makeInput({
-    chainId: 'sharpen',
+    eventDamageType: 'sharpen',
     baseDamageSource: 'def',
     useSharpenFormula: true,
     combatImbueDmgBonus: 50,
@@ -116,11 +116,11 @@ check(
 )
 
 const pierceBase = computeDamageResult(
-  makeInput({ chainId: 'pierce', baseDamageSource: 'pierce', isMbMainAgent: true }),
+  makeInput({ eventDamageType: 'pierce', baseDamageSource: 'pierce', isMbMainAgent: true }),
 )
 const pierceImbue = computeDamageResult(
   makeInput({
-    chainId: 'pierce',
+    eventDamageType: 'pierce',
     baseDamageSource: 'pierce',
     isMbMainAgent: true,
     combatImbueDmgBonus: 50,
@@ -148,12 +148,12 @@ check(
 )
 
 for (const [label, result] of [
-  ['纯直伤链路', computeDamageResult(makeInput({ chainId: 'direct', combatImbueDmgBonus: 50 }))],
+  ['纯直伤链路', computeDamageResult(makeInput({ eventDamageType: 'normal', combatImbueDmgBonus: 50 }))],
   [
     '锋御链路',
     computeDamageResult(
       makeInput({
-        chainId: 'sharpen',
+        eventDamageType: 'sharpen',
         baseDamageSource: 'def',
         useSharpenFormula: true,
         combatImbueDmgBonus: 50,
@@ -164,7 +164,7 @@ for (const [label, result] of [
     '命破链路',
     computeDamageResult(
       makeInput({
-        chainId: 'pierce',
+        eventDamageType: 'pierce',
         baseDamageSource: 'pierce',
         isMbMainAgent: true,
         combatImbueDmgBonus: 50,

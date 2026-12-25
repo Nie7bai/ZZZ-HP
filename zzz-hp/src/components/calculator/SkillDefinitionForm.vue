@@ -183,7 +183,7 @@ function toggleSkillType(id: SkillTypeId) {
       <input v-if="!readonly" v-model="draft.isPolarDisorder" type="checkbox" />
       <span>{{ readonly ? (draft.isPolarDisorder ? '极性紊乱' : '普通紊乱') : '极性紊乱' }}</span>
     </label>
-    <label v-if="draft.damageType === 'direct'">
+    <label v-if="(draft.damageType === 'normal' || draft.damageType === 'pierce')">
       <span>决算倍率%</span>
       <input
         v-if="readonly"

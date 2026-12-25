@@ -40,8 +40,7 @@ function makeConvertEffect(overrides = {}) {
     applyTarget: 'team',
     convert: {
       from: 'hp',
-      panelSource: 'manual',
-      defaultBase: 26000,
+      panelSource: 'external',
       initialBase: 16000,
       ratioPercent: 4.7,
       ratioPercentPerLevel: 0.3,
@@ -55,22 +54,21 @@ function makeConvertEffect(overrides = {}) {
 
 const levels = (special) => ({ special })
 
-const l12 = resolveConvertValueDetail(makeConvertEffect(), {}, null, undefined, levels(12))
+const l12 = resolveConvertValueDetail(makeConvertEffect(), { hp: 26000 }, undefined, levels(12))
 check('L12：比例 4.7 + 0.3×11 = 8%', near(l12.ratioPercent, 8), `${l12.ratioPercent}`)
 check('L12：上限 470 + 30×11 = 800', l12.cap === 800, `${l12.cap}`)
 check('L12：26000 生命 → 10000×8% = 800（恰好触顶）', near(l12.amount, 800), `${l12.amount}`)
 
-const l16 = resolveConvertValueDetail(makeConvertEffect(), {}, null, undefined, levels(16))
+const l16 = resolveConvertValueDetail(makeConvertEffect(), { hp: 26000 }, undefined, levels(16))
 check('L16：比例 9.2%', near(l16.ratioPercent, 9.2), `${l16.ratioPercent}`)
 check('L16：上限 920 且结果 920', l16.cap === 920 && near(l16.amount, 920), `${l16.cap}/${l16.amount}`)
 
-const l1 = resolveConvertValueDetail(makeConvertEffect(), {}, null, undefined, levels(1))
+const l1 = resolveConvertValueDetail(makeConvertEffect(), { hp: 26000 }, undefined, levels(1))
 check('L1：比例 4.7% / 上限 470 / 结果 470', near(l1.ratioPercent, 4.7) && l1.cap === 470 && near(l1.amount, 470), JSON.stringify(l1))
 
 const mid = resolveConvertValueDetail(
-  makeConvertEffect({ defaultBase: 20000 }),
-  {},
-  null,
+  makeConvertEffect(),
+  { hp: 20000 },
   undefined,
   levels(12),
 )
@@ -78,8 +76,7 @@ check('L12：20000 生命 → 4000×8% = 320（未触顶）', near(mid.amount, 3
 
 const fixed = resolveConvertValueDetail(
   makeConvertEffect({ ratioLevelSource: undefined, ratioPercentPerLevel: 0, capPerLevel: 0 }),
-  {},
-  null,
+  { hp: 26000 },
   undefined,
   levels(16),
 )
@@ -87,7 +84,7 @@ check('缺省等级来源：固定 4.7% / 上限 470', near(fixed.ratioPercent, 
 
 check(
   'resolveConvertValue 与 detail.amount 一致',
-  near(resolveConvertValue(makeConvertEffect(), {}, null, undefined, levels(12)), l12.amount),
+  near(resolveConvertValue(makeConvertEffect(), { hp: 26000 }, undefined, levels(12)), l12.amount),
 )
 
 const normalized = normalizeBuffEffect(makeConvertEffect())

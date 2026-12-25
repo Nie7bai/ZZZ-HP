@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { resourceRecoveryRows } from '@/utils/calculatorUi'
+import { additionalPairs } from '@/utils/driveDiscBuild'
 import { computed, onUnmounted, ref } from 'vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
+import DiscSetText from './DiscSetText.vue'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import type { AgentBuffDoc, DriveDiscBuffDoc, WengineBuffDoc } from '@/types/calculator'
 import type { AgentPanelSourceKind } from '@/types/damageCalcHistory'
@@ -8,7 +11,7 @@ import type { PanelStats } from '@/types/calculatorPanel'
 import { isWengineProfessionMatch } from '@/utils/calculatorUi'
 import { AGENT_PANEL_SOURCE_LABELS, AGENT_PANEL_SOURCE_ORDER } from '@/utils/agentPanelSources'
 import { teamSlotDisplayLabel } from '@/utils/teamSlotLabel'
-import { formatCalcDecimal } from '@/utils/calcNumberFormat'
+import { EXTERNAL_PREVIEW_FIELDS, FINAL_PREVIEW_FIELDS, formatStat } from '@/utils/teamPanelPreview'
 
 export type SlotPanelPreview = {
   external: PanelStats
@@ -16,6 +19,7 @@ export type SlotPanelPreview = {
 }
 
 const props = defineProps<{
+  arcade?: boolean
   teamSlots: TeamSlot[]
   agents: AgentBuffDoc[]
   wengines: WengineBuffDoc[]
@@ -56,6 +60,12 @@ function scheduleHideHover() {
   }, 220)
 }
 
+function openAvatarImport(index: number) {
+  clearHoverHideTimer()
+  hoverIndex.value = null
+  emit('import', index)
+}
+
 onUnmounted(() => {
   clearHoverHideTimer()
 })
@@ -94,20 +104,6 @@ function normalizePreview(index: number): SlotPanelPreview | null {
   return { external: raw as PanelStats, final: null }
 }
 
-function formatStat(key: keyof PanelStats, value: number) {
-  if (
-    key === 'hp' ||
-    key === 'atk' ||
-    key === 'def' ||
-    key === 'pen' ||
-    key === 'mastery' ||
-    key === 'anomalyControl'
-  ) {
-    return Math.round(value).toLocaleString('en-US')
-  }
-  return formatCalcDecimal(value, 2)
-}
-
 /** 该槽当前生效的面板来源；两份都没数据时为 null（卡片不标来源） */
 function panelSourceKindOf(index: number): AgentPanelSourceKind | null {
   return props.panelSourceKinds?.[index] ?? null
@@ -130,7 +126,7 @@ function panelSourceTitle(kind: AgentPanelSourceKind, index: number) {
   const current = panelSourceKindOf(index)
   return kind === current
     ? `当前生效：${AGENT_PANEL_SOURCE_LABELS[kind]}（卡片的局外/局内都取自这份）`
-    : `未生效：${AGENT_PANEL_SOURCE_LABELS[kind]}；在导入弹窗的「面板来源」里切换`
+    : `未生效：${AGENT_PANEL_SOURCE_LABELS[kind]}；在${props.arcade ? '编辑角色' : '导入弹窗'}的「面板来源」里切换`
 }
 
 /**
@@ -161,36 +157,15 @@ function identityLinesOf(index: number): string[] {
   const four = discOf(slot.fourPieceDriveDiscId)
   const two = discOf(slot.twoPieceDriveDiscId)
   if (four?.name) discParts.push(`4件套 ${four.name}`)
+  for (const id of additionalPairs(slot.discBuild)) {
+    const extra = discOf(id)
+    if (extra) discParts.push('2件套 ' + extra.name)
+  }
   if (two?.name) discParts.push(`2件套 ${two.name}`)
-  lines.push(discParts.length ? discParts.join(' · ') : '未选驱动盘')
+  const pieces = slot.discBuild?.pieces.length ?? 0
+  lines.push(discParts.length ? discParts.join(' · ') : pieces ? '散搭 ' + pieces + ' 件' : '未选驱动盘')
   return lines
 }
-
-const EXTERNAL_PREVIEW_FIELDS: { key: keyof PanelStats; label: string }[] = [
-  { key: 'hp', label: '生命值' },
-  { key: 'atk', label: '攻击力' },
-  { key: 'def', label: '防御力' },
-  { key: 'critRate', label: '暴击率%' },
-  { key: 'critDmg', label: '爆伤%' },
-  { key: 'penRate', label: '穿透率%' },
-  { key: 'pen', label: '穿透值' },
-  { key: 'dmgBonus', label: '增伤%' },
-  { key: 'reduceDefense', label: '无视防御/减防%' },
-  { key: 'mastery', label: '精通' },
-  { key: 'anomalyControl', label: '异常掌控' },
-  { key: 'energyRegen', label: '能量回复效率%' },
-  { key: 'impact', label: '冲击力' },
-]
-
-const FINAL_PREVIEW_FIELDS: { key: keyof PanelStats; label: string }[] = [
-  ...EXTERNAL_PREVIEW_FIELDS,
-  { key: 'sharpenCritDmgBonus', label: '锐爆伤害%' },
-  { key: 'attributeAnomalyCritRate', label: '属性异常暴击%' },
-  { key: 'attributeAnomalyCritDmg', label: '属性异常爆伤%' },
-  { key: 'attributeAnomalyDmgBonus', label: '属性异常增伤%' },
-  { key: 'disorderDmgBonus', label: '紊乱增伤%' },
-  { key: 'turbulenceDmgBonus', label: '乱流增伤%' },
-]
 
 function finalPreviewFieldsFor(index: number) {
   const agent = agentOf(props.teamSlots[index]!)
@@ -200,6 +175,7 @@ function finalPreviewFieldsFor(index: number) {
 
 const activeSlot = computed(() => props.teamSlots[props.activeIndex])
 const activeAgent = computed(() => (activeSlot.value ? agentOf(activeSlot.value) : undefined))
+const actionLabel = computed(() => props.arcade ? (activeAgent.value ? '编辑' : '添加') : '导入')
 const activeWengine = computed(() => (activeSlot.value ? wengineOf(activeSlot.value) : undefined))
 const activeFourPiece = computed(() =>
   activeSlot.value ? discOf(activeSlot.value.fourPieceDriveDiscId) : undefined,
@@ -278,7 +254,7 @@ const identityChips = computed<IdentityChip[]>(() => {
       key: 'wengine',
       tag: '音擎',
       text: '未佩戴',
-      hint: '未佩戴音擎：点右侧「导入」选择',
+      hint: `未佩戴音擎：点右侧「${actionLabel.value}」选择`,
       kind: 'wengine',
       warn: true,
     })
@@ -298,14 +274,19 @@ const identityChips = computed<IdentityChip[]>(() => {
   if (two) {
     chips.push({ key: 'disc2', tag: '2件套', text: two, hint: `2 件驱动盘：${two}`, kind: 'disc' })
   }
-  if (!four && !two) {
+  for (const id of additionalPairs(activeSlot.value?.discBuild)) {
+    const extra = discOf(id)
+    if (extra) chips.push({ key: 'pair-' + id, tag: '2件套', text: extra.name, hint: extra.name, kind: 'disc' })
+  }
+  if (!chips.some(chip => chip.kind === 'disc')) {
+    const pieces = activeSlot.value?.discBuild?.pieces.length ?? 0
     chips.push({
       key: 'disc-none',
       tag: '驱动盘',
-      text: '未选',
-      hint: '未选驱动盘：点右侧「导入」选择',
+      text: pieces ? '散搭 ' + pieces + ' 件' : '未选',
+      hint: pieces ? '当前未凑齐套装' : `未选驱动盘：点右侧「${actionLabel.value}」选择`,
       kind: 'disc',
-      warn: true,
+      warn: !pieces,
     })
   }
   return chips
@@ -314,7 +295,7 @@ const identityChips = computed<IdentityChip[]>(() => {
 
 <template>
   <div class="team-slot-switcher">
-    <div class="slot-tabs" role="tablist" aria-label="编辑中角色">
+    <div class="slot-tabs" role="tablist" aria-label="角色切换">
       <div
         v-for="(slot, index) in teamSlots"
         :key="index"
@@ -322,36 +303,44 @@ const identityChips = computed<IdentityChip[]>(() => {
         @mouseenter="showHover(index)"
         @mouseleave="scheduleHideHover"
       >
-        <button
-          type="button"
-          class="slot-btn"
-          :class="{ active: activeIndex === index, empty: !slot.agentId }"
-          role="tab"
-          :aria-selected="activeIndex === index"
-          @click="emit('select', index)"
-        >
-          <CalculatorAvatar
+        <div class="slot-btn" :class="{ active: activeIndex === index, empty: !slot.agentId }" @click="emit('select', index)">
+          <button
             v-if="agentOf(slot)"
-            class="slot-avatar"
-            :avatar-image="agentOf(slot)!.avatar_image"
-            :name="agentOf(slot)!.name"
-          />
-          <span class="slot-name">{{ label(slot, index) }}</span>
-          <span
-            v-if="isConvertSlot(index)"
-            class="convert-dot"
-            title="该角色影画/音擎/驱动盘含局外或局内转模"
-            >转模</span
+            type="button"
+            class="slot-avatar-import"
+            :aria-label="(arcade ? '编辑' : '导入') + agentOf(slot)!.name + '的配置'"
+            aria-haspopup="dialog"
+            :title="arcade ? '编辑角色' : '打开该角色的导入'"
+            @click.stop="openAvatarImport(index)"
           >
-          <!-- 当前生效的面板来源（**只读**）：只显示激活那一份，没导入过不显示；切换在下方「局外面板」块 -->
-          <span
-            v-if="panelSourceLabelOf(index)"
-            class="panel-source-dot"
-            :title="`当前生效的面板来源：${panelSourceLabelOf(index)}（另一份仍保留；要切换去下方「局外面板」块）`"
-            >{{ panelSourceLabelOf(index) }}</span
+            <CalculatorAvatar
+              class="slot-avatar"
+              :avatar-image="agentOf(slot)!.avatar_image"
+              :name="agentOf(slot)!.name"
+            />
+          </button>
+          <button
+            type="button"
+            class="slot-select"
+            role="tab"
+            :aria-selected="activeIndex === index"
           >
-          <span v-if="activeIndex === index" class="editing-dot">编辑中</span>
-        </button>
+            <span class="slot-name">{{ label(slot, index) }}</span>
+            <span
+              v-if="isConvertSlot(index)"
+              class="convert-dot"
+              title="该角色影画/音擎/驱动盘含局外或局内转模"
+              >转模</span
+            >
+            <!-- 当前生效的面板来源（**只读**）：只显示激活那一份，没导入过不显示；切换在下方「局外面板」块 -->
+            <span
+              v-if="panelSourceLabelOf(index)"
+              class="panel-source-dot"
+              :title="`当前使用${panelSourceLabelOf(index)}，可在「${arcade ? '编辑' : '导入'}」的「面板来源」中切换`"
+              >{{ panelSourceLabelOf(index) }}</span
+            >
+          </button>
+        </div>
         <div
           v-if="hoverIndex === index && slot.agentId && normalizePreview(index)"
           class="panel-hover-card"
@@ -365,7 +354,8 @@ const identityChips = computed<IdentityChip[]>(() => {
               v-for="(line, lineIndex) in identityLinesOf(index)"
               :key="`identity-${index}-${lineIndex}`"
             >
-              {{ line }}
+              <DiscSetText v-if="arcade && lineIndex === 2" :text="line" :sets="driveDiscs" />
+              <template v-else>{{ line }}</template>
             </p>
           </div>
           <div class="panel-hover-head">
@@ -391,6 +381,10 @@ const identityChips = computed<IdentityChip[]>(() => {
               <dt>{{ field.label }}</dt>
               <dd>{{ formatStat(field.key, normalizePreview(index)!.external[field.key]) }}</dd>
             </div>
+            <div v-for="row in resourceRecoveryRows(agentOf(slot)?.basePanel)" :key="row.key" class="panel-hover-item">
+              <dt>{{ row.label }}</dt>
+              <dd>{{ row.value }}</dd>
+            </div>
           </dl>
           <template v-if="normalizePreview(index)!.final">
             <p class="panel-hover-title panel-hover-title--final">局内面板</p>
@@ -402,6 +396,10 @@ const identityChips = computed<IdentityChip[]>(() => {
               >
                 <dt>{{ field.label }}</dt>
                 <dd>{{ formatStat(field.key, normalizePreview(index)!.final![field.key]) }}</dd>
+              </div>
+              <div v-for="row in resourceRecoveryRows(agentOf(slot)?.basePanel)" :key="row.key" class="panel-hover-item">
+                <dt>{{ row.label }}</dt>
+                <dd>{{ row.value }}</dd>
               </div>
             </dl>
           </template>
@@ -425,7 +423,10 @@ const identityChips = computed<IdentityChip[]>(() => {
               :title="chip.hint"
             >
               <em class="chip-tag">{{ chip.tag }}</em>
-              <span class="chip-text">{{ chip.text }}</span>
+              <span class="chip-text">
+                <DiscSetText v-if="arcade && chip.kind === 'disc'" :text="chip.text" :sets="driveDiscs" />
+                <template v-else>{{ chip.text }}</template>
+              </span>
             </span>
           </span>
         </div>
@@ -459,17 +460,19 @@ const identityChips = computed<IdentityChip[]>(() => {
           </label>
         </div>
       </template>
-      <p v-else class="empty-hint">当前槽位未配置角色，点「导入」选择角色、音擎、驱动盘和面板</p>
+      <p v-else class="empty-hint">{{ arcade ? '点「添加」配置角色' : '当前槽位未配置角色，点「导入」选择角色、音擎、驱动盘和面板' }}</p>
       <div class="editor-actions">
-        <button type="button" class="import-btn" @click="emit('import', activeIndex)">导入</button>
+        <button type="button" class="import-btn" @click="emit('import', activeIndex)">{{ actionLabel }}</button>
         <button
-          v-if="activeAgent"
+          v-if="arcade || activeAgent"
+          :disabled="!activeAgent"
           type="button"
           class="clear-btn"
           @click="emit('clear', activeIndex)"
         >
           移除
         </button>
+        <slot name="after-actions" />
       </div>
     </div>
   </div>
@@ -532,11 +535,34 @@ const identityChips = computed<IdentityChip[]>(() => {
   background: #222833;
 }
 
-.slot-avatar :deep(.calculator-avatar) {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  flex-shrink: 0;
+.slot-select,
+.slot-avatar-import {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.slot-select {
+  flex: 1;
+  min-width: 0;
+  gap: inherit;
+  text-align: left;
+}
+
+.slot-avatar-import {
+  flex: none;
+  border-radius: 50%;
+}
+
+.slot-avatar-import:is(:hover, :focus-visible) {
+  outline: 2px solid var(--arc-yellow, #c9a55c);
+  outline-offset: 1px;
 }
 
 .slot-name {
@@ -546,7 +572,6 @@ const identityChips = computed<IdentityChip[]>(() => {
   white-space: nowrap;
 }
 
-.editing-dot,
 .convert-dot {
   flex-shrink: 0;
   border-radius: 6px;
@@ -556,15 +581,6 @@ const identityChips = computed<IdentityChip[]>(() => {
   letter-spacing: 0.02em;
   padding: 0.1rem 0.38rem;
   line-height: 1.2;
-}
-
-.editing-dot {
-  border-color: rgba(201, 165, 92, 0.45);
-  background: rgba(201, 165, 92, 0.16);
-  color: #e8d5a8;
-}
-
-.convert-dot {
   margin-left: auto;
   border-color: rgba(126, 168, 200, 0.4);
   background: rgba(126, 168, 200, 0.14);
@@ -588,10 +604,6 @@ const identityChips = computed<IdentityChip[]>(() => {
   padding: 0.1rem 0.38rem;
   line-height: 1.2;
   white-space: nowrap;
-}
-
-.slot-btn:not(:has(.convert-dot)) .editing-dot {
-  margin-left: auto;
 }
 
 .slot-editor {
@@ -977,10 +989,6 @@ const identityChips = computed<IdentityChip[]>(() => {
 @media (max-width: 720px) {
   .slot-btn {
     font-size: 0.76rem;
-  }
-
-  .editing-dot {
-    display: none;
   }
 }
 </style>

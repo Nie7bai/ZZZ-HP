@@ -7,16 +7,11 @@
  * **本文件不连库、不写库**：抽取/映射/合并全是纯函数；写库计划只喂假对象；
  * `applyBuffItems` / `extractBuffItems` 只测「参数不对时在碰库之前就抛中文错误」。
  *
- * 夹具：开发目录缓存的 nanoka 真实响应（不联网、不进仓库）：
- *   `D:/WB_agent_out/ZZZ-HP/artifacts/nanoka-probe/cache/char-<tag>-<id>.json`
- *   `D:/WB_agent_out/ZZZ-HP/artifacts/nanoka-probe/cache/weapon-<tag>-<id>.json`
- * 缓存不存在时，依赖夹具的用例跳过（可用 `NANOKA_CACHE` 指定目录）。
+ * 真实响应的固定版本样本见 scripts/fixtures/nanoka，缺失时测试失败。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { readFixture } from './fixtures/nanoka/index.mjs'
 import {
   ACTION_OPTIONS,
   CONVERT_FROM_OPTIONS,
@@ -79,19 +74,6 @@ import { normalizeBuffScopes, normalizeEffectList } from '../src/services/calcul
 import { buildAffixEffectTemplate } from '../src/utils/affixEffectTemplate.js'
 import nanokaBuffRoutes from '../src/routes/nanokaBuffRoutes.js'
 import { requireAdmin } from '../src/middleware/requireAdmin.js'
-
-const here = path.dirname(fileURLToPath(import.meta.url))
-const CACHE =
-  process.env.NANOKA_CACHE ?? path.resolve(here, '../../../../ZZZ-HP/artifacts/nanoka-probe/cache')
-const cacheNames = fs.existsSync(CACHE) ? fs.readdirSync(CACHE) : []
-const SKIP = cacheNames.length ? false : `未找到 nanoka 缓存夹具：${CACHE}`
-
-/** 夹具文件名带 build tag（`char-3.3.12_19566749-1041.json`），tag 会变 → 按前缀 + id 找 */
-function readFixture(prefix, id) {
-  const name = cacheNames.find((f) => f.startsWith(`${prefix}-`) && f.endsWith(`-${id}.json`))
-  assert.ok(name, `缺少夹具 ${prefix}-*-${id}.json（${CACHE}）`)
-  return JSON.parse(fs.readFileSync(path.join(CACHE, name), 'utf8'))
-}
 
 /** 造一条关键字（9 槽位**不许缺格**） */
 function keyword(overrides = {}) {
@@ -277,7 +259,7 @@ test('条件下拉的生效项能落到正式字段，旧的手动状态值兼�
   const base = { stat: '增伤', action: '提升', value: 25, unit: '%' }
   for (const condition of CONDITION_OPTIONS.filter((value) => value !== NONE && value !== UNABLE)) {
     const { effect } = mapKeywordsToEffect({ slots: { ...base, conditions: [condition] } })
-    assert.ok(effect.applyProfession || effect.applySituation !== 'global', condition)
+    assert.ok(effect.applyProfession || effect.teamProfession || effect.applySituation !== 'global', condition)
   }
   assert.ok(!CONDITION_OPTIONS.includes('状态需手动启用'))
   assert.ok(!SLOT_OPTIONS.target.includes('指定阵营'))
@@ -339,7 +321,7 @@ test('可映射性预检：动作 + 属性 去阶段2 词表反查（阶段1 结
   assert.equal(checkKeywordMappable({ slots: { stat: '能量自动回复', action: '提升', unit: '%' } }).ok, true)
   assert.equal(checkKeywordMappable({ slots: { stat: '能量', action: '提升', unit: '点' } }).ok, false)
   assert.equal(checkKeywordMappable({ slots: { stat: '技能等级', action: '提升', unit: NONE } }).ok, false)
-  assert.equal(checkKeywordMappable({ slots: { stat: '冲击力', action: '提升', unit: '%' } }).ok, false)
+  assert.equal(checkKeywordMappable({ slots: { stat: '冲击力', action: '提升', unit: '%' } }).ok, true)
   assert.equal(checkKeywordMappable({ slots: { stat: '增伤', action: '回复', unit: '%' } }).ok, false)
   assert.equal(checkKeywordMappable({ slots: { stat: '减防', action: '无视', unit: '%' } }).field, 'reduceDefense')
   assert.equal(resolveStatField({ stat: '抗性穿透', action: '无视' }), 'resPen')
@@ -605,8 +587,8 @@ test('二影烬痕积攒量提升拆为自身与仅队友两条，解析、保�
   const categories = ['basic', 'ultimate', 'special']
   const anchors = names.map((name, index) => ({ id: `anchor-${index}`, name, categoryId: categories[index], agentId: agent.id }))
   const skillTypesByCategory = { basic: ['basic'], ultimate: ['ultimate'], special: ['special'] }
-  const skills = names.map((name, index) => ({ id: 'skill-' + index, name, agentId: agent.id, damageType: 'direct', skillTypes: skillTypesByCategory[categories[index]], buffAnchorId: anchors[index].id }))
-  skills.push({ id: 'skill-destruction', name: '毁伤段', agentId: agent.id, damageType: 'direct', skillTypes: ['destruction'], buffAnchorId: null })
+  const skills = names.map((name, index) => ({ id: 'skill-' + index, name, agentId: agent.id, damageType: 'normal', skillTypes: skillTypesByCategory[categories[index]], buffAnchorId: anchors[index].id }))
+  skills.push({ id: 'skill-destruction', name: '毁伤段', agentId: agent.id, damageType: 'normal', skillTypes: ['destruction'], buffAnchorId: null })
   const core = '测试者发动[普通攻击：先声]、[终结技：「微光，共鸣」]命中敌人造成伤害时，均可使目标积攒<Term:1000061></Term>，[烬痕]量等同于招式造成的实际伤害的60%；全队代理人造成的[毁伤]也可使目标积攒等同于该次实际伤害40%的[烬痕]。'
   const secondMindscape = '测试者发动其他招式命中敌人造成锐化伤害时，也可使目标积攒<Term:1000061></Term>，积攒量等同于该次实际伤害的30%；全队触发<Term:3000039></Term>和测试者使敌人积攒[烬痕]时，最终结算的[烬痕]量提升35%。'
   const fourthMindscape = '[烬痕]积攒量提升效果额外提升65%，每180秒内最多触发一次；测试者造成的伤害提升10%。'
@@ -864,7 +846,7 @@ test('转化（转模）走专用槽位；落库 kind=convert 且 value≡0', ()
   assert.equal(isConvertClause('每1点攻击力转化为1.5点暴击率（上限60%）'), true)
   const parts = readConvertParts('每1点攻击力转化为1.5点暴击率（上限60%）')
   assert.equal(parts.convertFrom, 'atk')
-  assert.equal(parts.convertRatio, 1.5)
+  assert.equal(parts.convertRatio, 150, '每点 1.5 个百分点，比例参数为 150')
   assert.equal(parts.convertCap, 60)
 
   const { effect } = firstEffect('每1点攻击力转化为1.5点暴击率（上限60%）')
@@ -885,7 +867,7 @@ test('转化（转模）走专用槽位；落库 kind=convert 且 value≡0', ()
   assert.equal(mapped.effect.stat, 'critRate')
   assert.deepEqual(
     { ...mapped.effect.convert },
-    { from: 'atk', panelSource: 'external', ratioPercent: 1.5, cap: 60, defaultBase: null, initialBase: 0 },
+    { from: 'atk', panelSource: 'final', ratioPercent: 150, cap: 60, initialBase: 0 },
   )
   // 转模专用槽位都有下拉取值 / 文案（界面用）
   for (const id of CONVERT_SLOT_IDS) {
@@ -900,7 +882,7 @@ test('转化（转模）走专用槽位；落库 kind=convert 且 value≡0', ()
   assert.equal(CONVERT_SLOT_LABELS.convertCap, '上限')
   assert.match(CONVERT_SLOT_HINTS.convertFrom, /折算比例/)
   assert.ok(CONVERT_FROM_OPTIONS.includes('anomalyControl'))
-  assert.deepEqual(CONVERT_PANEL_SOURCE_OPTIONS, ['external', 'final', 'manual'])
+  assert.deepEqual(CONVERT_PANEL_SOURCE_OPTIONS, ['external', 'final'])
   // 读取属性下拉顺序：常用属性在前 → 角色等级 / 技能等级（特殊技）→ 其余技能类别垫底
   const levelIndex = CONVERT_FROM_OPTIONS.indexOf('level')
   const specialIndex = CONVERT_FROM_OPTIONS.indexOf('skillLevelSpecial')
@@ -909,6 +891,24 @@ test('转化（转模）走专用槽位；落库 kind=convert 且 value≡0', ()
   for (const tail of ['skillLevelBasic', 'skillLevelDodge', 'skillLevelAssist', 'skillLevelChainUltimate']) {
     assert.ok(CONVERT_FROM_OPTIONS.indexOf(tail) > specialIndex, `${tail} 应垫底`)
   }
+})
+
+test('转模上限只取对应属性和单位，来源上限要先折算', () => {
+  const clause = '每10点攻击力使暴击率提升1.5%'
+  for (const [suffix, expected] of [
+    ['（上限60%）', 60],
+    ['，最高60%', 60],
+    ['，暴击率最高提升60%', 60],
+    ['，最多计入200点攻击力', 30],
+    ['，最高增加30点攻击力', null],
+    ['，暴击伤害最高提升60%', null],
+    ['', null],
+  ]) {
+    const parts = readConvertParts(clause + suffix)
+    assert.equal(parts.convertRatio, 15, suffix)
+    assert.equal(parts.convertCap, expected, suffix)
+  }
+  assert.equal(readConvertParts('每1点攻击力转化为1.5点生命值（上限60%）').convertCap, UNABLE, '单位冲突需复核，不能当作没有上限')
 })
 
 test('「每点 X 使得 Y 提升 Z」也算转模（读取属性 / 目标属性分得开）', () => {
@@ -920,18 +920,17 @@ test('「每点 X 使得 Y 提升 Z」也算转模（读取属性 / 目标属性
   assert.equal(effect.slots.stat, '暴击率')
 })
 
-test('转模**基础值**：「每点超过 X」/「大于 X 的部分」 → defaultBase = X（否则会多折算 X）', () => {
-  // 用户 2026-10-16 报的坑：基础值不落 → 阶段2 把全部来源值都折算进去
+test('转模门槛落 initialBase，不生成手动输入值', () => {
   const parts = readConvertParts(
     '若菲欧妮的初始异常掌控大于155点，每点超过的异常掌控会使得该效果的暴击率额外提升0.7%',
   )
-  assert.equal(parts.convertBase, 155)
-  assert.equal(parts.convertRatio, 0.7)
+  assert.equal(parts.convertInitialBase, 155)
+  assert.equal(parts.convertRatio, 70)
 
   const { effect } = firstEffect(
     '若初始异常掌控大于155点，每点超过的异常掌控会使得该效果的暴击率额外提升0.7%',
   )
-  assert.equal(effect.convert.convertBase, 155)
+  assert.equal(effect.convert.convertInitialBase, 155)
   const mapped = mapKeywordsToEffect({
     slots: effect.slots,
     convert: effect.convert,
@@ -939,14 +938,15 @@ test('转模**基础值**：「每点超过 X」/「大于 X 的部分」 → de
     origin: 'test',
   })
   assert.equal(mapped.effect.kind, 'convert')
-  assert.equal(mapped.effect.convert.defaultBase, 155)
-  assert.equal(mapped.effect.convert.ratioPercent, 0.7)
+  assert.equal(mapped.effect.convert.initialBase, 155)
+  assert.equal(mapped.effect.convert.defaultBase, undefined)
+  assert.equal(mapped.effect.convert.ratioPercent, 70)
 
   // 同类措辞：「超出 X 的部分」/「大于 X 的部分」
-  assert.equal(readConvertParts('超出100点攻击力的部分转化为暴击率，比例1%').convertBase, 100)
-  assert.equal(readConvertParts('大于200点的部分转化为增伤').convertBase, 200)
+  assert.equal(readConvertParts('超出100点攻击力的部分转化为暴击率，比例1%').convertInitialBase, 100)
+  assert.equal(readConvertParts('大于200点的部分转化为增伤').convertInitialBase, 200)
   // 没有基准值时基础值仍留空（不瞎填）
-  assert.equal(readConvertParts('每1点攻击力转化为1.5点暴击率').convertBase, null)
+  assert.equal(readConvertParts('每1点攻击力转化为1.5点暴击率').convertInitialBase, null)
 })
 
 test('异常语境：「属性异常伤害」句里的暴击率 / 暴击伤害 / 增伤落**异常区**', () => {
@@ -1199,7 +1199,7 @@ test('同类型的多个点名目标逐个匹配，缺失目标保留原文等�
 test('明确点名且限制异放时按伤害类型挑选同名事件', () => {
   const name = '普通攻击：同名事件'
   const skills = [
-    { id: 'direct', agentId: '1041', name, damageType: 'direct', skillTypes: ['basic'] },
+    { id: 'direct', agentId: '1041', name, damageType: 'normal', skillTypes: ['basic'] },
     { id: 'release', agentId: '1041', name, damageType: 'anomalyRelease', skillTypes: [] },
     { id: 'other', agentId: 'another', name, damageType: 'anomalyRelease', skillTypes: [] },
   ]
@@ -1214,7 +1214,7 @@ test('采集多候选经手选后用同一个 Skill.id 重解析、预览和写�
   const name = '普通攻击：指定招式'
   const rawText = `[${name}]造成的伤害提升12%`
   const candidateRows = ['candidate-a', 'candidate-b'].map((id) => ({
-    id, agent_id: local.id, name, damage_type: 'direct', skill_types: '["basic"]',
+    id, agent_id: local.id, name, damage_type: 'normal', skill_types: '["basic"]',
     base_mult: 100, multiplier_mode: 'fixed', multiplier_correction_percent: 100, is_polar_disorder: 0,
   }))
   const writes = []
@@ -1343,7 +1343,7 @@ function keywordEffects(item) {
   return (item?.effects ?? []).filter((effect) => effect.recorded)
 }
 
-test('1041「11号」：关键字 → 增益（招式限定 / 叠层 / 无视抗性 / 废原文）', { skip: SKIP }, () => {
+test('1041「11号」：关键字 → 增益（招式限定 / 叠层 / 无视抗性 / 废原文）', () => {
   const detail = readFixture('char', '1041')
   const result = extractAgentBuffItems({ detail, nanokaId: '1041', anchors: [] })
   const items = itemsOf(result)
@@ -1424,7 +1424,7 @@ test('1041「11号」：关键字 → 增益（招式限定 / 叠层 / 无视抗
   assert.ok(counts.wasteClauses > 0)
 })
 
-test('1641「菲欧妮」：转模条（异常掌控 → 暴击率）与无视防御', { skip: SKIP }, () => {
+test('1641「菲欧妮」：转模条（异常掌控 → 暴击率）与无视防御', () => {
   const detail = readFixture('char', '1641')
   const result = extractAgentBuffItems({ detail, nanokaId: '1641', anchors: [] })
   const items = itemsOf(result)
@@ -1442,8 +1442,9 @@ test('1641「菲欧妮」：转模条（异常掌控 → 暴击率）与无视�
   assert.equal(convert.layerC.stat, 'attributeAnomalyCritRate')
   assert.equal(convert.layerC.value, 0)
   assert.equal(convert.layerC.convert.from, 'anomalyControl')
-  assert.equal(convert.layerC.convert.ratioPercent, 0.7)
-  assert.equal(convert.layerC.convert.defaultBase, 155, '「每点超过 155」的 155 要落基础值')
+  assert.equal(convert.layerC.convert.ratioPercent, 70)
+  assert.equal(convert.layerC.convert.initialBase, 155)
+  assert.equal(convert.layerC.convert.defaultBase, undefined)
 
   // 同句的「基础暴击率为30%」「暴击伤害为25%」也落异常区
   assert.ok(coreEffects.some((effect) => effect.layerC.stat === 'attributeAnomalyCritRate' && effect.layerC.value === 30))
@@ -1458,7 +1459,7 @@ test('1641「菲欧妮」：转模条（异常掌控 → 暴击率）与无视�
   assert.equal(reduceDefense.layerC.value, 40)
 })
 
-test('14164「涅槃初翎」：精炼 1–5 各自成档（精通 90→126 / 增伤 40→56）', { skip: SKIP }, () => {
+test('14164「涅槃初翎」：精炼 1–5 各自成档（精通 90→126 / 增伤 40→56）', () => {
   const detail = readFixture('weapon', '14164')
   const result = extractWengineBuffItems({ detail, nanokaId: '14164', anchors: [] })
   const items = itemsOf(result)
@@ -2289,7 +2290,7 @@ test('smartMergeParse：转模条回填 kind=convert（value 归零）', () => {
   assert.equal(row.effect.kind, 'convert')
   assert.equal(row.effect.value, 0)
   assert.equal(row.effect.convert.from, 'anomalyControl')
-  assert.equal(row.effect.convert.ratioPercent, 0.7)
+  assert.equal(row.effect.convert.ratioPercent, 0.7, '已经是比例参数的手动输入不再乘 100')
   assert.ok(MERGE_FIELD_LIST.some((field) => field.id === 'convert'))
 })
 
@@ -2557,4 +2558,156 @@ test('旧 scope 兼容（词条库仍用）：数组口径归一 / 写库前迁�
     scope: 'attributeAnomaly',
   })
   assert.deepEqual(template?.spec?.conditions?.scope, ['attributeAnomaly'])
+})
+
+// 批次一使用内嵌原文，不依赖本机 nanoka 缓存。只对已经核对的语义字段做断言。
+test('共享数值、分别配对与不完整的并列关系', () => {
+  const stats = (text) => simplifyText({ text }).effects.map((k) =>
+    [k.layerC.stat, k.layerC.value, k.layerC.applyTarget, k.durationSeconds])
+  assert.deepEqual(stats('全队角色异常掌控和异常精通提升10点，持续10秒，20秒内最多触发一次。'), [
+    ['anomalyControl', 10, 'team', 10], ['mastery', 10, 'team', 10],
+  ])
+  assert.deepEqual(stats('全队角色异常精通与异常掌控分别提升20点和10点。'), [
+    ['mastery', 20, 'team', null], ['anomalyControl', 10, 'team', null],
+  ])
+  const bad = simplifyText({ text: '暴击率和暴击伤害分别提升10%，异常精通提升20点。' })
+  assert.deepEqual(bad.effects.map((k) => k.layerC.stat), ['mastery'])
+  assert.ok(bad.waste.some((w) => /人工配对/.test(w.reason)))
+})
+
+test('每层全队加成和满层自身奖励分别归属，触发次数和时长不当层数', () => {
+  const { effects: [stack, reward] } = simplifyText({
+    text: '每层效果使全队角色造成的伤害提升15%，持续40秒，最多叠加2层，同一招式内最多触发一次，拥有2层效果时，装备者的异常精通额外提升60点。',
+  })
+  assert.equal(stack.layerC.applyTarget, 'team')
+  assert.equal(stack.layerC.kind, 'stacked')
+  assert.equal(stack.layerC.maxStacks, 2)
+  assert.equal(stack.layerC.valuePerStack, 15)
+  assert.equal(stack.durationSeconds, 40)
+  assert.ok(stack.reviewReasons.some((s) => s.includes('触发次数')))
+  assert.equal(reward.layerC.kind, 'fixed')
+  assert.equal(reward.layerC.applyTarget, 'self')
+  assert.equal(reward.layerC.value, 60)
+  assert.equal(reward.durationSeconds, null)
+  assert.ok(reward.reviewReasons.some((s) => s.includes('满层')))
+  const kinds = (text) => simplifyText({ text }).effects.map((k) => k.layerC.kind)
+  assert.deepEqual(kinds('自身攻击力提升10%，全队暴击率提升5%，最多叠加2层。'), ['fixed', 'stacked'])
+  assert.deepEqual(kinds('每次释放[普通攻击]时，全队造成的伤害提升7%，自身的异常掌控提升6点，至多叠加3层。'),
+    ['stacked', 'stacked'])
+})
+
+test('不同打击范围、抗性、贯穿和倍率独立识别，不能用历史错标替代文本', () => {
+  const effect = (text) => simplifyText({ text }).effects[0].layerC
+  const assault = effect('当[强击]伤害触发暴击时，其暴击伤害额外提升50%。')
+  assert.equal(assault.stat, 'attributeAnomalyCritDmg')
+  assert.deepEqual(assault.elementFilter, ['物理'])
+  const res = effect('冰属性伤害抗性和火属性伤害抗性将额外降低10%。')
+  assert.deepEqual([res.stat, res.value, res.applyTarget, res.elementFilter], ['resPen', 10, 'team', ['火', '冰']])
+  const fire = effect('火属性贯穿伤害提升10.35%。')
+  assert.deepEqual([fire.stat, fire.value, fire.elementFilter], ['pierceDmgBonus', 10.35, ['火']])
+  const defense = effect('无视敌人29%防御力。')
+  assert.deepEqual([defense.stat, defense.value], ['reduceDefense', 29])
+  const hit = simplifyText({ text: '[强化特殊技：甲]和[终结技：乙]最后一击额外造成1500%攻击力的物理伤害。' })
+  assert.equal(hit.effects.length, 0)
+  assert.ok(hit.waste.length)
+  for (const prefix of ['全队其他角色', '队伍中其他角色']) {
+    assert.equal(effect(prefix + '造成的伤害提升20%。').applyTarget, 'teammates')
+  }
+})
+
+test('转模上限按同一属性、受益者和单位核对，来源达到满额点时扣除固定项', () => {
+  const text = '角色甲发动[合唱]时，为全队角色施加[破暗]状态；[破暗]状态下，贯穿力提升12点，角色甲每拥有200点初始最大生命值，可使贯穿力额外提升7.4点，[破暗]状态最多可提升900点贯穿力，状态持续20秒，重复触发时刷新持续时间，当角色甲的初始最大生命值达到24000点时，上述增益效果达到最大值。'
+  for (const name of ['角色甲', '另一名代理人']) {
+    const [fixed, more] = simplifyText({ text: text.replaceAll('角色甲', name), selfNames: [name] }).effects
+    assert.equal(fixed.layerC.value, 12)
+    assert.equal(more.layerC.applyTarget, 'team')
+    assert.equal(more.layerC.convert.ratioPercent, 3.7)
+    assert.equal(more.layerC.convert.cap, 888)
+  }
+  const [, conflict] = simplifyText({ text: text.replace('24000', '23000'), selfNames: ['角色甲'] }).effects
+  assert.equal(conflict.convert.convertCap, UNABLE)
+  assert.equal(conflict.layerC, null)
+  const [base, added] = simplifyText({
+    text: '拥有[毒素]时，使全队角色对敌人造成的电属性伤害无视敌人6%防御力，初始能量自动回复大于1.4时，超过部分每超过0.12，额外无视敌人1%防御力，至多无视敌人25%防御力。',
+  }).effects
+  assert.equal(base.layerC.value, 6)
+  assert.deepEqual(added.layerC.elementFilter, ['电'])
+  assert.equal(added.layerC.applyTarget, 'team')
+  assert.equal(added.layerC.convert.initialBase, 140)
+  assert.equal(added.layerC.convert.cap, 19)
+  assert.ok(Math.abs(added.layerC.convert.ratioPercent - 100 / 12) < 1e-8)
+})
+
+test('不带步长单位的来源上限、点数上限和转化结果单位', () => {
+  for (const [text, from, threshold, ratio, cap] of [
+    ['若异常精通高于120点，每超过1点异常精通会使自身的攻击力提升2点，通过这种方式最多使自身的攻击力提升600点', 'mastery', 120, 200, 600],
+    ['若冲击力高于120点，每超过1点冲击力会使自身的攻击力提升6点，通过这种方式最多使自身的攻击力提升600点', 'impact', 120, 600, 600],
+    ['每拥有1%暴击率，会使自身的攻击力提升8.5点，最多计入100%暴击率', 'critRate', 0, 850, 850],
+  ]) {
+    const [item] = simplifyText({ text }).effects
+    const c = item.layerC.convert
+    assert.equal(item.layerC.stat, 'atk')
+    assert.deepEqual([c.from, c.initialBase, c.ratioPercent, c.cap], [from, threshold, ratio, cap])
+    assert.ok(item.reviewReasons.some((s) => s.includes('取值层')))
+  }
+})
+
+test('缺失门槛、离散步长、缺少固定项或面板冲突单独阻断，其他子句仍可编辑', () => {
+  for (const [text, slot] of [
+    ['每点超过的异常掌控使暴击率提升0.7%', 'convertInitialBase'],
+    ['初始攻击力每满100点，暴击率提升5%', 'convertRatio'],
+    ['每0点攻击力使暴击率提升5%', 'convertRatio'],
+    ['每100点初始生命值，暴击率提升2%，初始提升与额外提升总共不超过60%', 'convertCap'],
+    ['若初始攻击力高于155点，每超过1点局内攻击力使暴击率提升0.7%', 'convertPanelSource'],
+  ]) {
+    const result = simplifyText({ text: text + '，异常精通提升30点。' })
+    const [unknown, known] = result.effects
+    assert.equal(unknown.convert[slot], UNABLE, text)
+    assert.equal(unknown.layerC, null, text)
+    assert.ok(unknown.unableSlots.includes(slot))
+    assert.equal(known.layerC.value, 30, text)
+    assert.ok(result.rawText.includes(text))
+  }
+  const [item] = simplifyText({ text: '每100点局内攻击力使暴击率提升1%。' }).effects
+  assert.equal(item.layerC.convert.panelSource, 'final')
+})
+
+test('满额描述不能越过其他增益配对，转化多目标不能冒充固定加成', () => {
+  const { effects } = simplifyText({
+    text: '每100点攻击力，暴击率提升1%，暴击伤害提升20%，当攻击力达到2000点时暴击率达到最大值。',
+  })
+  assert.equal(effects[0].layerC.convert.cap, null)
+  assert.equal(effects[1].layerC.stat, 'critDmg')
+  assert.equal(effects[1].layerC.value, 20)
+  const rates = simplifyText({ text: '暴击率和暴击伤害分别提升10%/20%。' })
+  assert.deepEqual(rates.effects.map((k) => k.layerC.value), [10, 20])
+  const multi = simplifyText({ text: '每100点初始攻击力使暴击率和暴击伤害分别提升1%和2%，异常精通提升10点。' })
+  assert.deepEqual(multi.effects.map(({ layerC: e }) => [e.stat, e.kind, e.convert?.ratioPercent ?? e.value]), [
+    ['critRate', 'convert', 1], ['critDmg', 'convert', 2], ['mastery', 'fixed', 10],
+  ])
+  const unclear = simplifyText({ text: '每100点初始攻击力使暴击率和暴击伤害分别提升1%，异常精通提升10点。' })
+  assert.deepEqual(unclear.effects.map((k) => k.layerC.stat), ['mastery'])
+  assert.ok(unclear.waste.some((item) => /人工核对/.test(item.reason)))
+  const [relative] = simplifyText({ text: '每提升1点异常掌控，造成的伤害提升0.1%。' }).effects
+  assert.equal(relative.blocked, true)
+  assert.equal(relative.layerC, null)
+})
+
+test('上限指向不同属性时不额外生成固定加成，输入值上限按步长计算', () => {
+  const source = '每10点攻击力使暴击率提升1.5%'
+  for (const [suffix, cap] of [
+    ['（上限60%）', 60], ['，最高60%', 60], ['，暴击率最高提升60%', 60], ['，最多计入200点攻击力', 30],
+    ['，最高增加30点攻击力', null], ['，暴击伤害最高提升60%', null],
+  ]) {
+    const result = simplifyText({ text: source + suffix })
+    assert.equal(result.effects.length, 1, suffix)
+    const [{ layerC }] = result.effects
+    assert.equal(layerC.convert.ratioPercent, 15)
+    assert.equal(layerC.convert.cap, cap, suffix)
+    if (cap == null) assert.ok(result.waste.some((w) => w.text === suffix.slice(1)))
+  }
+  const [invalid] = simplifyText({ text: '每1点攻击力转化为1.5点生命值（上限60%）' }).effects
+  assert.equal(invalid.convert.convertCap, UNABLE)
+  assert.equal(invalid.blocked, true)
+  assert.equal(invalid.layerC, null)
 })

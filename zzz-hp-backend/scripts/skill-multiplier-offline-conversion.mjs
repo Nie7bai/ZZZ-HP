@@ -174,7 +174,7 @@ export function resolveLegacySkillMultiplierMode(skill) {
   const talentLevelKey = readLegacySkillTalentLevelKey(skill)
   const canGrow =
     skill.multSource === 'nanoka' &&
-    supportsSkillGrowth(skill.damageType) &&
+    (skill.damageType === 'direct' || supportsSkillGrowth(skill.damageType)) &&
     talentLevelKey != null &&
     Number.isFinite(Number(skill.damagePercentage))
   if (canGrow) {
@@ -200,7 +200,7 @@ export function resolveExplicitLegacySkillMultiplierMode(skill) {
     const talentLevelKey = isSkillTalentLevelKey(skill.multiplierTalentLevelKey)
       ? skill.multiplierTalentLevelKey
       : null
-    if (supportsSkillGrowth(skill.damageType) && talentLevelKey != null) {
+    if ((skill.damageType === 'direct' || supportsSkillGrowth(skill.damageType)) && talentLevelKey != null) {
       return { multiplierMode: 'growth', multiplierTalentLevelKey: talentLevelKey }
     }
   }
@@ -726,109 +726,6 @@ function summarizeConvertedSkills(results) {
   return summary
 }
 
-/**
- * 技能组成员排序，与前端 `sortSkillGroupMembers` 一致（order，其次 skillId）。
- *
- * @param {unknown} members
- * @returns {Array<Record<string, any>>}
- */
-function sortSkillGroupMembers(members) {
-  return (Array.isArray(members) ? members.filter(isPlainRecord) : []).sort(
-    (left, right) =>
-      (Number(left.order) || 0) - (Number(right.order) || 0) ||
-      String(left.skillId ?? '').localeCompare(String(right.skillId ?? '')),
-  )
-}
-
-/**
- * @param {unknown} group
- * @returns {string}
- */
-function readSkillGroupMemberSignature(group) {
-  if (!isPlainRecord(group)) return ''
-  return sortSkillGroupMembers(group.members)
-    .map(
-      (member) =>
-        String(Number(member.order) || 0) +
-        ':' +
-        String(member.skillId ?? '') +
-        ':' +
-        String(Number(member.count) || 0),
-    )
-    .join('|')
-}
-
-/**
- * 组合方案内组与切换前预设组：预设组按实际目录优先；同 ID 成员不一致时视为
- * 无法确认实际生效组成（依据不足）。
- *
- * @param {unknown} presetGroups
- * @param {unknown} schemeGroups
- * @returns {(groupId: string) => { group: Record<string, any> | null, conflict: boolean }}
- */
-function createSkillGroupResolver(presetGroups, schemeGroups) {
-  const presetById = new Map()
-  for (const group of Array.isArray(presetGroups) ? presetGroups : []) {
-    if (isPlainRecord(group) && typeof group.id === 'string' && !presetById.has(group.id)) {
-      presetById.set(group.id, group)
-    }
-  }
-  const schemeById = new Map()
-  for (const group of Array.isArray(schemeGroups) ? schemeGroups : []) {
-    if (isPlainRecord(group) && typeof group.id === 'string' && !schemeById.has(group.id)) {
-      schemeById.set(group.id, group)
-    }
-  }
-  return (groupId) => {
-    const preset = presetById.get(groupId) ?? null
-    const scheme = schemeById.get(groupId) ?? null
-    if (
-      preset &&
-      scheme &&
-      readSkillGroupMemberSignature(preset) !== readSkillGroupMemberSignature(scheme)
-    ) {
-      return { group: null, conflict: true }
-    }
-    return { group: preset ?? scheme, conflict: false }
-  }
-}
-
-/**
- * 招式的倍率相关原始签名，用于判断同 ID 跨分区定义是否一致。
- *
- * @param {Record<string, any>} skill
- * @returns {string}
- */
-function createSkillDefinitionSignature(skill) {
-  const intrinsic = isPlainRecord(skill?.intrinsicMultipliers)
-    ? normalizeLegacyIntrinsicMultipliers(skill.intrinsicMultipliers)
-    : null
-  return JSON.stringify({
-    damageType: String(skill?.damageType ?? ''),
-    skillTypes: Array.isArray(skill?.skillTypes)
-      ? [...new Set(skill.skillTypes.map(String))].sort()
-      : [],
-    multiplierMode: skill?.multiplierMode ?? null,
-    multiplierTalentLevelKey: skill?.multiplierTalentLevelKey ?? null,
-    multiplierCorrectionPercent: readFiniteNumber(skill?.multiplierCorrectionPercent),
-    isPolarDisorder: skill?.isPolarDisorder === true,
-    baseMult: readFiniteNumber(skill?.baseMult) ?? 0,
-    baseMultFactor: readFiniteNumber(skill?.baseMultFactor) ?? 100,
-    damagePercentage: readFiniteNumber(skill?.damagePercentage),
-    damagePercentageGrowth: readFiniteNumber(skill?.damagePercentageGrowth),
-    settlementMult: readFiniteNumber(skill?.settlementMult),
-    multSource: skill?.multSource ?? null,
-    intrinsic,
-  })
-}
-
-/**
- * 持续跟随副本与源招式的旧语义签名：显式旧 fixed/growth 与无模式旧记录的推断
- * 结果都归一到实际模式，供判断两者是否可以明确对拍。
- *
- * @param {Record<string, any>} skill
- * @returns {string | null}
- */
 function createFollowComparableSignature(skill) {
   if (!isPlainRecord(skill)) return null
   const format = classifySkillDefinitionFormat(skill)
@@ -943,86 +840,6 @@ function resolveFollowCloneConversion(skill, options = {}) {
  * @param {Map<string, Record<string, any>>} presetSkillById
  * @param {Map<string, Record<string, any>>} customSkillById
  * @returns {{ skill?: Record<string, any>, missing?: string, conflict?: string }}
- */
-function resolveReferenceDefinition(reference, presetSkillById, customSkillById) {
-  const skillId = reference?.skillId
-  const preset = presetSkillById.get(skillId) ?? null
-  const custom = customSkillById.get(skillId) ?? null
-  const conflict =
-    preset &&
-    custom &&
-    createSkillDefinitionSignature(preset) !== createSkillDefinitionSignature(custom)
-      ? '同 ID 招式在切换前预设目录与自建分区定义不同，无法确认实际生效定义（依据不足）'
-      : null
-  if (reference?.skillSource === 'custom') {
-    if (conflict) return { conflict }
-    if (!custom) {
-      return {
-        missing: preset
-          ? '方案引用标记为自建，但切换前自建分区缺少定义（仅预设同 ID 存在，依据不足）'
-          : '方案引用的招式在切换前自建与预设目录中缺少有效定义',
-      }
-    }
-    return { skill: custom }
-  }
-  if (reference?.skillSource === 'preset') {
-    if (conflict) return { conflict }
-    if (!preset) {
-      return {
-        missing: custom
-          ? '方案引用标记为预设，但切换前预设目录缺少定义（仅自建同 ID 存在，依据不足）'
-          : '方案引用的招式在切换前自建与预设目录中缺少有效定义',
-      }
-    }
-    return { skill: preset }
-  }
-  if (conflict) return { conflict }
-  if (preset) return { skill: preset }
-  if (custom) return { skill: custom }
-  return { missing: '方案引用的招式在切换前自建与预设目录中缺少有效定义' }
-}
-
-/**
- * 方案引用的定位信息：普通招式记 scheme/slot/prepared，组成员再加 group/member。
- *
- * @param {Record<string, any>} reference
- * @returns {Record<string, any>}
- */
-function readReferencePosition(reference) {
-  const position = {
-    schemeId: reference.schemeId,
-    slotIndex: reference.slotIndex,
-    preparedIndex: reference.preparedIndex,
-    preparedId: reference.preparedId,
-  }
-  if (reference.skillGroupId) {
-    position.skillGroupId = reference.skillGroupId
-    position.memberIndex = reference.memberIndex
-    position.memberOrder = reference.memberOrder
-  }
-  return position
-}
-
-/**
- * 批次原子包装。任一输入被拒绝时整批拒绝：全部输入记为「批次拒绝」，
- * document 为 null，writeCount 为 0，并给出触发拒绝的记录。
- *
- * 外层通过 options.preparedExtraMods 按引用提供准备项加值与位置：
- * { skillIndex, skillId, position, baseMult, settlementMult }。
- *
- * @param {Record<string, any>} snapshot 含 skills 数组的快照对象
- * @param {{ availableLevels?: Record<string, number[]> | number[] | null, preparedExtraMods?: Array<Record<string, any>> }} [options]
- * @returns {Record<string, any>}
- */
-/**
- * 批次原子执行：输入为跨分区条目（预设 skills 与方案 customSkills），任一输入
- * 被拒绝时整批拒绝，全部输入记为「批次拒绝」并定位触发记录。
- *
- * 持续跟随副本按预设目录中的实际有效源核对；其他输入交给单条转换入口。
- *
- * @param {Array<{ partition?: string, index: number, skill: Record<string, any> }>} entries
- * @param {{ availableLevels?: Record<string, number[]> | number[] | null, preparedExtraMods?: Array<Record<string, any>>, presetSkillById?: Map<string, Record<string, any>> | null }} [options]
- * @returns {Record<string, any>}
  */
 function convertSkillBatch(entries, options = {}) {
   const preparedExtraMods = Array.isArray(options.preparedExtraMods)
@@ -1161,269 +978,6 @@ export function convertSkillCatalogueBatch(snapshot, options = {}) {
   return { ...rest, document: { ...snapshot, skills: documents.skills } }
 }
 /**
- * 从方案文档或 zzz-hp-schemes 导出包收集准备项引用，并转换为批次加值条目。
- *
- * 普通准备项按 `skillId` 取引用；准备项带 `skillGroupId` 时按组展开：组成员的
- * 全部 `skillId` 消费同一份 `extraMods.baseMult`，位置记录 scheme/slot/prepared
- * 与 group/member。组来自方案内 `skillGroups` 与切换前预设组，按实际 ID 优先
- * 组合；同 ID 成员不一致视为依据不足。
- *
- * @param {Record<string, any> | null} schemeDocument
- * @param {{ presetGroups?: unknown }} [options]
- * @returns {{ preparedExtraMods: Array<Record<string, any>>, references: Array<Record<string, any>>, missingGroups: Array<Record<string, any>>, ambiguousGroups: Array<Record<string, any>> }}
- */
-export function collectSchemeSkillReferences(schemeDocument, options = {}) {
-  const schemes = isPlainRecord(schemeDocument?.schemes) ? schemeDocument.schemes : null
-  const resolveGroup = createSkillGroupResolver(options.presetGroups, schemeDocument?.skillGroups)
-  const preparedExtraMods = []
-  const references = []
-  const missingGroups = []
-  const ambiguousGroups = []
-  if (!schemes) return { preparedExtraMods, references, missingGroups, ambiguousGroups }
-  for (const [schemeId, scheme] of Object.entries(schemes)) {
-    const slots = Array.isArray(scheme?.slots) ? scheme.slots : []
-    slots.forEach((slot, slotIndex) => {
-      const prepared = Array.isArray(slot?.prepared) ? slot.prepared : []
-      prepared.forEach((entry, preparedIndex) => {
-        if (!isPlainRecord(entry)) return
-        const baseMult = readFiniteNumber(entry?.extraMods?.baseMult)
-        const settlementMult = readFiniteNumber(entry?.extraMods?.settlementMult)
-        const position = {
-          schemeId,
-          slotIndex,
-          preparedIndex,
-          preparedId: typeof entry.id === 'string' ? entry.id : null,
-        }
-        const groupId =
-          typeof entry.skillGroupId === 'string' ? entry.skillGroupId.trim() : ''
-        if (groupId) {
-          const resolvedGroup = resolveGroup(groupId)
-          if (resolvedGroup.conflict) {
-            ambiguousGroups.push({ ...position, skillGroupId: groupId })
-            return
-          }
-          if (!resolvedGroup.group) {
-            missingGroups.push({ ...position, skillGroupId: groupId })
-            return
-          }
-          const members = sortSkillGroupMembers(resolvedGroup.group.members)
-          members.forEach((member, memberIndex) => {
-            const skillId = typeof member?.skillId === 'string' ? member.skillId.trim() : ''
-            if (!skillId) return
-            const memberPosition = {
-              ...position,
-              skillGroupId: groupId,
-              memberIndex,
-              memberOrder: Number(member.order) || 0,
-            }
-            references.push({
-              ...memberPosition,
-              skillId,
-              baseMult,
-              settlementMult,
-            })
-            preparedExtraMods.push({
-              skillId,
-              position: memberPosition,
-              baseMult: baseMult ?? 0,
-              settlementMult: settlementMult ?? 0,
-            })
-          })
-          return
-        }
-        if (typeof entry.skillId !== 'string' || entry.skillId === '') return
-        references.push({
-          ...position,
-          skillId: entry.skillId,
-          skillSource: entry.skillSource,
-          baseMult,
-          settlementMult,
-        })
-        preparedExtraMods.push({
-          skillId: entry.skillId,
-          position,
-          baseMult: baseMult ?? 0,
-          settlementMult: settlementMult ?? 0,
-        })
-      })
-    })
-  }
-  return { preparedExtraMods, references, missingGroups, ambiguousGroups }
-}
-
-/**
- * 方案预检：读取切换前真实目录（预设 skills + skillGroups）与引用它的
- * `zzz-hp-schemes` 方案包（customSkills / skillGroups / schemes）。
- *
- * 个人招式的 `customSkills` 与预设 `skills` 共同参与同一批次；准备项
- * `extraMods.baseMult`（含技能组成员展开）交给同一行转换检查。任一引用缺定义、
- * 同 ID 依据不足或任一输入不可等价时整批拒绝；通过时保留原分区、组、方案与
- * 非倍率字段，`schemeDocument.customSkills` 就地换成现行定义。
- *
- * @param {{ catalogue: Record<string, any>, schemes?: Record<string, any> | null, availableLevels?: Record<string, number[]> | number[] | null }} input
- * @returns {Record<string, any>}
- */
-export function precheckSchemeConversion(input) {
-  const catalogue = input?.catalogue
-  if (!isPlainRecord(catalogue) || !Array.isArray(catalogue.skills)) {
-    throw new TypeError('precheckSchemeConversion 需要包含 skills 数组的 catalogue')
-  }
-  const schemeDocument = isPlainRecord(input?.schemes) ? input.schemes : null
-  const customSkills = Array.isArray(schemeDocument?.customSkills)
-    ? schemeDocument.customSkills
-    : []
-  const presetSkills = catalogue.skills
-
-  const presetSkillById = new Map()
-  for (const skill of presetSkills) {
-    if (isPlainRecord(skill) && typeof skill.id === 'string' && !presetSkillById.has(skill.id)) {
-      presetSkillById.set(skill.id, skill)
-    }
-  }
-  const customSkillById = new Map()
-  for (const skill of customSkills) {
-    if (isPlainRecord(skill) && typeof skill.id === 'string' && !customSkillById.has(skill.id)) {
-      customSkillById.set(skill.id, skill)
-    }
-  }
-
-  const { preparedExtraMods, references, missingGroups, ambiguousGroups } =
-    collectSchemeSkillReferences(schemeDocument, { presetGroups: catalogue.skillGroups })
-
-  const referenceIssues = []
-  for (const reference of references) {
-    const resolved = resolveReferenceDefinition(reference, presetSkillById, customSkillById)
-    if (resolved.skill) continue
-    referenceIssues.push({
-      ...reference,
-      kind: resolved.missing ? 'missing-definition' : 'ambiguous-definition',
-      reason: resolved.missing ?? resolved.conflict,
-    })
-  }
-
-  const entries = [
-    ...presetSkills.map((skill, index) => ({ partition: 'skills', index, skill })),
-    ...customSkills.map((skill, index) => ({ partition: 'customSkills', index, skill })),
-  ]
-  const batchReport = convertSkillBatch(entries, {
-    availableLevels: input?.availableLevels ?? null,
-    preparedExtraMods,
-    presetSkillById,
-  })
-
-  const blockingTriggers = []
-  for (const item of missingGroups) {
-    blockingTriggers.push({
-      partition: 'schemes',
-      index: null,
-      skillId: null,
-      reasons: [
-        {
-          field: 'skillGroupId',
-          reason: '方案引用的技能组在切换前目录与方案副本中缺少定义',
-          oldValue: item.skillGroupId,
-          position: item,
-        },
-      ],
-    })
-  }
-  for (const item of ambiguousGroups) {
-    blockingTriggers.push({
-      partition: 'schemes',
-      index: null,
-      skillId: null,
-      reasons: [
-        {
-          field: 'skillGroupId',
-          reason: '同 ID 技能组在切换前目录与方案副本中成员不一致，无法确认实际生效组成（依据不足）',
-          oldValue: item.skillGroupId,
-          position: item,
-        },
-      ],
-    })
-  }
-  if (referenceIssues.length > 0) {
-    blockingTriggers.push({
-      partition: 'schemes',
-      index: null,
-      skillId: null,
-      reasons: referenceIssues.map((issue) => ({
-        field: 'skillId',
-        reason: issue.reason,
-        oldValue: issue.skillId,
-        position: readReferencePosition(issue),
-      })),
-    })
-  }
-
-  const referencesBySkillId = new Map()
-  for (const reference of references) {
-    if (!referencesBySkillId.has(reference.skillId)) {
-      referencesBySkillId.set(reference.skillId, [])
-    }
-    referencesBySkillId.get(reference.skillId).push(reference)
-  }
-  const missingReferences = referenceIssues.filter(
-    (issue) => issue.kind === 'missing-definition',
-  )
-  const attachReferences = (inputResult) => ({
-    ...inputResult,
-    references: referencesBySkillId.get(inputResult.skillId) ?? [],
-  })
-  const schemeReferences = references
-
-  if (batchReport.status !== 'accepted' || blockingTriggers.length > 0) {
-    const batchReason = {
-      field: 'batch',
-      reason: '同批方案的引用或输入未通过预检，整批拒绝',
-      oldValue: null,
-    }
-    return {
-      ...batchReport,
-      status: 'rejected',
-      acceptedCount: 0,
-      rejectedCount: batchReport.totalInputs,
-      writeCount: 0,
-      document: null,
-      schemeDocument: null,
-      documents: null,
-      counts: null,
-      missingReferences,
-      schemeReferences,
-      inputs: (batchReport.inputs ?? []).map((inputResult) =>
-        attachReferences(
-          inputResult.status === 'accepted'
-            ? { ...inputResult, status: 'batch-rejected', reasons: [batchReason] }
-            : inputResult,
-        ),
-      ),
-      triggers: [
-        ...(batchReport.triggers ?? []).map((trigger) => ({
-          ...trigger,
-          references: referencesBySkillId.get(trigger.skillId) ?? [],
-        })),
-        ...blockingTriggers,
-      ],
-    }
-  }
-
-  const documents = batchReport.documents ?? { skills: [], customSkills: [] }
-  const convertedSchemeDocument = Array.isArray(schemeDocument?.customSkills)
-    ? { ...schemeDocument, customSkills: documents.customSkills }
-    : schemeDocument
-  return {
-    ...batchReport,
-    document: { ...catalogue, skills: documents.skills },
-    schemeDocument: convertedSchemeDocument,
-    documents: null,
-    missingReferences,
-    schemeReferences,
-    inputs: batchReport.inputs.map(attachReferences),
-    triggers: [],
-  }
-}
-
-/**
  * @param {string[]} argv
  * @returns {Record<string, string | boolean>}
  */
@@ -1504,17 +1058,19 @@ export function runOfflineConversionCli(argv) {
     process.stderr.write('缺少 --catalogue <path>\n')
     return 2
   }
-  const schemesPath = typeof args.schemes === 'string' ? args.schemes : null
+  if (Object.hasOwn(args, 'schemes')) {
+    process.stderr.write('旧方案不兼容，请按新版规范自行重建。原文件未改动。\n')
+    return 2
+  }
   const availableLevelsPath =
     typeof args['available-levels'] === 'string' ? args['available-levels'] : null
   const outPath = typeof args.out === 'string' ? args.out : null
   const reportPath = typeof args.report === 'string' ? args.report : null
   const inputPaths = {
     catalogue: cataloguePath,
-    schemes: schemesPath,
     availableLevels: availableLevelsPath,
   }
-  const sourcePaths = [cataloguePath, schemesPath, availableLevelsPath].filter(
+  const sourcePaths = [cataloguePath, availableLevelsPath].filter(
     (path) => typeof path === 'string',
   )
   const outputPaths = [outPath, reportPath].filter((path) => typeof path === 'string')
@@ -1524,13 +1080,10 @@ export function runOfflineConversionCli(argv) {
     return 2
   }
   let catalogue
-  let schemeDocument = null
   let availableLevels = null
   try {
     catalogue = JSON.parse(readFileSync(cataloguePath, 'utf8'))
-    if (schemesPath) {
-      schemeDocument = JSON.parse(readFileSync(schemesPath, 'utf8'))
-    }
+
     if (availableLevelsPath) {
       availableLevels = JSON.parse(readFileSync(availableLevelsPath, 'utf8'))
     }
@@ -1540,16 +1093,14 @@ export function runOfflineConversionCli(argv) {
   }
   let result
   try {
-    result = schemeDocument
-      ? precheckSchemeConversion({ catalogue, schemes: schemeDocument, availableLevels })
-      : convertSkillCatalogueBatch(catalogue, { availableLevels })
+    result = convertSkillCatalogueBatch(catalogue, { availableLevels })
   } catch (error) {
     process.stderr.write('预检失败：' + (error instanceof Error ? error.message : String(error)) + '\n')
     return 2
   }
   const candidateWritten = result.status === 'accepted' && outPath != null
   if (candidateWritten) {
-    const candidate = schemeDocument ? result.schemeDocument : result.document
+    const candidate = result.document
     writeFileSync(outPath, JSON.stringify(candidate, null, 2) + '\n', 'utf8')
   }
   const summary = {
@@ -1564,7 +1115,6 @@ export function runOfflineConversionCli(argv) {
   }
   const report = { ...result, summary, candidatePath: summary.candidatePath, inputPaths }
   delete report.document
-  delete report.schemeDocument
   delete report.documents
   const serializedReport = JSON.stringify(report, null, 2) + '\n'
   if (reportPath) {

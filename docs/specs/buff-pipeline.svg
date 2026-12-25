@@ -71,7 +71,7 @@
   <rect x="770" y="925" width="560" height="150" class="box green"/>
   <text x="800" y="969" class="label">得到该事件的有效增益</text>
   <text x="800" y="1006" class="body">全局设置 + 行级修改 + 事件条件匹配</text>
-  <text x="800" y="1041" class="small">技能组先合并组／成员配置，再统一求值</text>
+  <text x="800" y="1041" class="small">按每次出招读取行设置，分组不参与计算</text>
 
   <path d="M1050 1075 V1122" class="line"/>
   <rect x="770" y="1125" width="560" height="115" class="box green"/>

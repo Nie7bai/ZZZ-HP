@@ -1,0 +1,401 @@
+/* 四类增益库。目录、备注和选中行各自滚动，外层只跟随视口。 */
+.calculator-admin .buff-catalog {
+  --buff-editor-title-size: 17px;
+  --buff-editor-text-size: 15px;
+  --buff-editor-label-size: 14px;
+  --buff-editor-meta-size: 13px;
+  --buff-editor-control-height: 40px;
+  --buff-green: #00614a;
+  --buff-mint: #ccebdd;
+  --buff-pad: clamp(14px,1.55vw,28px);
+  --buff-number: Bahnschrift, "DIN Alternate", Arial, sans-serif;
+  --buff-head-height: 58px;
+  --buff-foot-height: 61px;
+  display: grid; grid-template-columns: clamp(264px,30%,392px) minmax(0,1fr);
+  gap: var(--gap); flex: 1; min-width: 0; min-height: 0; grid-template-rows: minmax(0,1fr);
+}
+[data-theme=dark] .calculator-admin .buff-catalog { --buff-green: #93efc9; --buff-mint: #193e35 }
+.calculator-admin .buff-catalog :is(button,select,input,textarea) { font-family: inherit }
+.calculator-admin .buff-catalog button { cursor: pointer }
+.calculator-admin .buff-catalog button:disabled { cursor: default }
+.calculator-admin .buff-catalog :is(button,input,select,textarea):focus-visible {
+  outline: 3px solid #d9a91d; outline-offset: -2px;
+}
+.calculator-admin .buff-catalog :is(.buff-directory,.buff-detail) {
+  display: flex; flex-direction: column; width: auto; height: auto; min-width: 0; min-height: 0;
+  padding: 0; margin: 0; overflow: hidden; color: var(--ink); background: var(--paper);
+  border: 3px solid #0e0f11; box-shadow: var(--shadow); border-radius: 19px;
+}
+.calculator-admin .buff-catalog .buff-directory { position: static; inset: auto }
+.calculator-admin .buff-catalog :is(.buff-sheet,.buff-entries,.buff-description p,.buff-merge-list) {
+  min-height: 0; overflow: auto; scrollbar-gutter: stable; scrollbar-width: thin; overscroll-behavior: contain;
+  overflow-anchor: none;
+}
+.calculator-admin .buff-catalog :is(.buff-entries,.buff-sheet) { flex: 1 }
+.calculator-admin .buff-catalog :is(.buff-heading,.buff-foot,.buff-selected,.buff-step,.buff-rules > header) {
+  display: flex; align-items: center; flex: none; gap: 10px; min-width: 0;
+}
+.calculator-admin .buff-catalog .buff-heading {
+  padding: 0 var(--buff-pad); height: var(--buff-head-height); color: white; background: var(--head);
+  border-bottom: 2px solid #141518;
+}
+.calculator-admin .buff-heading > svg { color: var(--yellow); flex: none }
+.calculator-admin .buff-heading h2 {
+  font-size: 20px; font-style: italic; font-weight: 900; color: inherit;
+  line-height: 1.35; min-width: 0; flex: 1; padding-right: 3px;
+}
+.calculator-admin .buff-catalog :is(.buff-heading h2,.buff-selected h3,.buff-foot span,.buff-rules > header span,.buff-members) {
+  text-overflow: ellipsis; overflow: hidden; white-space: nowrap;
+}
+.calculator-admin .buff-heading .buff-count {
+  background: #131416; color: var(--yellow); font: italic 900 17px/1 var(--buff-number); padding: 6px 11px; border-radius: 18px;
+}
+.calculator-admin .buff-heading button, .calculator-admin .buff-open-index {
+  border: 1px solid #66696e; border-radius: 20px; background: #16171a; color: #fff;
+  display: inline-flex; gap: 8px; align-items: center; flex: none; padding: 6px 14px; min-height: 34px;
+  font-size: 14px; font-weight: 750;
+}
+.calculator-admin .buff-heading button:hover,.calculator-admin .buff-open-index:hover {
+  color: var(--yellow); border-color: var(--yellow);
+}
+.calculator-admin .buff-catalog :is(.buff-close-index,.buff-open-index) { display: none }
+.calculator-admin .buff-status { font-size: 13px; color: #d1d3d6; min-width: 62px; text-align: right; white-space: nowrap }
+.calculator-admin .buff-status.dirty { color: var(--yellow) }
+.calculator-admin .buff-category, .calculator-admin .buff-selected > span {
+  display: inline-flex; align-items: center; flex: none; background: var(--wash); border-radius: 6px;
+  font: 750 13px/1.4 "Microsoft YaHei",sans-serif; color: var(--sub); padding: 4px 8px;
+}
+.calculator-admin .buff-heading .buff-category { color: #151618; background: var(--accent) }
+.calculator-admin .buff-catalog .buff-foot {
+  height: var(--buff-foot-height); padding: 0 var(--buff-pad); background: var(--wash); border-top: 1px solid var(--line);
+}
+.calculator-admin .buff-foot span { flex: 1; color: var(--sub); font-size: 13px; min-width: 0 }
+.calculator-admin .buff-foot button { flex: none }
+.calculator-admin .buff-foot .buff-hint { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2 }
+.calculator-admin .buff-empty {
+  display: flex; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; color: var(--sub);
+}
+.calculator-admin .buff-empty h3 { font-size: 18px; font-weight: 800 }
+.calculator-admin .buff-entries > section { padding: 13px 10px 12px }
+.calculator-admin .buff-entries > section + section { border-top: 1px solid var(--line) }
+.calculator-admin .buff-branch { display: flex; align-items: center; gap: 4px; margin-bottom: 7px }
+.calculator-admin .buff-branch button, .calculator-admin .buff-leaf {
+  display: flex; align-items: center; min-width: 0; gap: 8px; color: var(--ink); background: none;
+  border: none; border-radius: 9px; text-align: left; padding: 0;
+}
+.calculator-admin .buff-branch button:first-child { justify-content: center; width: 26px; height: 32px; flex: none; color: var(--sub) }
+.calculator-admin .buff-branch .buff-group-title { flex: 1; padding: 3px 2px; min-height: 32px }
+.calculator-admin .buff-group-title strong { font-size: 17px; line-height: 1.45; font-weight: 850; overflow-wrap: anywhere }
+.calculator-admin .buff-group-title small { margin-left: auto; font-size: 13px; font-weight: 700 }
+.calculator-admin .buff-branch button:hover,.calculator-admin .buff-leaf:hover { background: var(--wash) }
+.calculator-admin .is-current .buff-category { background: #27292c; color: white; box-shadow: inset 0 -2px var(--yellow) }
+.calculator-admin .buff-leaves { position: relative; display: grid; gap: 4px; margin-left: 12px; padding-left: 18px }
+.calculator-admin .buff-leaves::before,.calculator-admin .buff-leaf::before {
+  content: ''; position: absolute; left: 0; top: 0; bottom: 28px; width: 1px; background: var(--line);
+}
+.calculator-admin .buff-leaf::before { left: -18px; top: 50%; height: 1px; width: 13px }
+.calculator-admin .buff-leaf {
+  position: relative; padding: 7px 11px 7px 13px; justify-content: space-between; min-height: 58px; font-size: 14px;
+}
+.calculator-admin .buff-leaf[aria-current=true] { background: var(--buff-mint); color: var(--buff-green); box-shadow: inset 3px 0 var(--buff-green) }
+.calculator-admin .buff-leaf span { min-width: 0 }
+.calculator-admin .buff-leaf strong,.calculator-admin .buff-leaf small {
+  display: block; font-size: 15px; line-height: 1.4; font-weight: 500; overflow-wrap: anywhere;
+}
+.calculator-admin .buff-leaf small { font-size: 13px; font-weight: 400; color: var(--sub); margin-top: 2px }
+.calculator-admin .buff-leaf small em { font-style: normal; margin-left: 3px; white-space: nowrap }
+.calculator-admin .buff-leaf[aria-current=true] strong { font-weight: 800 }
+.calculator-admin .buff-leaf[aria-current=true] small { color: inherit }
+.calculator-admin .buff-leaf b {
+  font: 750 17px/1.25 var(--buff-number); text-align: right; max-width: 45%; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+}
+.calculator-admin .buff-catalog .buff-warning { color: var(--warning); font-weight: 700 }
+.calculator-admin .buff-catalog .buff-description {
+  display: flex; gap: 6px; align-items: flex-start; background: var(--wash); padding: 12px var(--buff-pad);
+  height: 98px; flex: none; border-bottom: 1px solid var(--line);
+}
+.calculator-admin .buff-description p { flex: 1; height: 100%; white-space: pre-line; font-size: 14px; color: var(--sub); line-height: 24px; overflow-wrap: anywhere }
+.calculator-admin .buff-description mark { background: linear-gradient(transparent 48%,var(--mark) 48%); color: var(--ink); font-weight: inherit; text-shadow: .4px 0 currentColor }
+.calculator-admin .buff-catalog .buff-selected { padding: 0 var(--buff-pad); height: 65px; gap: 10px }
+.calculator-admin .buff-selected h3,.calculator-admin .buff-rules > header h4 {
+  border-left: 5px solid var(--buff-green); padding-left: 10px; font-weight: 870; font-size: 22px; line-height: 1.2; color: var(--ink);
+}
+.calculator-admin .buff-selected > span { color: var(--buff-green); background: var(--buff-mint) }
+.calculator-admin .buff-selected .buff-step { margin-left: auto }
+.calculator-admin .buff-step small { font-size: 13px; color: var(--sub) }
+.calculator-admin .buff-step b { font-weight: 800; font-size: 15px; text-align: center; min-width: 38px; white-space: nowrap }
+.calculator-admin .buff-step button, .calculator-admin .buff-expand {
+  display: grid; flex: none; place-items: center; min-width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line);
+  color: var(--ink); background: var(--field); padding: 0;
+}
+.calculator-admin .buff-step button:first-of-type svg { transform: rotate(180deg) }
+.calculator-admin .buff-step button:enabled:hover, .calculator-admin .buff-expand:hover { background: var(--accent); color: #161718; border-color: #101113 }
+.calculator-admin .buff-detail { container: buff-detail / inline-size }
+.calculator-admin .buff-sheet { padding: 0 var(--buff-pad) 18px; scrollbar-gutter: stable }
+.calculator-admin .buff-sheet .effect-row { background: none; border: 0; padding: 0; border-radius: 0; gap: 10px }
+.calculator-admin .buff-sheet .effect-row-head { flex-wrap: nowrap; min-height: 0; order: 2 }
+.calculator-admin .buff-sheet .effect-row-head .effect-actions { margin-left: auto; gap: 7px }
+.calculator-admin .buff-sheet .ghost-btn {
+  min-height: 33px; padding: 4px 13px; font-size: 14px; font-weight: 700; background: var(--field); color: var(--ink);
+  border-radius: 18px; border: 1px solid var(--line);
+}
+.calculator-admin .buff-sheet .ghost-btn:hover { border-color: #d7ac04 }
+.calculator-admin .buff-sheet .row-warn { color: var(--warning); flex-wrap: wrap; order: 1 }
+.calculator-admin .buff-sheet .buff-members { font-size: 13px; color: var(--sub) }
+/* 数值参数与条件分区。首行四个控件固定，叠层和转模的附加参数紧随数值。 */
+.calculator-admin .buff-sheet .row-body {
+  --field-height: calc(var(--buff-editor-control-height) + 26px);
+  --field-gap: 8px;
+  display: flex; flex-direction: column; align-items: stretch; gap: var(--field-gap);
+}
+.calculator-admin .buff-sheet .value-col {
+  display: grid; grid-template-columns: minmax(0,1.36fr) minmax(0,1fr) minmax(0,.95fr) minmax(0,1.22fr);
+  padding: 0; border: 0; gap: var(--field-gap) 14px; align-items: start; align-content: start;
+  flex: none; min-height: calc((var(--field-height) + var(--field-gap)) * 2 + var(--buff-editor-control-height));
+}
+.calculator-admin .buff-sheet :is(.zone-row,.buff-stacks,.convert-block) { display: contents }
+.calculator-admin .buff-sheet .value-col :is(.buff-zone,.inline-field,.buff-amount,.buff-stacks label,.conversion-source) {
+  min-width: 0; width: auto; display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: auto var(--buff-editor-control-height);
+  gap: 6px; align-items: stretch;
+}
+.calculator-admin .buff-sheet .conversion-source { grid-column: 1 / 2; order: 1 }
+.calculator-admin .buff-sheet .buff-stacks label:first-child { grid-column: -3 }
+.calculator-admin .buff-sheet .convert-block > label:not(.buff-ratio) { order: 2 }
+.calculator-admin .buff-sheet .convert-block > label.buff-level { order: 1 }
+.calculator-admin .buff-sheet .buff-growth {
+  order: 3; grid-column: 1/-1; display: grid; align-items: center; gap: 12px;
+  grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(0,1.35fr);
+}
+.calculator-admin .buff-sheet .value-col .buff-growth .buff-per-level {
+  grid-template-columns: auto minmax(0,1fr); grid-template-rows: auto; align-items: center;
+}
+.calculator-admin .buff-sheet .value-col :is(.convert-preview,.unit-hint) {
+  order: 4; grid-column: 1 / -1; padding: 0; margin: 0; line-height: 21px; min-width: 0; overflow-wrap: anywhere;
+  font-size: 13px; background: none; color: var(--sub);
+}
+.calculator-admin .buff-sheet .value-col .unit-hint { color: var(--warning) }
+.calculator-admin .buff-sheet .buff-growth .convert-preview:not(:only-child) {
+  grid-column: auto; line-height: 18px; max-height: var(--buff-editor-control-height); overflow: auto;
+}
+.calculator-admin .buff-sheet :is(.value-col,.buff-rules) :is(.inline-field > span:first-child,.line-sub,.conversion-source > span,.buff-zone > span,h5) {
+  font: 550 14px/20px "Microsoft YaHei",sans-serif; color: var(--sub); opacity: 1; white-space: nowrap;
+}
+.calculator-admin .buff-sheet .value-col :is(select,.num-stepper,.attribute-trigger),
+.calculator-admin .buff-rule-fields select,.calculator-admin .buff-sheet .buff-locked {
+  display: flex; gap: 0; align-items: center; min-width: 0; width: 100%; max-width: none; height: var(--buff-editor-control-height);
+  padding: 0 10px; line-height: 1.3; border: 1px solid var(--line); border-radius: 10px; color: var(--ink);
+  background: var(--field); font-size: 15px; font-weight: 650;
+}
+.calculator-admin .buff-sheet .buff-locked { background: var(--wash); font-size: 14px }
+.calculator-admin .buff-sheet .value-col .attribute-trigger { justify-content: space-between; gap: 4px }
+.calculator-admin .buff-sheet .attribute-trigger span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-weight: 650 }
+.calculator-admin .buff-sheet .value-col .num-stepper { padding: 0; gap: 0 }
+.calculator-admin .buff-sheet .num-stepper .step-btns { height: 100%; border-color: var(--line) }
+.calculator-admin .buff-sheet .value-col .num-stepper .step-btn {
+  flex: none; width: clamp(24px,2vw,34px); font-size: 18px; border-color: var(--line); color: var(--ink);
+}
+.calculator-admin .buff-sheet .value-col .num-stepper .step-btn:hover:enabled { color: #141518; background: var(--accent) }
+.calculator-admin .buff-sheet .value-col .num-stepper .step-input {
+  padding: 0 7px; font: 700 17px/1.3 var(--buff-number); color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.calculator-admin .buff-sheet :is(.value-col select,.attribute-trigger,.num-stepper):hover,
+.calculator-admin .buff-sheet .value-col .num-stepper:focus-within { border-color: #ce9f10 }
+
+.calculator-admin .buff-sheet .buff-rules { border-top: 1px solid var(--line); padding: 12px 0 6px }
+.calculator-admin .buff-rules > header { margin-bottom: 14px }
+.calculator-admin .buff-rules > header h4 { font-size: 17px; border-color: var(--sub); flex: none }
+.calculator-admin .buff-rules > header span { font-size: 14px; color: var(--sub) }
+.calculator-admin .buff-rules > header button { margin-left: auto; flex: none; font-size: 13px; min-height: 32px }
+.calculator-admin .buff-rule-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 17px }
+.calculator-admin .buff-rule-fields > * { min-width: 0 }
+.calculator-admin :is(.buff-quick,.buff-rule-fields) h5 { margin-bottom: 7px }
+.calculator-admin .buff-rule-fields .buff-damage,.calculator-admin .buff-sheet .buff-row-note { grid-column: 1/-1 }
+.calculator-admin .buff-sheet .buff-row-note { font-size: 14px; overflow-wrap: anywhere; color: var(--sub); white-space: pre-line }
+.calculator-admin .buff-sheet .value-col .buff-row-note {
+  margin: 0; padding: 10px 12px; background: var(--wash); border-radius: 9px; line-height: 1.55;
+}
+.calculator-admin .buff-quick {
+  display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 14px;
+}
+.calculator-admin .buff-quick > div { min-width: 0 }
+.calculator-admin :is(.buff-quick,.preset-edit) .buff-choice {
+  display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 8px;
+  height: var(--buff-editor-control-height); border: 1px solid var(--line); border-radius: 10px;
+  color: var(--ink); padding: 0 12px; background: var(--field); font-size: 15px;
+}
+.calculator-admin :is(.buff-quick,.preset-edit) .buff-choice:disabled { color: var(--sub); background: var(--wash); opacity: 1 }
+.calculator-admin :is(.buff-quick,.preset-edit) .buff-choice span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-weight: 650 }
+.calculator-admin :is(.buff-quick,.preset-edit) .buff-choice:enabled::after {
+  content: ''; width: 7px; height: 7px; flex: none; border: solid currentColor; border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.calculator-admin :is(.buff-quick,.preset-edit) .buff-choice:enabled:hover { border-color: #c9a107 }
+.calculator-admin .buff-edit-dialog .admin-card-title button { font-size: 21px; line-height: 1; height: 33px; width: 33px; flex: none }
+.calculator-admin .buff-edit-dialog .buff-choices { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(130px,100%),1fr)); gap: 10px }
+.calculator-admin .buff-edit-dialog .buff-choices button { border-radius: 11px; height: 46px; font-size: 15px }
+.calculator-admin .buff-edit-dialog .buff-choices button[aria-pressed=true] {
+  box-shadow: 0 2px #111; border-color: #101112; background: var(--accent); color: #151719;
+}
+.calculator-admin .buff-rule-fields .buff-chips { display: flex; flex-wrap: wrap; gap: 6px }
+.calculator-admin .buff-chips button, .calculator-admin .buff-sheet .buff-picked .target-button {
+  border: 1px solid var(--line); background: var(--field); color: var(--ink); border-radius: 17px; padding: 4px 11px;
+  min-height: 34px; font-size: 14px; font-weight: 650; line-height: 1.45; white-space: nowrap;
+}
+.calculator-admin .buff-chips button:hover:enabled, .calculator-admin .buff-sheet .buff-picked .target-button:hover { border-color: #c9a107 }
+.calculator-admin .buff-chips button[aria-pressed=true] { background: #242629; border-color: #0e0f11; color: var(--yellow); box-shadow: inset 0 -2px #dfb800 }
+.calculator-admin :is(.buff-sheet,.preset-edit) .skill-targets { display: flex; align-items: flex-start; gap: 6px }
+.calculator-admin :is(.buff-sheet,.preset-edit) .buff-picked .skill-chip { background: var(--buff-mint); color: var(--buff-green); padding: 4px 8px; font-size: 14px; border-color: transparent; min-height: 34px; max-width: 100% }
+.calculator-admin :is(.buff-sheet,.preset-edit) .buff-picked .skill-chip.is-invalid { color: var(--warning); background: var(--wash); border-color: var(--warning) }
+.calculator-admin :is(.buff-sheet,.preset-edit) .skill-targets .chip-remove { padding: 0 4px; font-size: 18px; font-weight: 800 }
+.calculator-admin :is(.buff-sheet,.preset-edit) dialog.buff-picker-overlay {
+  margin: 0; width: 100vw; max-width: none; height: 100dvh; max-height: none; border: none; color: var(--ink);
+}
+.calculator-admin :is(.buff-sheet,.preset-edit) .buff-picked {
+  display: flex; align-items: center; gap: 8px; padding: 6px 16px; background: var(--wash); font-size: 14px;
+  height: 57px; overflow-x: auto; scrollbar-width: thin; flex: none; border-bottom: 1px solid var(--line);
+}
+.calculator-admin :is(.buff-sheet,.preset-edit) .buff-picked > * { white-space: nowrap; flex: none }
+.calculator-admin :is(.buff-sheet,.preset-edit) .buff-picked .target-button { margin-left: auto; min-height: 32px; order: -1 }
+.calculator-admin :is(.buff-sheet,.preset-edit) .skill-picker-modal { height: min(608px,94dvh) }
+.calculator-admin :is(.buff-sheet,.preset-edit) .skill-picker-modal { background: var(--paper); --eb-surface-2: var(--field); --eb-border: var(--line) }
+.calculator-admin :is(.buff-sheet,.preset-edit) .skill-picker-modal .skill-option.is-picked { background: var(--buff-mint); color: var(--buff-green) }
+.calculator-admin :is(.buff-sheet,.preset-edit) .skill-picker-modal .skill-option { border-radius: 9px; font-size: 15px }
+.calculator-admin :is(.buff-sheet,.preset-edit) .skill-picker-modal .buff-picker-title-row h3 { font-size: 18px; font-weight: 850; font-style: italic }
+.calculator-admin :is(.buff-sheet,.preset-edit) .skill-picker-modal .picker-actions > button { min-height: 36px; font-size: 14px; border-radius: 19px; padding-inline: 16px; font-weight: 750 }
+.calculator-admin .buff-catalog input[type=checkbox] { accent-color: var(--yellow); flex: none; width: 17px; height: 17px; cursor: pointer }
+
+.calculator-admin .editor-panel .admin-work-dialog.buff-edit-dialog { width: min(660px,94vw) }
+.calculator-admin .editor-panel .admin-work-dialog.buff-confirm { width: min(482px,94vw) }
+.calculator-admin :is(.buff-edit-dialog,.buff-confirm) .admin-dialog-body { display: grid; gap: 14px; overflow-wrap: anywhere }
+.calculator-admin .buff-edit-dialog .admin-dialog-body h3 { font-size: 18px; font-weight: 800 }
+.calculator-admin .buff-edit-dialog label { font-size: 14px; font-weight: 700; color: var(--sub); display: grid; gap: 5px; min-width: 0 }
+.calculator-admin .buff-edit-dialog .field-input { font-size: 16px; font-weight: 750 }
+.calculator-admin .buff-edit-dialog .field-textarea { resize: none; font-size: 15px; line-height: 1.65 }
+.calculator-admin :is(.buff-edit-dialog,.buff-confirm) footer { padding-top: 14px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: flex-end; gap: 9px }
+.calculator-admin .buff-edit-dialog footer :is(.danger-btn,.buff-enabled) { margin-right: auto }
+.calculator-admin .buff-edit-dialog footer .buff-enabled { display: flex; align-items: center; gap: 7px }
+.calculator-admin .editor-panel .buff-confirm .danger-btn { background: #ad311c; border-color: #882517; color: white }
+.calculator-admin .buff-edit-dialog .buff-full-note { white-space: pre-wrap; line-height: 1.9 }
+.calculator-admin .buff-merge-list { max-height: 36dvh; min-height: 118px; padding-right: 5px }
+.calculator-admin .buff-merge-list label {
+  display: grid; grid-template-columns: auto minmax(0,1.3fr) minmax(0,1fr) minmax(0,.7fr);
+  gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 11px; margin-bottom: 5px;
+  padding: 10px 12px; cursor: pointer; background: var(--field);
+}
+.calculator-admin .buff-merge-list label:has(input:checked) { color: var(--buff-green); background: var(--buff-mint); border-color: currentColor }
+.calculator-admin .buff-merge-list label strong { font-size: 15px; font-weight: 750 }
+.calculator-admin .buff-merge-list label b { text-align: right; font-size: 16px; font-weight: 800 }
+.calculator-admin .buff-edit-dialog .buff-warning { height: 25px; overflow-y: auto; font-size: 14px; line-height: 21px }
+
+@container buff-body (max-width: 950px) {
+  .calculator-admin .buff-catalog { --buff-pad: 12px; grid-template-columns: 245px minmax(0,1fr); gap: 10px }
+  .calculator-admin .buff-entries > section { padding: 9px 6px }
+  .calculator-admin .buff-group-title strong { font-size: 16px }
+  .calculator-admin .buff-leaf strong { font-size: 14px }
+  .calculator-admin .buff-leaf small { font-size: 12px }
+  .calculator-admin .buff-leaf b { font-size: 15px }
+  .calculator-admin .buff-category { font-size: 12px; padding: 4px 6px }
+  .calculator-admin .buff-catalog .buff-heading h2 { font-size: 18px }
+}
+@container buff-detail (max-width: 665px) {
+  .calculator-admin .buff-sheet .value-col { grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: 10px; min-height: 0 }
+  .calculator-admin .buff-sheet .buff-growth { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 10px }
+  .calculator-admin .buff-sheet .value-col .buff-growth .buff-per-level {
+    grid-template-columns: minmax(0,1fr); grid-template-rows: auto var(--buff-editor-control-height);
+  }
+  .calculator-admin .buff-sheet .buff-growth .convert-preview:not(:only-child) { grid-column: 1/-1; max-height: none }
+  /* 双列参数随类型增减。让三个常用条件始终在参数之前，较高的视口中滚动时也能直接修改。 */
+  .calculator-admin .buff-sheet .row-body > .buff-rules {
+    order: -1; flex: none; padding: 0 0 6px; border-top: 0; border-bottom: 1px solid var(--line); background: var(--paper);
+  }
+  @media (min-height: 680px) {
+    .calculator-admin .buff-sheet { scroll-padding-top: 105px }
+    .calculator-admin .buff-sheet .row-body > .buff-rules { position: sticky; top: 0; z-index: 2 }
+  }
+  .calculator-admin .buff-sheet .buff-rules > header { margin-bottom: 4px; gap: 6px }
+  .calculator-admin .buff-rules > header h4 { font-size: 15px }
+  .calculator-admin .buff-quick { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px }
+  .calculator-admin .buff-sheet .buff-quick h5 { font-size: 13px; margin-bottom: 2px }
+  .calculator-admin .buff-sheet .buff-choice { font-size: 13px; gap: 4px; height: 32px; padding-inline: 7px }
+  .calculator-admin .buff-catalog .buff-foot { gap: 5px }
+  .calculator-admin .buff-catalog .buff-foot button { padding-inline: 10px; font-size: 13px }
+  .calculator-admin .buff-selected h3 { font-size: 19px }
+  .calculator-admin .buff-catalog .buff-step { gap: 5px }
+  .calculator-admin .buff-catalog :is(.buff-step small,.buff-status) { display: none }
+}
+@container buff-body (max-width: 673px) {
+  .calculator-admin .buff-catalog { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); gap: 6px; --buff-head-height: 48px; --buff-foot-height: 53px }
+  .calculator-admin .buff-catalog .buff-open-index { display: flex; border-radius: 12px; border: 2px solid #101114; background: var(--head); color: var(--yellow); padding: 6px 12px }
+  .calculator-admin .buff-open-index span { margin-left: auto; color: white; font-size: 12px }
+  .calculator-admin .buff-catalog .buff-directory:not(:popover-open) { display: none }
+  .calculator-admin .buff-catalog .buff-directory:popover-open {
+    position: fixed; inset: 0; margin: auto; height: min(82dvh,730px); width: min(92vw,460px); border: 2px solid var(--yellow);
+  }
+  .calculator-admin .buff-directory::backdrop { background: #080a0ca6 }
+  .calculator-admin .buff-catalog .buff-close-index { display: flex; padding: 5px }
+  .calculator-admin .buff-catalog :is(.buff-detail,.buff-directory) { border-radius: 14px; border-width: 2px }
+}
+@container buff-detail (max-width: 480px) {
+  .calculator-admin .buff-catalog .buff-heading { gap: 6px }
+  .calculator-admin .buff-catalog .buff-heading button { min-height: 30px; font-size: 12px; padding: 4px 9px }
+  .calculator-admin .buff-catalog .buff-heading h2 { font-size: 16px }
+  .calculator-admin .buff-catalog .buff-selected { gap: 6px; height: 53px }
+  .calculator-admin .buff-selected h3 { font-size: 17px; padding-left: 6px }
+  .calculator-admin .buff-selected > span { font-size: 12px; padding: 3px 5px }
+  .calculator-admin .buff-step button,.calculator-admin .buff-expand { min-width: 29px; height: 29px }
+  .calculator-admin .buff-step b { font-size: 13px; min-width: 31px }
+  .calculator-admin .buff-sheet .buff-rule-fields { grid-template-columns: minmax(0,1fr) }
+  .calculator-admin .buff-description { height: 65px; padding-block: 8px }
+  .calculator-admin .buff-description p { line-height: 23px; font-size: 13px }
+  .calculator-admin .buff-catalog .buff-detail > .buff-foot { justify-content: space-between; padding-inline: 7px }
+  .calculator-admin .buff-catalog .buff-detail > .buff-foot button { padding-inline: 8px; min-width: 0; font-size: 13px }
+  .calculator-admin .buff-catalog .buff-detail > .buff-foot span { display: none }
+  .calculator-admin .buff-sheet .value-col :is(select,.attribute-trigger,.step-input) { font-size: 14px; padding-inline: 6px }
+  .calculator-admin .buff-sheet .effect-row-head { flex-wrap: wrap }
+  .calculator-admin .buff-sheet .buff-members { display: none }
+}
+@media (max-height: 820px) {
+  .calculator-admin .buff-catalog {
+    --buff-editor-control-height: 36px; --buff-head-height: 48px; --buff-foot-height: 51px;
+  }
+  .calculator-admin .buff-catalog .buff-description { height: 61px; padding-block: 7px }
+  .calculator-admin .buff-description p { line-height: 23px; font-size: 13px }
+  .calculator-admin .buff-catalog .buff-selected { height: 51px }
+  .calculator-admin .buff-sheet .row-body { --field-gap: 6px }
+  .calculator-admin .buff-catalog .buff-sheet { padding-bottom: 6px }
+  .calculator-admin .buff-sheet .buff-rules { padding-block: 6px 0 }
+  .calculator-admin .buff-rules > header { margin-bottom: 6px }
+}
+@media (max-height: 600px) {
+  .calculator-admin .buff-catalog .buff-description { height: 40px; padding-block: 3px; align-items: center }
+  .calculator-admin .buff-description p { line-height: 32px }
+  .calculator-admin .buff-catalog .buff-detail { overflow-y: auto; scrollbar-width: thin }
+  .calculator-admin .buff-detail .buff-sheet { min-height: 145px }
+  .calculator-admin .buff-catalog .buff-selected { height: 44px }
+}
+@media (max-width: 460px) {
+  .calculator-admin .buff-edit-dialog .buff-merge-list label { grid-template-columns: auto minmax(0,1fr) auto }
+  .calculator-admin .buff-merge-list label span { grid-row: 2; grid-column: 2/-1 }
+  .calculator-admin .buff-edit-dialog footer { gap: 5px }
+  .calculator-admin .buff-edit-dialog footer button { font-size: 13px; padding-inline: 10px }
+}
+
+/* 两套共用目录，新增按钮始终指明归属。 */
+.calculator-admin .buff-catalog .buff-directory .buff-section-actions { padding-inline: 8px; gap: 5px }
+.calculator-admin .buff-directory .buff-section-actions button {
+  position: relative; flex: 1; padding-inline: 3px; white-space: nowrap; font-size: clamp(13px,1vw,14px);
+}
+.calculator-admin .buff-branch .buff-group-title.set-block { position: relative; padding-right: 14px }
+.calculator-admin .buff-section-dirty {
+  position: absolute; right: 2px; top: calc(50% - 4px); width: 8px; height: 8px; background: #ff6729; border-radius: 50%;
+}
+.calculator-admin .buff-section-actions .buff-section-dirty { top: 1px; right: 4px }
+.calculator-admin .buff-empty-section {
+  display: flex; align-items: center; justify-content: space-between; width: calc(100% - 24px);
+  margin: 10px 12px; padding: 12px; color: var(--sub); font-size: 15px;
+  font-weight: 750; background: var(--wash); border: 1px dashed var(--line); border-radius: 10px;
+}
+.calculator-admin .buff-empty-section:is(:hover,[aria-current=true]) { background: var(--buff-mint); color: var(--buff-green) }
+
+.calculator-admin .buff-merge-list label:has(:disabled) { background: var(--wash); color: var(--sub); cursor: default }
+.calculator-admin .buff-merge-list label small { grid-column: 2/-1; color: var(--warning); font-size: 13px }

@@ -1,3 +1,6 @@
+import { recipientSlot, type RecipientSelection } from './singleBuffRecipient'
+import { additionalPairs, type DiscBuild } from './driveDiscBuild'
+import { isElementalPairBonus, projectDiscElement } from './discElementBonus'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import { toRaw } from 'vue'
 import {
@@ -24,23 +27,22 @@ import type { DamageCalcInput, DamageCalcResult } from '@/utils/damageCalc'
 import type { DamageZoneId } from '@/utils/damageZoneSourcePolicy'
 import type { PanelViewPolicyId } from '@/utils/panelViewPolicy'
 import type { RemielSelfRadianceCalcInput } from '@/utils/remielUtils'
-import { damageTypesOf } from '@/utils/buffDamageTypes'
 import {
   createEmptyExternalPanel,
-  createDefaultExternalPanel,
   fillPanelStatsDefaults,
   type PanelStats,
 } from '@/types/calculatorPanel'
 import { combineMultFactorPercent } from '@/utils/multFactorPercent'
 import {
   cloneEffectInstance,
+  effectInstanceId,
   collectBlockEntriesFromPack,
   collectEffectsFromPack,
   countTeamProfession,
   effectMatchesTeamProfessionGate,
-  expandBuffOverrideToEffectIds,
   flatModsToEffects,
   isEffectEnabled,
+  isEnvironmentBuffSourceKey,
   resolveBuffEffectParameters,
   resolveEffectsToMods,
 } from '@/utils/buffEffect'
@@ -84,6 +86,7 @@ export const BUFF_GROUP_TABS = [
   '自身',
   '自身音擎',
   '自身驱动盘',
+  '单角色增益',
   '全队（含自身）',
   '全队音擎',
   '队友',
@@ -112,7 +115,7 @@ export function availableBuffGroupTabs(
  * 局内增益选择器与本行增益例外弹窗共用这一份形状（页面按槽位现给，见 `SkillBuffOverrideModal`）。
  */
 export interface ConvertResolveInputs {
-  contextKind: 'global' | 'group' | 'event' | 'unavailable'
+  contextKind: 'global' | 'event' | 'unavailable'
   effectAmounts?: Record<string, number>
   /**
    * 逐效果投影（计算链路收敛 Spec §2.2 第 2 项 / §3.5）：按 effect id 给出
@@ -124,6 +127,8 @@ export interface ConvertResolveInputs {
    * 与实际贡献分离，不进入 `effectAmounts`，不参与结算。
    */
   configurationParameters: Record<string, ResolvedEffectParameters>
+  /** 每个受益槽的独立参数。多槽值不一致时不在公共输入框猜值。 */
+  configurationBySlot?: Record<number, Record<string, ResolvedEffectParameters>>
   configurationOnly?: boolean
   attrDefaults: Partial<Record<CharacterAttrKey, number>>
   panelSourceValues?: PanelSourceValues
@@ -132,16 +137,6 @@ export interface ConvertResolveInputs {
 
 export function isEnvironmentBuffGroup(group: string) {
   return ENVIRONMENT_BUFF_GROUPS.has(group)
-}
-
-export function isEnvironmentBuffSourceKey(sourceKey: string) {
-  return (
-    sourceKey.startsWith('crisis-buff-') ||
-    sourceKey.startsWith('boss-field-') ||
-    sourceKey.startsWith('defense-buff-') ||
-    sourceKey.startsWith('deduction-buff-') ||
-    sourceKey.startsWith('deduction-field-')
-  )
 }
 
 function isBossFieldEnvironmentKind(kind: import('@/utils/environmentBuffCalc').EnvironmentBuffKind) {
@@ -175,6 +170,11 @@ function mapEnvBuffBlockDisplayName(
   return block.name?.trim() || '增益'
 }
 
+// 常驻属性由局外面板承担。招式限定增伤只在事件里判定，沿用该效果自身的开关。
+function pairEffectEnabledByDefault(effect: BuffEffect) {
+  return effect.stat === 'skillDmgBonus' && effect.enabledDefault !== false
+}
+
 /** 2 件套：优先按效果块（保留名称/注释），否则回退扁平效果 */
 function collectTwoPieceBlockEntries(disc: DriveDiscBuffDoc) {
   if (disc.twoPieceEffectBlocks?.length) {
@@ -198,15 +198,14 @@ function collectTwoPieceBlockEntries(disc: DriveDiscBuffDoc) {
 }
 
 export interface DriveDiscSelection {
+  discBuild?: DiscBuild
   twoPieceId: string
   fourPieceId: string
 }
 
-export interface BuffSelectionState {
+export interface BuffSelectionState extends RecipientSelection {
   enabledIds: Record<string, boolean>
   stacksByEffectId: Record<string, number>
-  /** 转模：用户手动输入的被转模基础数值 */
-  convertInputs: Record<string, number>
   /** 用户亲手点过的效果：之后不再被队内职业条件自动改勾选 */
   manualTouchedIds?: Record<string, true>
 }
@@ -218,7 +217,7 @@ export interface MultiSlotBuffSelection {
 }
 
 export function createEmptyBuffSelectionState(): BuffSelectionState {
-  return { enabledIds: {}, stacksByEffectId: {}, convertInputs: {}, manualTouchedIds: {} }
+  return { enabledIds: {}, stacksByEffectId: {}, manualTouchedIds: {} }
 }
 
 export function createEmptyMultiSlotBuffSelection(): MultiSlotBuffSelection {
@@ -239,8 +238,13 @@ export function isTeamBuffApplyTarget(applyTarget: string | undefined): boolean 
   return applyTarget === 'team' || applyTarget === 'teammates'
 }
 
-const PROVIDER_BUFF_TARGETS: readonly BuffApplyTarget[] = ['self', 'team']
-const TEAMMATE_BUFF_TARGETS: readonly BuffApplyTarget[] = ['team', 'teammates']
+// 单角色增益的选择在方案内共享，结算时只对指定槽位生效。
+export function usesSharedSelection(applyTarget: string | undefined): boolean {
+  return isTeamBuffApplyTarget(applyTarget) || applyTarget === 'single'
+}
+
+const PROVIDER_BUFF_TARGETS: readonly BuffApplyTarget[] = ['self', 'team', 'single']
+const TEAMMATE_BUFF_TARGETS: readonly BuffApplyTarget[] = ['team', 'teammates', 'single']
 
 function applyTargetsForRecipient(isProvider: boolean): readonly BuffApplyTarget[] {
   return isProvider ? PROVIDER_BUFF_TARGETS : TEAMMATE_BUFF_TARGETS
@@ -250,31 +254,92 @@ function buffStoreForEffect(
   multi: MultiSlotBuffSelection,
   slotIndex: number,
   applyTarget: string | undefined,
-): BuffSelectionState {
-  return isTeamBuffApplyTarget(applyTarget)
-    ? multi.team
-    : ensureSlotSelfBuffSelection(multi, slotIndex)
+): BuffSelectionState | undefined {
+  return usesSharedSelection(applyTarget) ? multi.team : multi.bySlot[slotIndex]
 }
 
-/** 合并全队共享与槽位自身勾选，供 computeFinalPanel 使用 */
+function ensureBuffStoreForEffect(
+  multi: MultiSlotBuffSelection,
+  slotIndex: number,
+  applyTarget: string | undefined,
+): BuffSelectionState {
+  return buffStoreForEffect(multi, slotIndex, applyTarget) ?? ensureSlotSelfBuffSelection(multi, slotIndex)
+}
+
+/** 按当前作用对象逐项取值。缺省项留给效果自身的默认规则，旧作用范围的同号记录不参与。 */
 export function resolveBuffSelectionForSlot(
   multi: MultiSlotBuffSelection | null | undefined,
   slotIndex: number,
+  items: readonly CollectedEffect[],
 ): BuffSelectionState | null {
   if (!multi) return null
-  const self = multi.bySlot[slotIndex] ?? createEmptyBuffSelectionState()
+  const enabledIds: Record<string, boolean> = {}
+  const stacksByEffectId: Record<string, number> = {}
+  const manualTouchedIds: Record<string, true> = {}
+  for (const { effect, providerSlot } of items) {
+    if (effect.extraGain) continue
+    const store = buffStoreForEffect(multi, providerSlot ?? slotIndex, effect.applyTarget)
+    if (!store) continue
+    const id = effect.id
+    const enabled = store.enabledIds[id]
+    const stacks = store.stacksByEffectId[id]
+    if (enabled != null) enabledIds[id] = enabled
+    if (stacks != null) stacksByEffectId[id] = stacks
+    if (store.manualTouchedIds?.[id]) manualTouchedIds[id] = true
+  }
   return {
-    enabledIds: { ...multi.team.enabledIds, ...self.enabledIds },
-    stacksByEffectId: { ...multi.team.stacksByEffectId, ...self.stacksByEffectId },
-    convertInputs: { ...multi.team.convertInputs, ...self.convertInputs },
-    manualTouchedIds: { ...multi.team.manualTouchedIds, ...self.manualTouchedIds },
+    ...(multi.team.singleRecipients ? { singleRecipients: multi.team.singleRecipients } : {}),
+    enabledIds, stacksByEffectId, manualTouchedIds,
   }
 }
 
-/** 捕获的配置复用已合并输入；未捕获的低层调用保留现有实时解析。 */
+export function resolveLoadoutSelection(
+  ctx: {
+    slotBuffSelections?: MultiSlotBuffSelection | null
+    teamSlots: Parameters<typeof resolveEnvironmentBlockItemEnabled>[1]
+    agents: Parameters<typeof resolveEnvironmentBlockItemEnabled>[2]
+  },
+  slotIndex: number,
+  items: readonly CollectedEffect[],
+) {
+  const selection = resolveBuffSelectionForSlot(ctx.slotBuffSelections, slotIndex, items)
+  if (!selection) return null
+  // 新穿上的装备可能还没经过页面默认同步，人数条件和手动选择沿用同一套规则。
+  for (const item of items) {
+    const { effect } = item
+    if (!effect.teamProfession || effect.extraGain || isEnvironmentBuffSourceKey(item.sourceKey)) continue
+    if (!selection.manualTouchedIds?.[effect.id]) {
+      selection.enabledIds[effect.id] = resolveEnvironmentBlockItemEnabled(effect, ctx.teamSlots, ctx.agents)
+    }
+  }
+  return selection
+}
+
+/** 求值上下文中的装备和原始选择都是快照。换装时只绑定一次，逐击、逐档共用。 */
+export function bindPanelBuffSelections(ctx: PanelCalcContext): PanelCalcContext {
+  const { slotBuffSelections, teamSlots } = ctx
+  if (!slotBuffSelections) return ctx
+  const build = buildBuffCatalog({ ...ctx, environmentBuffs: ctx.environmentBuffs ?? [], extraGains: [] })
+  const bySlot: Record<number, BuffSelectionState | null> = {}
+  teamSlots.forEach((slot, index) => {
+    if (!slot.agentId) return
+    const items = selectEntriesForSlot({ build, slotIndex: index })
+    bySlot[index] = resolveLoadoutSelection(ctx, index, items)
+  })
+  return {
+    ...ctx, buffSelection: bySlot[ctx.mainSlotIndex],
+    boundBuffSelections: { teamSlots, slotBuffSelections, bySlot },
+  }
+}
+
 export function resolvePanelBuffSelectionForSlot(ctx: PanelCalcContext, slotIndex: number): BuffSelectionState | null {
-  if (ctx.resolvedSlotBuffSelections) return ctx.resolvedSlotBuffSelections[slotIndex] ?? null
-  return ctx.slotBuffSelections ? resolveBuffSelectionForSlot(ctx.slotBuffSelections, slotIndex) : ctx.buffSelection ?? null
+  if (!ctx.slotBuffSelections) return ctx.buffSelection ?? null
+  const bound = ctx.boundBuffSelections
+  if (bound && bound.teamSlots === ctx.teamSlots && bound.slotBuffSelections === ctx.slotBuffSelections) {
+    return bound.bySlot[slotIndex] ?? null
+  }
+  const items = collectAllBuffEffects({ ...ctx, mainSlotIndex: slotIndex, rowBuffOverride: null })
+  return resolveLoadoutSelection(ctx, slotIndex, items)
 }
 
 export function setBuffEffectEnabled(
@@ -285,7 +350,7 @@ export function setBuffEffectEnabled(
   enabled: boolean,
   options?: { manual?: boolean },
 ): void {
-  const store = buffStoreForEffect(multi, slotIndex, applyTarget)
+  const store = ensureBuffStoreForEffect(multi, slotIndex, applyTarget)
   store.enabledIds = { ...store.enabledIds, [effectId]: enabled }
   if (options?.manual === false) {
     if (store.manualTouchedIds?.[effectId]) {
@@ -317,7 +382,7 @@ export function resolveEnvironmentBlockItemEnabled(
 }
 
 function environmentBlockKey(item: CollectedEffect): string {
-  return `${item.sourceKey}::${item.blockName ?? ''}`
+  return JSON.stringify([item.sourceKey, item.blockId])
 }
 
 /**
@@ -341,7 +406,7 @@ export function syncTeamProfessionAutoEnabled(
       if (environmentBlockKey(sibling) !== key) return false
       return getBuffEffectEnabled(
         multi,
-        slotIndex,
+        sibling.providerSlot ?? slotIndex,
         sibling.effect.id,
         sibling.effect.applyTarget,
         false,
@@ -355,7 +420,7 @@ export function syncTeamProfessionAutoEnabled(
     if (item.effect.extraGain) continue
     const effect = item.effect
     if (!effect.teamProfession?.trim()) continue
-    const store = buffStoreForEffect(multi, slotIndex, effect.applyTarget)
+    const store = ensureBuffStoreForEffect(multi, item.providerSlot ?? slotIndex, effect.applyTarget)
     if (store.manualTouchedIds?.[effect.id]) continue
     if (isEnvironmentBuffSourceKey(item.sourceKey)) {
       if (!envBlockActive.has(environmentBlockKey(item))) {
@@ -363,8 +428,7 @@ export function syncTeamProfessionAutoEnabled(
         continue
       }
     }
-    const count = countTeamProfession(teamSlots, agents, effect.teamProfession.trim())
-    const on = effectMatchesTeamProfessionGate(effect, count)
+    const on = resolveEnvironmentBlockItemEnabled(effect, teamSlots, agents)
     store.enabledIds = { ...store.enabledIds, [effect.id]: on }
   }
 }
@@ -376,17 +440,7 @@ export function setBuffEffectStacks(
   applyTarget: string | undefined,
   stacks: number,
 ): void {
-  buffStoreForEffect(multi, slotIndex, applyTarget).stacksByEffectId[effectId] = stacks
-}
-
-export function setBuffEffectConvertInput(
-  multi: MultiSlotBuffSelection,
-  slotIndex: number,
-  effectId: string,
-  applyTarget: string | undefined,
-  value: number,
-): void {
-  buffStoreForEffect(multi, slotIndex, applyTarget).convertInputs[effectId] = value
+  ensureBuffStoreForEffect(multi, slotIndex, applyTarget).stacksByEffectId[effectId] = stacks
 }
 
 export function getBuffEffectEnabled(
@@ -397,7 +451,7 @@ export function getBuffEffectEnabled(
   fallback: boolean,
 ): boolean {
   const store = buffStoreForEffect(multi, slotIndex, applyTarget)
-  if (effectId in store.enabledIds) return Boolean(store.enabledIds[effectId])
+  if (store && effectId in store.enabledIds) return Boolean(store.enabledIds[effectId])
   return fallback
 }
 
@@ -409,19 +463,8 @@ export function getBuffEffectStacks(
   fallback: number,
 ): number {
   const store = buffStoreForEffect(multi, slotIndex, applyTarget)
-  if (effectId in store.stacksByEffectId) return store.stacksByEffectId[effectId]!
+  if (store && effectId in store.stacksByEffectId) return store.stacksByEffectId[effectId]!
   return fallback
-}
-
-export function getBuffEffectConvertInput(
-  multi: MultiSlotBuffSelection,
-  slotIndex: number,
-  effectId: string,
-  applyTarget: string | undefined,
-): number | undefined {
-  const store = buffStoreForEffect(multi, slotIndex, applyTarget)
-  if (effectId in store.convertInputs) return store.convertInputs[effectId]
-  return undefined
 }
 
 /** 将默认勾选合并进多槽位存储（不覆盖已有项） */
@@ -431,69 +474,21 @@ export function mergeDefaultBuffSelectionIntoMulti(
   effects: CollectedEffect[],
   defaults: BuffSelectionState,
 ): void {
-  const effectById = new Map(effects.map((item) => [item.effect.id, item.effect]))
-  const validIds = new Set(effectById.keys())
-
-  // 只清理本槽自身勾选：全队 store 与其它槽不能按「当前主视角 effects」剪枝，否则换人/改影画会误删
-  const selfStore = ensureSlotSelfBuffSelection(multi, slotIndex)
-  for (const id of Object.keys(selfStore.enabledIds)) {
-    if (!validIds.has(id)) delete selfStore.enabledIds[id]
-  }
-  for (const id of Object.keys(selfStore.stacksByEffectId)) {
-    if (!validIds.has(id)) delete selfStore.stacksByEffectId[id]
-  }
-  for (const id of Object.keys(selfStore.convertInputs)) {
-    if (!validIds.has(id)) delete selfStore.convertInputs[id]
-  }
-  if (selfStore.manualTouchedIds) {
-    for (const id of Object.keys(selfStore.manualTouchedIds)) {
-      if (!validIds.has(id)) delete selfStore.manualTouchedIds[id]
-    }
-  }
-
-  for (const [id, enabled] of Object.entries(defaults.enabledIds)) {
-    const effect = effectById.get(id)
-    if (!effect) continue
-    const store = buffStoreForEffect(multi, slotIndex, effect.applyTarget)
-    if (!(id in store.enabledIds)) store.enabledIds[id] = enabled
-  }
-  for (const [id, stacks] of Object.entries(defaults.stacksByEffectId)) {
-    const effect = effectById.get(id)
-    if (!effect) continue
-    const store = buffStoreForEffect(multi, slotIndex, effect.applyTarget)
-    if (!(id in store.stacksByEffectId)) store.stacksByEffectId[id] = stacks
-  }
-  for (const [id, value] of Object.entries(defaults.convertInputs)) {
-    const effect = effectById.get(id)
-    if (!effect) continue
-    const store = buffStoreForEffect(multi, slotIndex, effect.applyTarget)
-    if (!(id in store.convertInputs)) store.convertInputs[id] = value
+  // 换回原装备时要能恢复手动选择，由当前目录决定哪些记录参与本次求值。
+  for (const { effect, providerSlot } of effects) {
+    if (effect.extraGain) continue
+    const store = ensureBuffStoreForEffect(multi, providerSlot ?? slotIndex, effect.applyTarget)
+    const id = effect.id
+    if (id in defaults.enabledIds) store.enabledIds[id] ??= defaults.enabledIds[id]!
+    if (id in defaults.stacksByEffectId) store.stacksByEffectId[id] ??= defaults.stacksByEffectId[id]!
   }
 }
-
-/** 转模增益角色局外面板：仅录入转模来源属性 */
-export type ConvertSlotPanels = Record<string, Partial<Record<CharacterAttrKey, number>>>
 
 export interface ConvertSupportSlot {
   agentId: string
   slotIndex: number
   requiredAttrs: CharacterAttrKey[]
 }
-
-type PanelStatAttrKey = Extract<CharacterAttrKey, keyof PanelStats>
-
-const PANEL_STAT_ATTR_KEYS: PanelStatAttrKey[] = [
-  'hp',
-  'atk',
-  'critRate',
-  'critDmg',
-  'mastery',
-  'anomalyControl',
-  'energyRegen',
-  'penRate',
-  'def',
-  'impact',
-]
 
 export type PanelSourceValues = {
   external?: Partial<Record<CharacterAttrKey, number>>
@@ -530,7 +525,13 @@ export interface PanelCalcContext {
   skillContext?: SkillCalcContext | null
   buffSelection?: BuffSelectionState | null
   slotBuffSelections?: MultiSlotBuffSelection | null
-  resolvedSlotBuffSelections?: Readonly<Record<number, BuffSelectionState | null>>
+  boundBuffSelections?: {
+    teamSlots: TeamSlot[]
+    slotBuffSelections: MultiSlotBuffSelection
+    bySlot: Readonly<Record<number, BuffSelectionState | null>>
+  }
+  /** 环境等级与当前受益槽的转模属性分开保存，避免跨槽读取后者的等级。 */
+  agentLevel?: number
   attrValues?: Partial<Record<CharacterAttrKey, number>>
   panelSourceValues?: PanelSourceValues
   /** 本次结算的主 C 槽位下标（调用方传的是编队「编辑中」槽位）；见下方 `resolveExternalPanelForSlot` */
@@ -539,10 +540,8 @@ export interface PanelCalcContext {
   mainExternalPanel?: PanelStats
   /** 每人一份的激活局外面板（面板导入 / 词条导入已解析，不问来历） */
   activeSlotPanels?: Record<string, PanelStats>
-  /** 转模增益角色局外面板（仅转模来源属性） */
-  convertSlotPanels?: ConvertSlotPanels
   /**
-   * 各槽位完整局外（该角色激活那份；无记录 → 空面板，转模链另有部分面板兜底）。
+   * 各槽位完整局外（该角色激活那份；无记录 → 空面板）。
    * 全队转模必须按来源槽位取这里，不能拿编辑中角色的面板去套队友。
    */
   slotExternalPanels?: Record<number, PanelStats>
@@ -584,47 +583,6 @@ export function parseSourceKeySlotIndex(sourceKey: string): number | null {
   return Number.isFinite(index) ? index : null
 }
 
-export function convertSlotPartialToExternalPanel(
-  partial: Partial<Record<CharacterAttrKey, number>> | undefined,
-  fallback?: PanelStats,
-): PanelStats {
-  const panel = fallback ? { ...fallback } : createDefaultExternalPanel()
-  if (!partial) return panel
-  for (const key of PANEL_STAT_ATTR_KEYS) {
-    const value = partial[key]
-    if (value != null && Number.isFinite(value)) {
-      panel[key] = value
-    }
-  }
-  return panel
-}
-
-export function externalPanelToConvertPartial(
-  panel: PanelStats,
-  keys: CharacterAttrKey[],
-  options?: { level?: number; pierceMod?: number },
-): Partial<Record<CharacterAttrKey, number>> {
-  const attrs = panelToConvertAttrValues(panel, {
-    level: options?.level ?? 60,
-    pierceMod: options?.pierceMod ?? 0,
-  })
-  const result: Partial<Record<CharacterAttrKey, number>> = {}
-  for (const key of keys) {
-    if (attrs[key] != null) result[key] = attrs[key]!
-  }
-  return result
-}
-
-export function applyConvertPartialToExternalPanel(
-  partial: Partial<Record<CharacterAttrKey, number>>,
-  target: PanelStats,
-) {
-  const merged = convertSlotPartialToExternalPanel(partial, target)
-  for (const key of PANEL_STAT_ATTR_KEYS) {
-    target[key] = merged[key]
-  }
-}
-
 function resolveLiveExternalSlotIndex(ctx: PanelCalcContext): number {
   if (ctx.liveExternalSlotIndex != null && ctx.liveExternalSlotIndex >= 0) {
     return ctx.liveExternalSlotIndex
@@ -652,10 +610,6 @@ function resolveExternalPanelForSlot(
   if (!agentId) return createEmptyExternalPanel()
   const active = ctx.activeSlotPanels?.[agentId]
   if (active) return fillPanelStatsDefaults(active)
-  const convertPartial = ctx.convertSlotPanels?.[agentId]
-  if (convertPartial) {
-    return convertSlotPartialToExternalPanel(convertPartial)
-  }
   // 没有面板记录 → 空面板：没有面板就不出伤害（不再拿占位毕业面板顶替）
   return createEmptyExternalPanel()
 }
@@ -664,39 +618,26 @@ function resolveExternalPanelForSlot(
  * 该槽位**有没有面板** —— 面板只由「确定导入」/ 手动切换来源 / 读盘恢复产生，
  * 没有就不该算出伤害（所有者口径 2026-09-12）。
  *
- * 只认用户侧的那份（`activeSlotPanels` = 已解析的激活面板）与转模部分面板；
+ * 只认用户侧的那份（`activeSlotPanels` = 已解析的激活面板）；
  * 不认凭空推导出来的兜底值 —— 那正是「工具自己造面板」的老毛病。
  */
 export function hasExternalPanelForSlot(slotIndex: number, ctx: PanelCalcContext): boolean {
   if (slotIndex < 0 || slotIndex >= ctx.teamSlots.length) return false
   const agentId = ctx.teamSlots[slotIndex]?.agentId
   if (!agentId) return false
-  if (ctx.activeSlotPanels?.[agentId]) return true
-  if (ctx.convertSlotPanels?.[agentId]) return true
-  return false
+  return Boolean(ctx.activeSlotPanels?.[agentId])
 }
 
-function resolveConvertAttrExtras(
-  slotIndex: number,
-  ctx: PanelCalcContext,
-): Partial<Record<CharacterAttrKey, number>> {
-  const agentId = ctx.teamSlots[slotIndex]?.agentId
-  const partial = agentId ? ctx.convertSlotPanels?.[agentId] : undefined
-  const extras: Partial<Record<CharacterAttrKey, number>> = {
-    level: partial?.level ?? ctx.attrValues?.level ?? 60,
-  }
-  /**
-   * 冲击力：只有真知道时才写进 extras —— 不能用 `?? 0` 兜底。
-   *
-   * 兜底成 0 会把 `panelToConvertAttrValues` 里「取面板的 impact」又顶掉，
-   * 面板填了冲击力也白填（青衣那条链就是这样断掉的，见 affix-calc-manual.md §1.9）。
-   */
-  const impact = partial?.impact ?? ctx.attrValues?.impact
-  if (impact != null && Number.isFinite(impact)) extras.impact = impact
-  if (partial?.pierce != null && Number.isFinite(partial.pierce)) {
-    extras.pierce = partial.pierce
-  }
-  return extras
+function resolveConvertAttrExtras(ctx: PanelCalcContext) {
+  return { level: ctx.agentLevel ?? ctx.attrValues?.level ?? 60 }
+}
+
+export function externalForElement(panel: PanelStats, ctx: PanelCalcContext, slotIndex: number): PanelStats {
+  const slot = ctx.teamSlots[slotIndex]
+  const event = ctx.skillContext?.generic ? undefined : ctx.skillContext?.element
+  if (!slot || slot.usesImportedPanel || (!event && !slot.discBuild)) return panel
+  const owner = ctx.agents.find(agent => agent.id === slot.agentId)?.element
+  return projectDiscElement(panel, slot, ctx.driveDiscs, owner, event)
 }
 
 function buildPanelSourceValuesForSlot(
@@ -704,10 +645,13 @@ function buildPanelSourceValuesForSlot(
   ctx: PanelCalcContext,
   currentSlotExternalPanel: PanelStats,
 ): PanelSourceValues {
-  const externalPanel = resolveExternalPanelForSlot(slotIndex, ctx, currentSlotExternalPanel)
+  const raw = resolveExternalPanelForSlot(slotIndex, ctx, currentSlotExternalPanel)
+  const externalPanel = externalForElement(raw, ctx, slotIndex)
   const slotCtx: PanelCalcContext = {
     ...ctx,
     mainSlotIndex: slotIndex,
+    baseAnomalyControl: slotIndex === ctx.mainSlotIndex ? ctx.baseAnomalyControl : undefined,
+    baseEnergyRegen: slotIndex === ctx.mainSlotIndex ? ctx.baseEnergyRegen : undefined,
     buffSelection: resolvePanelBuffSelectionForSlot(ctx, slotIndex),
     mainExternalPanel: externalPanel,
     skipConvert: true,
@@ -734,17 +678,18 @@ function buildPanelSourceValuesForSlot(
     traceExcluded: undefined,
     traceStage: undefined,
   }
-  const sourceTrace = ctx.trace?.resolveView?.(externalPanel, slotCtx, 'convertSourcePanel', ctx.trace.policy)
+  const sourceTrace = ctx.trace?.resolveView?.(raw, slotCtx, 'convertSourcePanel', ctx.trace.policy)
   if (sourceTrace) slotCtx.trace = sourceTrace
   const baseAnomalyControl = resolveBaseAnomalyControl(slotCtx)
   const baseEnergyRegen = resolveBaseEnergyRegen(slotCtx)
   const snapshot = sourceTrace ? resolvePreConvertSnapshot(externalPanel, slotCtx) : undefined
   const interimMods = snapshot?.mods ?? collectPanelBuffMods(slotCtx)
   const interimPanel = snapshot?.preConvertPanel ?? applyBuffModsToPanel(externalPanel, interimMods, {
+    baseImpact: resolveBaseImpact(slotCtx),
     baseAnomalyControl,
     baseEnergyRegen,
   })
-  const extras = resolveConvertAttrExtras(slotIndex, ctx)
+  const extras = resolveConvertAttrExtras(ctx)
   const values: PanelSourceValues = {
     ...(sourceTrace ? { viewKey: sourceTrace.viewKey } : {}),
     external: panelToConvertAttrValues(externalPanel, { ...extras, pierceMod: 0 }),
@@ -880,14 +825,13 @@ export function slotHasPanelConvertEffect(
   for (const item of collectAllBuffEffects(ctx)) {
     const effect = item.effect
     if (effect.kind !== 'convert' || !effect.convert) continue
-    if ((effect.convert.panelSource ?? 'external') === 'manual') continue
     // 额外 Buff 的来源槽位在 `extraGainSourceSlot` 上（providerSlot 恒 null），统一走这个解析
     if (resolveCollectedEffectSourceSlot(item) === slotIndex) return true
   }
   return false
 }
 
-/** 该槽位是否存在启用的局外/局内转模（非自行设置） */
+/** 该槽位是否存在启用的局外/局内转模 */
 export function slotParticipatesInConvertBuff(
   ctx: PanelCalcContext,
   slotIndex: number,
@@ -895,7 +839,6 @@ export function slotParticipatesInConvertBuff(
   for (const item of collectAllBuffEffects(ctx)) {
     const effect = item.effect
     if (effect.kind !== 'convert' || !effect.convert) continue
-    if ((effect.convert.panelSource ?? 'external') === 'manual') continue
     if (!isEffectEnabled(effect, ctx.buffSelection)) continue
     if (resolveCollectedEffectSourceSlot(item) === slotIndex) return true
   }
@@ -907,8 +850,8 @@ export type ConvertSourceMark = {
   panelSource: 'external' | 'final'
 }
 
-/** 转模来源属性中不在常规面板网格上的（冲击力、等级等） */
-export const CONVERT_SOURCE_ATTRS_OFF_PANEL: readonly CharacterAttrKey[] = ['impact', 'level']
+/** 转模来源属性中不在常规面板网格上的 */
+export const CONVERT_SOURCE_ATTRS_OFF_PANEL: readonly CharacterAttrKey[] = ['level']
 
 /** 当前槽位作为转模来源时，涉及哪些属性、读局外还是局内 */
 export function collectConvertSourceMarksForSlot(
@@ -990,8 +933,6 @@ export function collectConvertSupportSlots(
   for (const item of collectAllBuffEffects(ctx)) {
     const effect = item.effect
     if (effect.kind !== 'convert' || !effect.convert) continue
-    const source = effect.convert.panelSource ?? 'external'
-    if (source === 'manual') continue
     if (!isEffectEnabled(effect, ctx.buffSelection)) continue
 
     const slotIndex = resolveCollectedEffectSourceSlot(item)
@@ -1015,24 +956,28 @@ export function collectConvertSupportSlots(
   }))
 }
 
-/** 异常掌控% 按结算角色（主 C 槽位）的初始异常掌控换算 */
-export function resolveBaseAnomalyControl(ctx: PanelCalcContext): number {
+function resolveBaseImpact(ctx: PanelCalcContext) {
+  const agentId = ctx.teamSlots[ctx.mainSlotIndex]?.agentId
+  return ctx.agents.find(item => item.id === agentId)?.basePanel.impact
+}
+
+export function resolveBaseAnomalyControl(ctx: PanelCalcContext): number | null {
   if (ctx.baseAnomalyControl != null && Number.isFinite(ctx.baseAnomalyControl)) {
     return ctx.baseAnomalyControl
   }
   const agentId = ctx.teamSlots[ctx.mainSlotIndex]?.agentId
-  if (!agentId) return 0
-  return ctx.agents.find((item) => item.id === agentId)?.basePanel.anomalyControl ?? 0
+  if (!agentId) return null
+  return ctx.agents.find((item) => item.id === agentId)?.basePanel.anomalyControl ?? null
 }
 
 /** 能量回复效率% 按结算角色（主 C 槽位）的初始能量回复效率换算 */
-export function resolveBaseEnergyRegen(ctx: PanelCalcContext): number {
+export function resolveBaseEnergyRegen(ctx: PanelCalcContext): number | null {
   if (ctx.baseEnergyRegen != null && Number.isFinite(ctx.baseEnergyRegen)) {
     return ctx.baseEnergyRegen
   }
   const agentId = ctx.teamSlots[ctx.mainSlotIndex]?.agentId
-  if (!agentId) return 0
-  return ctx.agents.find((item) => item.id === agentId)?.basePanel.energyRegen ?? 0
+  if (!agentId) return null
+  return ctx.agents.find((item) => item.id === agentId)?.basePanel.energyRegen ?? null
 }
 
 function resolveMainAgent(ctx: PanelCalcContext) {
@@ -1074,25 +1019,22 @@ export interface CombatBuffMods {
   custom: Record<string, number>
 }
 
-/** 自定义修饰按提供者归属（Phase 4f-4 providers）：仅收录能解析出队伍槽位的来源。 */
-export interface CustomProviderMods {
-  /** 队伍槽位 → 该槽位来源提供的 `custom` 修饰 */
-  bySlot: Record<number, Record<string, number>>
-}
-
 export interface PanelBuffBreakdown {
+  /** 与本次结算及来源追踪一致的局外面板。 */
+  externalPanel: PanelStats
   totalMods: BuffStatModifiers
   combatMods: CombatBuffMods
   finalPanel: PanelStats
   sources: BuffModSource[]
   effectContributions?: BuffEffectContribution[]
-  /** 收集了来源时给出（明细路径恒定、数值路径按 `customProviderTrack` 开启） */
-  customProviderMods?: CustomProviderMods
+  /** 精简求值只在乘区要求区分来源时保留。 */
+  zoneSources?: readonly BuffModSource[]
 }
 
 /** 一条效果在本次判定里的终态（计算链路收敛 Spec §3.1）。 */
 export type BuffEffectApplyStatus =
   | 'applied'
+  | 'already-applied'
   | 'zero'
   | 'disabled'
   | 'source-excluded'
@@ -1108,7 +1050,6 @@ export type BuffEffectApplyStatus =
 /** 共享参数解析的输入（正式求值与配置预览共用，Spec §3.2）。 */
 export interface EffectParameterInputs {
   stacks?: number
-  overrideBase?: number | null
   attrValues?: Partial<Record<CharacterAttrKey, number>>
   panelSourceValues?: PanelSourceValues
   skillTalentLevels?: Partial<SkillTalentLevels> | null
@@ -1120,9 +1061,11 @@ export interface ResolvedEffectParameters {
   stacks?: number
   convertBase?: {
     from: CharacterAttrKey | string
-    value: number
-    source: 'manual' | 'external' | 'final' | 'skillLevel' | 'default'
-    stage: 'manual' | 'external' | 'preConvert' | 'skillLevel'
+    value: number | null
+    source: 'external' | 'final' | 'skillLevel' | 'unknown'
+    stage: 'external' | 'preConvert' | 'skillLevel'
+    ratioPercent: number
+    cap: number | null
     sourceViewKey?: string
   }
 }
@@ -1132,6 +1075,8 @@ export interface ResolvedEffectRecord extends ResolvedEffectParameters {
   effectId: string
   stat: BuffStatKey | CustomBuffStatKey
   status: BuffEffectApplyStatus
+  /** 同次判定中已计入这一份加成的效果，仅去重记录携带。 */
+  alreadyAppliedByEffectId?: string
   matchElement?: string | null
 }
 
@@ -1167,8 +1112,9 @@ export type EventEffectUseView =
   | 'convertSourcePanel'
 
 export interface DamageInputUsage {
+  zoneProviders?: import('@/zones/customZones').ZoneProviderMode
   inputKey: Exclude<keyof DamageCalcInput, 'onInputUsed' | 'eventDamageType' | 'eventCritMode'>
-  field: keyof PanelStats | BuffStatKey | keyof RemielSelfRadianceCalcInput
+  field: keyof PanelStats | BuffStatKey | CustomBuffStatKey | keyof RemielSelfRadianceCalcInput
   resultKey: keyof DamageCalcResult
   usedZones: DamageZoneId[]
 }
@@ -1234,10 +1180,10 @@ export interface EventEffectSummary {
 export interface ComputeFinalPanelOptions {
   includeDetails?: boolean
   /**
-   * 数值快路径也可选收集「自定义修饰按提供者归属」（providers，Phase 4f-4）。
+   * 数值快路径也可选收集乘区条目来源。
    * 只在存在按 `owner` / `team` 取模的乘区时开启，避免常见路径多付来源收集成本。
    */
-  customProviderTrack?: boolean
+  trackZoneSources?: boolean
   /**
    * 按需追踪（Spec §2.2 第 2 项）。设置后本次求值会在正式运算处回调逐效果贡献；
    * 不设置时不分配任何记录（数值快路径零开销）。
@@ -1341,15 +1287,14 @@ function resolveTeamProfessionCountOption(ctx: PanelCalcContext, excludedSlot?: 
   return (profession: string) => countTeamProfession(ctx.teamSlots, ctx.agents, profession, excludedSlot)
 }
 
-/** 运算包的来源侧覆盖：额外 Buff 的来源槽位与"来源不可用"的显式零值（Spec §5.1 第 4 项、§5.2 第 6 项） */
+/** 运算包的来源槽位及可用性，不接受指定数值。 */
 interface PackSourceOptions {
   /** 读面板/技能等级用的来源槽位（与"受益槽位"无关） */
   sourceSlotIndex?: number | null
   /** 来源归属槽位，场地、邦布等无所属角色的来源显式传 null。 */
   teammateProviderSlot?: number | null
-  /** 显式给出的来源面板值（例如来源不可用时全 0），优先于按槽位取 */
-  panelSourceValuesOverride?: PanelSourceValues
-  /** 额外 Buff 运算包：不读选择器里的层数/转模输入 */
+  sourceKind?: 'missing' | 'bangboo'
+  /** 额外 Buff 运算包：不读选择器里的层数 */
   extraGainPack?: boolean
   /**
    * 追踪用的来源身份（内部）：只在 `ctx.trace` 存在时被读取。
@@ -1372,6 +1317,16 @@ function zeroSourceValuesFor(effects: readonly BuffEffect[]): PanelSourceValues 
   return { external: { ...zero }, final: { ...zero } }
 }
 
+// 邦布目前统一满级，不能借用受益角色的等级。配置、详情和缓存结算共用这一来源。
+const BANGBOO_LEVEL = 60
+function bangbooPanel(panel?: PanelSourceValues): PanelSourceValues {
+  return {
+    ...panel,
+    external: { ...panel?.external, level: BANGBOO_LEVEL },
+    final: { ...panel?.final, level: BANGBOO_LEVEL },
+  }
+}
+
 function sourceOptionsForCollectedEffect(
   item: CollectedEffect,
   ctx: PanelCalcContext,
@@ -1385,6 +1340,9 @@ function sourceOptionsForCollectedEffect(
         providerSlot: item.providerSlot ?? null,
       }
     : undefined
+  if (item.sourceKey.startsWith('bangboo')) {
+    return { teammateProviderSlot: null, sourceKind: 'bangboo', traceSource }
+  }
   const sourceSlotIndex = resolveCollectedEffectSourceSlot(item)
   const teammateProviderSlot = effects.some((effect) => effect.teammateProfessions?.length)
     ? sourceSlotIndex : undefined
@@ -1395,7 +1353,7 @@ function sourceOptionsForCollectedEffect(
   return {
     sourceSlotIndex,
     teammateProviderSlot,
-    panelSourceValuesOverride: available ? undefined : zeroSourceValuesFor(effects),
+    sourceKind: available ? undefined : 'missing',
     extraGainPack: true,
     traceSource,
   }
@@ -1408,70 +1366,12 @@ function sourceOptionsForCollectedEffect(
  * 被排除者不参加运算，但必须能被统一判定循环报告成 `disabled` / `source-excluded`——
  * 否则预览与详情里「禁用后应有状态」的一侧会凭空消失（Review R6）。
  */
-export function collectEventCandidateEffects(ctx: PanelCalcContext): {
-  items: CollectedEffect[]
-  excluded: Array<{ item: CollectedEffect; reason: 'disabled' | 'source-excluded' }>
-} {
-  const build = buildBuffCatalog({
-    masterDataVersion: ctx.masterDataVersion,
-    teamSlots: ctx.teamSlots,
-    agents: ctx.agents,
-    wengines: ctx.wengines,
-    driveDiscs: ctx.driveDiscs,
-    bangboo: ctx.bangboo ?? null,
-    bangbooRefine: ctx.bangbooRefine,
-    environmentBuffs: ctx.environmentBuffs ?? [],
-    extraGains: ctx.extraGains ?? [],
-  })
-  const restrict = ctx.restrictToSlotIndex ?? null
-  const items: CollectedEffect[] = []
-  const excluded: Array<{ item: CollectedEffect; reason: 'disabled' | 'source-excluded' }> = []
-  for (const entry of build.entries) {
-    if (!entry.applicableSlots.includes(ctx.mainSlotIndex)) continue
-    const sameSlotView = entry.providerSlot === ctx.mainSlotIndex ? entry : applyTeammateView(entry)
-    if (!isEffectSourceAllowed(entry, ctx.mainSlotIndex, ctx.effectSourcePolicy)) {
-      excluded.push({ item: sameSlotView, reason: 'source-excluded' })
-      continue
-    }
-    if (restrict != null) {
-      if (entry.providerSlot != null && entry.providerSlot !== restrict) {
-        excluded.push({ item: sameSlotView, reason: 'source-excluded' })
-        continue
-      }
-      if (entry.sourceKey.startsWith('bangboo')) {
-        excluded.push({ item: sameSlotView, reason: 'source-excluded' })
-        continue
-      }
-    }
-    if (ctx.excludeBangboo && entry.sourceKey.startsWith('bangboo')) {
-      excluded.push({ item: sameSlotView, reason: 'source-excluded' })
-      continue
-    }
-    if (isEntryDisabledByRowOverride(entry, ctx.rowBuffOverride ?? null)) {
-      excluded.push({ item: sameSlotView, reason: 'disabled' })
-      continue
-    }
-    items.push(sameSlotView)
-  }
-  return { items, excluded }
-}
+type ExcludedEffect = { item: CollectedEffect; reason: 'disabled' | 'source-excluded' }
 
-/** 展示与结算共用来源缺失规则，不能把有主的空来源替换为受益者面板。 */
-export function resolveCollectedEffectPanelSourceValues(
-  item: CollectedEffect,
-  inputs: {
-    panelSourceValues?: PanelSourceValues
-    panelSourceValuesBySlot?: Record<number, PanelSourceValues | undefined>
-  },
-): PanelSourceValues | undefined {
-  const sourceSlot = resolveCollectedEffectSourceSlot(item)
-  if (sourceSlot != null && inputs.panelSourceValuesBySlot?.[sourceSlot]) {
-    return inputs.panelSourceValuesBySlot[sourceSlot]
-  }
-  if (item.effect.extraGain || (sourceSlot != null && inputs.panelSourceValuesBySlot)) {
-    return zeroSourceValuesFor([item.effect])
-  }
-  return inputs.panelSourceValues
+export function collectEventCandidateEffects(ctx: PanelCalcContext) {
+  const excluded: ExcludedEffect[] = []
+  const items = collectAllBuffEffects(ctx, excluded)
+  return { items, excluded }
 }
 
 /** 正式运算与只读配置共用有效参数输入，启用/匹配只在运算循环处理。 */
@@ -1479,20 +1379,22 @@ function resolveEffectParameterInputs(
   ctx: PanelCalcContext,
   sourceSlotIndex: number | null | undefined,
   extraGainPack: boolean,
-  panelSourceValuesOverride?: PanelSourceValues,
-  needsPanelSourceValues = true,
+  sourceKind: PackSourceOptions['sourceKind'],
+  conversions: BuffEffect[] | undefined,
 ) {
   const selection = extraGainPack ? null : ctx.buffSelection
   const overlay = rowBuffSelectionOverlay(ctx.rowBuffOverride, selection)
+  let panelSourceValues: PanelSourceValues | undefined
+  if (conversions) {
+    panelSourceValues = ctx.panelSourceValuesBySlot?.get(sourceSlotIndex ?? ctx.mainSlotIndex) ?? ctx.panelSourceValues
+    if (sourceKind === 'missing') panelSourceValues = zeroSourceValuesFor(conversions)
+    if (sourceKind === 'bangboo') panelSourceValues = bangbooPanel(panelSourceValues)
+  }
   const agentId = sourceSlotIndex != null ? ctx.teamSlots[sourceSlotIndex]?.agentId : undefined
   return {
     stacksByEffectId: overlay?.stacksByEffectId ?? selection?.stacksByEffectId,
-    convertInputs: overlay?.convertInputs ?? selection?.convertInputs,
     attrValues: ctx.attrValues,
-    panelSourceValues: needsPanelSourceValues
-      ? panelSourceValuesOverride ??
-        (sourceSlotIndex != null ? ctx.panelSourceValuesBySlot?.get(sourceSlotIndex) : undefined) ?? ctx.panelSourceValues
-      : undefined,
+    panelSourceValues,
     skillTalentLevels: agentId ? ctx.skillTalentLevelsByAgent?.[agentId] : undefined,
   }
 }
@@ -1510,8 +1412,8 @@ function resolvePackMods(
     ? sourceOptions.teammateProviderSlot
     : sourceSlotIndex
   const parameters = resolveEffectParameterInputs(ctx, sourceSlotIndex,
-    sourceOptions?.extraGainPack === true, sourceOptions?.panelSourceValuesOverride,
-    !ctx.skipConvert && effects.some(effect => effect.kind === 'convert'))
+    sourceOptions?.extraGainPack === true, sourceOptions?.sourceKind,
+    !ctx.skipConvert && effects.some(effect => effect.kind === 'convert') ? effects : undefined)
   const panelSourceValues = parameters.panelSourceValues
   const slotElement =
     slotIndex != null
@@ -1530,12 +1432,13 @@ function resolvePackMods(
   const loopEffects = excludedEffects.length ? [...effects, ...excludedEffects] : effects
   return resolveEffectsToMods(loopEffects, {
     applyTargets: applyTargetsForRecipient(isMain),
+    matchesSingleRecipient: effect => recipientSlot(effect, ctx.buffSelection, ctx.teamSlots,
+      teammateProviderSlot ?? null) === ctx.mainSlotIndex,
     ctx: skillCtx,
     element: isMain ? skillCtx.element : slotElement,
     beneficiaryElement: resolveBeneficiaryElement(ctx),
     beneficiaryProfession,
     stacksByEffectId: parameters.stacksByEffectId,
-    convertInputs: parameters.convertInputs,
     attrValues: parameters.attrValues,
     panelSourceValues,
     skillTalentLevels: parameters.skillTalentLevels,
@@ -1583,12 +1486,11 @@ export function resolveCollectedEffectParameters(
 ): ResolvedEffectParameters {
   const sourceSlotIndex = resolveCollectedEffectSourceSlot(item) ?? item.providerSlot
   const isExtraPack = item.effect.extraGain === true
-  const sourceAvailable = sourceSlotIndex != null && Boolean(ctx.teamSlots[sourceSlotIndex]?.agentId)
-  const parameters = resolveEffectParameterInputs(ctx, sourceSlotIndex, isExtraPack,
-    isExtraPack && !sourceAvailable ? zeroSourceValuesFor([item.effect]) : undefined)
+  const source = sourceOptionsForCollectedEffect(item, ctx, [item.effect])
+  const parameters = resolveEffectParameterInputs(ctx, sourceSlotIndex, isExtraPack, source?.sourceKind,
+    item.effect.kind === 'convert' ? [item.effect] : undefined)
   return resolveBuffEffectParameters(item.effect, {
     stacks: parameters.stacksByEffectId?.[item.effect.id],
-    overrideBase: parameters.convertInputs?.[item.effect.id] ?? null,
     attrValues: parameters.attrValues,
     panelSourceValues: parameters.panelSourceValues,
     skillTalentLevels: parameters.skillTalentLevels,
@@ -1642,11 +1544,11 @@ export function collectSlotDriveDiscEffects(
 
   function pushTwoPiece(disc: DriveDiscBuffDoc) {
     for (const entry of collectTwoPieceBlockEntries(disc)) {
-      // 2 件套默认不参与面板 Buff 结算，需用户自行勾选；词条/最优仍走 twoPieceMods
+      // 手填面板可自行勾选。词条面板内的固定限定增伤由套装按事件属性结算。
       effects.push(
         ...entry.effects.map((effect) => ({
           ...effect,
-          enabledDefault: false,
+          enabledDefault: pairEffectEnabledByDefault(effect),
         })),
       )
     }
@@ -1658,15 +1560,17 @@ export function collectSlotDriveDiscEffects(
       pushTwoPiece(fourDisc)
       effects.push(...collectEffectsFromPack(fourDisc.fourPieceBuffs))
     }
-    if (twoDisc && twoDisc.id !== fourDisc?.id) {
-      pushTwoPiece(twoDisc)
+    if (twoDisc && twoDisc.id !== fourDisc?.id) pushTwoPiece(twoDisc)
+    for (const id of additionalPairs(selection.discBuild)) {
+      const extra = driveDiscs.find(item => item.id === id)
+      if (extra) pushTwoPiece(extra)
     }
     return effects
   }
 
   if (fourDisc) {
     effects.push(
-      ...collectEffectsFromPack(fourDisc.fourPieceBuffs).filter((effect) => isTeamBuffApplyTarget(effect.applyTarget)),
+      ...collectEffectsFromPack(fourDisc.fourPieceBuffs).filter((effect) => usesSharedSelection(effect.applyTarget)),
     )
   }
   return effects
@@ -1706,6 +1610,7 @@ export function collectTeamDriveDiscMods(
       collectSlotDriveDiscMods(
         driveDiscs,
         {
+          discBuild: slot.discBuild,
           twoPieceId: slot.twoPieceDriveDiscId,
           fourPieceId: slot.fourPieceDriveDiscId,
         },
@@ -1719,6 +1624,13 @@ export function collectTeamDriveDiscMods(
   return total
 }
 
+function bangbooPacks(doc: BangbooBuffDoc, refineIndex: number) {
+  return [
+    { sourceKey: 'bangboo-fixed', effectBlocks: doc.effectBlocks, effects: doc.effects ?? [] },
+    { sourceKey: 'bangboo-refine', effectBlocks: doc.refinementEffectBlocks?.[refineIndex], effects: doc.refinementEffects?.[refineIndex] ?? [] },
+  ]
+}
+
 /** 收集一趟所需的上下文（只含收集真正读到的字段；完整 `PanelCalcContext` 结构上兼容） */
 interface CollectPassContext {
   teamSlots: PanelCalcContext['teamSlots']
@@ -1729,9 +1641,6 @@ interface CollectPassContext {
   bangbooRefine: PanelCalcContext['bangbooRefine']
   environmentBuffs: PanelCalcContext['environmentBuffs']
   mainSlotIndex: PanelCalcContext['mainSlotIndex']
-  restrictToSlotIndex: PanelCalcContext['restrictToSlotIndex'] | null
-  excludeBangboo: PanelCalcContext['excludeBangboo']
-  rowBuffOverride: PanelCalcContext['rowBuffOverride'] | null
 }
 
 /**
@@ -1749,6 +1658,7 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
   const occupiedSlots = allSlots.filter((index) => ctx.teamSlots[index]?.agentId)
   function describeSlots(effect: BuffEffect, sourceKey: string) {
     const providerSlot = parseSourceKeySlotIndex(sourceKey)
+    if (effect.applyTarget === 'single') return { applicableSlots: occupiedSlots, providerSlot }
     if (effect.applyTarget === 'teammates') {
       return { applicableSlots: providerSlot == null ? [] : occupiedSlots.filter((slot) => slot !== providerSlot), providerSlot }
     }
@@ -1760,6 +1670,7 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
   function pushPack(
     pack: Parameters<typeof collectBlockEntriesFromPack>[0],
     sourceKey: string,
+    sourceId: string | undefined,
     sourceLabel: string,
     providerName: string,
     providerAvatar: string | null | undefined,
@@ -1770,14 +1681,14 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
     for (const entry of collectBlockEntriesFromPack(pack)) {
       const effects = entry.effects.filter(matchesTarget)
       for (const effect of effects) {
-        const instanced = cloneEffectInstance(effect, sourceKey, entry.blockId)
+        const instanced = cloneEffectInstance(effect, sourceKey, entry.blockId, sourceId, entry.blockNote)
         collected.push({
           effect: instanced,
           sourceKey,
           sourceLabel,
           providerName,
           providerAvatar: providerAvatar ?? null,
-          group: groupFor(effect),
+          group: effect.applyTarget === 'single' && !isEnvironmentBuffSourceKey(sourceKey) ? '单角色增益' : groupFor(effect),
           blockId: entry.blockId,
           blockName: entry.blockName,
           blockNote: mergeBuffDisplayNotes(extraNote, entry.blockNote),
@@ -1788,7 +1699,6 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
   }
 
   ctx.teamSlots.forEach((slot, index) => {
-    if (ctx.restrictToSlotIndex != null && index !== ctx.restrictToSlotIndex) return
     if (!slot.agentId) return
     const agent = ctx.agents.find((item) => item.id === slot.agentId)
     if (!agent) return
@@ -1805,6 +1715,7 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
       pushPack(
         rankBuffs,
         `agent-${index}-${rank}`,
+        agent.id,
         `${roleLabel} · ${agent.name} · ${rank}影`,
         agent.name,
         agent.avatar_image,
@@ -1836,6 +1747,7 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
         pushPack(
           wengine.fixedBuffs,
           `wengine-${index}-fixed`,
+          wengine.id,
           sourceLabel,
           wengine.name,
           wengine.avatar_image,
@@ -1845,6 +1757,7 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
         pushPack(
           refineBuffs,
           `wengine-${index}-refine`,
+          wengine.id,
           sourceLabel,
           wengine.name,
           wengine.avatar_image,
@@ -1855,6 +1768,7 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
     }
 
     const selection = {
+      discBuild: slot.discBuild,
       twoPieceId: slot.twoPieceDriveDiscId,
       fourPieceId: slot.fourPieceDriveDiscId,
     }
@@ -1862,23 +1776,25 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
       selection.fourPieceId !== 'none'
         ? ctx.driveDiscs.find((item) => item.id === selection.fourPieceId)
         : undefined
-    const twoDisc =
-      selection.twoPieceId !== 'none'
-        ? ctx.driveDiscs.find((item) => item.id === selection.twoPieceId)
-        : undefined
+
     const group = isMain ? '自身驱动盘' : '队友驱动盘'
     const sourceKey = `drive-disc-${index}`
+    // 同一套装的两件效果在四件位、两件位及额外两件位间移动时仍是同一个开关。
+    const pairKey = `${sourceKey}-2set`
 
     // 2 件套按口径只应有「自身」类效果（2026-09-24 实测数据：30 个盘 / 54 条 self / team 0 条）——
     // 因此**不再按"这一趟的归属槽位"筛**：统一走 `applicableSlots`（自身 → [该槽位]），结果不变且少一个特例。
+    // 词条面板已在局外按事件计入限定增伤，不能重复计入同一效果。
+    const includePairEffect = (effect: BuffEffect) =>
+      matchesTarget(effect) && (slot.usesImportedPanel || !isElementalPairBonus(effect))
     if (fourDisc) {
       const twoKey = `${sourceKey}-4set-2pc`
       for (const entry of collectTwoPieceBlockEntries(fourDisc)) {
-        for (const effect of entry.effects.filter(matchesTarget)) {
+        for (const effect of entry.effects.filter(includePairEffect)) {
           collected.push({
             effect: {
-              ...cloneEffectInstance(effect, twoKey, entry.blockId),
-              enabledDefault: false,
+              ...cloneEffectInstance(effect, pairKey, entry.blockId, fourDisc.id),
+              enabledDefault: pairEffectEnabledByDefault(effect),
             },
             sourceKey: twoKey,
             sourceLabel: `${roleLabel} · ${agent.name} · 驱动盘 · ${fourDisc.name}（2件）`,
@@ -1896,7 +1812,7 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
       for (const entry of collectBlockEntriesFromPack(fourDisc.fourPieceBuffs)) {
         for (const effect of entry.effects.filter(matchesTarget)) {
           collected.push({
-            effect: cloneEffectInstance(effect, fourKey, entry.blockId),
+            effect: cloneEffectInstance(effect, fourKey, entry.blockId, fourDisc.id),
             sourceKey: fourKey,
             sourceLabel: `${roleLabel} · ${agent.name} · 驱动盘 · ${fourDisc.name}（4件）`,
             providerName: fourDisc.name,
@@ -1910,14 +1826,16 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
         }
       }
     }
-    if (twoDisc && twoDisc.id !== fourDisc?.id) {
-      const twoKey = `${sourceKey}-2set`
+    for (const id of new Set([selection.twoPieceId, ...additionalPairs(selection.discBuild)])) {
+      const twoDisc = ctx.driveDiscs.find(item => item.id === id)
+      if (!twoDisc || id === 'none' || id === fourDisc?.id) continue
+      const twoKey = sourceKey + '-2set' + (id === selection.twoPieceId ? '' : '-' + id)
       for (const entry of collectTwoPieceBlockEntries(twoDisc)) {
-        for (const effect of entry.effects.filter(matchesTarget)) {
+        for (const effect of entry.effects.filter(includePairEffect)) {
           collected.push({
             effect: {
-              ...cloneEffectInstance(effect, twoKey, entry.blockId),
-              enabledDefault: false,
+              ...cloneEffectInstance(effect, pairKey, entry.blockId, twoDisc.id),
+              enabledDefault: pairEffectEnabledByDefault(effect),
             },
             sourceKey: twoKey,
             sourceLabel: `${roleLabel} · ${agent.name} · 驱动盘 · ${twoDisc.name}（2件）`,
@@ -1932,63 +1850,21 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
         }
       }
     }
-    if (!isMain && fourDisc) {
-      const fourKey = `${sourceKey}-4set`
-      for (const entry of collectBlockEntriesFromPack(fourDisc.fourPieceBuffs)) {
-        for (const effect of entry.effects.filter(matchesTarget)) {
-          collected.push({
-            effect: cloneEffectInstance(effect, fourKey, entry.blockId),
-            sourceKey: fourKey,
-            sourceLabel: `${roleLabel} · ${agent.name} · 驱动盘 · ${fourDisc.name}（4件）`,
-            providerName: fourDisc.name,
-            providerAvatar: fourDisc.avatar_image,
-            group,
-            blockId: entry.blockId,
-            blockName: entry.blockName,
-            blockNote: mergeBuffDisplayNotes(fourDisc.fourPieceNote, entry.blockNote),
-            ...describeSlots(effect, fourKey),
-          })
-        }
-      }
-    }
   })
 
   if (
-    !ctx.excludeBangboo &&
-    ctx.restrictToSlotIndex == null &&
     ctx.bangboo?.id &&
     ctx.bangboo.id !== 'none'
   ) {
     const refineIndex = clampRefine(ctx.bangbooRefine) - 1
-    const fixedPack = {
-      effectBlocks: ctx.bangboo.effectBlocks?.length
-        ? ctx.bangboo.effectBlocks
-        : undefined,
-      effects: ctx.bangboo.effects ?? [],
+    for (const pack of bangbooPacks(ctx.bangboo, refineIndex)) {
+      pushPack(
+        pack, pack.sourceKey, ctx.bangboo.id,
+        `邦布 · ${ctx.bangboo.name}（精${ctx.bangbooRefine}）`,
+        ctx.bangboo.name, ctx.bangboo.avatar_image,
+        () => '邦布', () => true,
+      )
     }
-    const refineBlocks = ctx.bangboo.refinementEffectBlocks?.[refineIndex]
-    const refinePack = {
-      effectBlocks: refineBlocks?.length ? refineBlocks : undefined,
-      effects: ctx.bangboo.refinementEffects?.[refineIndex] ?? [],
-    }
-    pushPack(
-      fixedPack,
-      'bangboo-fixed',
-      `邦布 · ${ctx.bangboo.name}（精${ctx.bangbooRefine}）`,
-      ctx.bangboo.name,
-      ctx.bangboo.avatar_image,
-      () => '邦布',
-      () => true,
-    )
-    pushPack(
-      refinePack,
-      'bangboo-refine',
-      `邦布 · ${ctx.bangboo.name}（精${ctx.bangbooRefine}）`,
-      ctx.bangboo.name,
-      ctx.bangboo.avatar_image,
-      () => '邦布',
-      () => true,
-    )
   }
 
   for (const env of ctx.environmentBuffs ?? []) {
@@ -2026,6 +1902,7 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
         })),
       },
       env.sourceKey,
+      undefined,
       sourceLabel,
       providerName,
       env.imageUrl ? (resolveAssetUrl(env.imageUrl) ?? env.imageUrl) : null,
@@ -2037,16 +1914,7 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
     // 初始不勾选由 buildDefaultBuffSelection 对场地分组写 false。
   }
 
-  const rowOverride = ctx.rowBuffOverride ?? null
-  if (!rowOverride) return collected
-  // 行级例外：在**公共收集器**这一层滤掉 —— 普通路径（collectPanelBuffMods）与
-  // 明细路径（collectPanelBuffModSourcesUncached）都从这里出发，改一处即全覆盖
-  const disabled = expandBuffOverrideToEffectIds(
-    rowOverride,
-    collected.map((item) => ({ effect: item.effect, blockKey: blockKeyOfCollected(item) })),
-  )
-  if (!disabled) return collected
-  return collected.filter((item) => !disabled.has(item.effect.id))
+  return collected
 }
 
 /* ============================================================
@@ -2127,9 +1995,6 @@ export function buildBuffCatalog(config: BuffBuildConfig): BuffBuild {
       bangbooRefine: config.bangbooRefine,
       environmentBuffs: config.environmentBuffs,
       mainSlotIndex: index,
-      restrictToSlotIndex: null,
-      excludeBangboo: false,
-      rowBuffOverride: null,
     })
     for (const item of pass) {
       const existing = indexById.get(item.effect.id)
@@ -2148,15 +2013,15 @@ export function buildBuffCatalog(config: BuffBuildConfig): BuffBuild {
   }
   // 额外增益：并入同一份构建（2026-09-24 阶段 3）。**一条底层效果 = 一个条目**（Spec §5.1 第 1 项）；
   // 适用槽位按卡片的 applySlot 折算；来源槽位写进 `extraGainSourceSlot`（providerSlot 仍为 null）；
-  // 行级例外由消费侧按 `extra-<id>` 判（键不变）。
   for (const gain of config.extraGains ?? []) {
     const applySlot = resolveExtraGainApplySlot(gain)
     const applicableSlots =
       applySlot === 'team' ? config.teamSlots.map((_, index) => index) : [applySlot]
     for (const effect of extraGainToEffects(gain)) {
+      effect.id = effectInstanceId(`extra-${gain.sourceSlot}-${applySlot}`, gain.id, effect)
       entries.push({
         effect,
-        sourceKey: `extra-${gain.id}`,
+        sourceKey: extraGainBlockKey(gain.id),
         sourceLabel: '额外 Buff',
         providerName: gain.name || '额外 Buff',
         providerAvatar: null,
@@ -2211,22 +2076,6 @@ export function toTeammateView(entry: CollectedEffect): CollectedEffect {
   return applyTeammateView(entry)
 }
 
-/** 行级减法（唯一实现；目录条目与将来的额外增益共用） */
-export function isEntryDisabledByRowOverride(
-  entry: CollectedEffect,
-  override: FlowBuffOverride | null | undefined,
-): boolean {
-  if (!override) return false
-  if ((override.disabledEffectIds ?? []).includes(entry.effect.id)) return true
-  return (override.disabledBlockIds ?? []).includes(blockKeyOfCollected(entry))
-}
-
-/**
- * 消费层：从构建产物里取"这次给哪个槽位算"要用的条目（唯一筛选入口）。
- *
- * 四条筛规则都照抄现状语义（施工规格 §4）：适用槽位集合 / 2 件套的「只在当主角时」/
- * `restrictToSlotIndex`（无主条目里**场地保留、邦布排除**）/ `excludeBangboo`（按 `bangboo` 前缀）。
- */
 function isEffectSourceAllowed(
   item: CollectedEffect,
   slotIndex: number,
@@ -2250,25 +2099,24 @@ export function selectEntriesForSlot(input: {
   restrictToSlotIndex?: number | null
   excludeBangboo?: boolean
   effectSourcePolicy?: PanelCalcContext['effectSourcePolicy']
-}): CollectedEffect[] {
+}, excluded?: ExcludedEffect[]): CollectedEffect[] {
   const restrict = input.restrictToSlotIndex ?? null
   const out: CollectedEffect[] = []
   for (const entry of input.build.entries) {
     if (!entry.applicableSlots.includes(input.slotIndex)) continue
-    if (!isEffectSourceAllowed(entry, input.slotIndex, input.effectSourcePolicy)) continue
-    if (restrict != null) {
-      if (entry.providerSlot != null && entry.providerSlot !== restrict) continue
-      if (entry.sourceKey.startsWith('bangboo')) continue
-    }
-    if (input.excludeBangboo && entry.sourceKey.startsWith('bangboo')) continue
-    if (isEntryDisabledByRowOverride(entry, input.rowBuffOverride ?? null)) continue
-    out.push(entry.providerSlot === input.slotIndex ? entry : applyTeammateView(entry))
+    const sourceExcluded = !isEffectSourceAllowed(entry, input.slotIndex, input.effectSourcePolicy) ||
+      (restrict != null && entry.providerSlot != null && entry.providerSlot !== restrict) ||
+      ((restrict != null || input.excludeBangboo) && entry.sourceKey.startsWith('bangboo'))
+    const item = entry.providerSlot === input.slotIndex ? entry : applyTeammateView(entry)
+    if (sourceExcluded) excluded?.push({ item, reason: 'source-excluded' })
+    else if (input.rowBuffOverride?.disabledEffectIds?.includes(entry.effect.id)) excluded?.push({ item, reason: 'disabled' })
+    else out.push(item)
   }
   return out
 }
 
-/** 收集（对外唯一入口）：**签名与语义保持不变** —— 内部 = 构建 + 筛选 */
-export function collectAllBuffEffects(ctx: PanelCalcContext): CollectedEffect[] {
+/** 目录浏览和正式事件共用筛选，详情另收集未参与求值的候选及原因。 */
+export function collectAllBuffEffects(ctx: PanelCalcContext, excluded?: ExcludedEffect[]): CollectedEffect[] {
   return selectEntriesForSlot({
     build: buildBuffCatalog({
       masterDataVersion: ctx.masterDataVersion,
@@ -2286,10 +2134,10 @@ export function collectAllBuffEffects(ctx: PanelCalcContext): CollectedEffect[] 
     restrictToSlotIndex: ctx.restrictToSlotIndex ?? null,
     excludeBangboo: ctx.excludeBangboo ?? false,
     effectSourcePolicy: ctx.effectSourcePolicy,
-  })
+  }, excluded)
 }
 
-/** 额外 Buff 的稳定块键（显示与行级过滤必须用同一个，否则表里关得掉、结算里关不掉） */
+/** 额外 Buff 的展示分组键。 */
 export function extraGainBlockKey(gainId: string): string {
   return `extra-${gainId}`
 }
@@ -2484,6 +2332,8 @@ function teamSlotsKey(teamSlots: readonly TeamSlot[]): string {
         slot.rank,
         slot.wengineId,
         slot.wengineRefine,
+        slot.usesImportedPanel,
+        JSON.stringify(slot.discBuild),
         slot.twoPieceDriveDiscId,
         slot.fourPieceDriveDiscId,
       ].join(','),
@@ -2520,39 +2370,25 @@ export function clearBuffCatalogKeyPartCaches() {
  */
 function rowBuffOverrideKey(override: FlowBuffOverride | null | undefined): string {
   if (!override) return ''
-  const blocks = [...(override.disabledBlockIds ?? [])].sort()
   const effects = [...(override.disabledEffectIds ?? [])].sort()
   const stacks = Object.entries(override.stacksByEffectId ?? {})
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([id, n]) => `${id}:${n}`)
-  const converts = Object.entries(override.convertInputsByEffectId ?? {})
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([id, n]) => `${id}:${n}`)
-  if (!blocks.length && !effects.length && !stacks.length && !converts.length) return ''
-  return [blocks.join(','), effects.join(','), stacks.join(','), converts.join(',')].join('|')
+  if (!effects.length && !stacks.length) return ''
+  return JSON.stringify([effects, stacks])
 }
 
 /**
- * 行级例外携带的层数 / 转模覆盖，覆盖合并到全局勾选状态上（行级优先）。
+ * 行级例外携带的层数，覆盖合并到全局勾选状态上（行级优先）。
  * 没有任何覆盖键时返回 null —— 调用方直接沿用全局映射，零开销。
  */
 export function rowBuffSelectionOverlay(
   rowOverride: FlowBuffOverride | null | undefined,
   selection: BuffSelectionState | null | undefined,
-): { stacksByEffectId?: Record<string, number>; convertInputs?: Record<string, number> } | null {
+): { stacksByEffectId?: Record<string, number> } | null {
   const stacks = rowOverride?.stacksByEffectId
-  const converts = rowOverride?.convertInputsByEffectId
-  const hasStacks = !!stacks && Object.keys(stacks).length > 0
-  const hasConverts = !!converts && Object.keys(converts).length > 0
-  if (!hasStacks && !hasConverts) return null
-  return {
-    stacksByEffectId: hasStacks
-      ? { ...selection?.stacksByEffectId, ...stacks }
-      : selection?.stacksByEffectId,
-    convertInputs: hasConverts
-      ? { ...selection?.convertInputs, ...converts }
-      : selection?.convertInputs,
-  }
+  if (!stacks || !Object.keys(stacks).length) return null
+  return { stacksByEffectId: { ...selection?.stacksByEffectId, ...stacks } }
 }
 
 function buildBuffCatalogKey(ctx: PanelCalcContext): string {
@@ -2643,7 +2479,7 @@ function resolvePackEffectMods(
       ...ctx,
       skillContext: skillCtx,
       skipConvert,
-    }, ctx.mainSlotIndex, { teammateProviderSlot: null })
+    }, ctx.mainSlotIndex, { teammateProviderSlot: null, sourceKind: 'bangboo' })
   }
   if (!effects.length) return createEmptyBuffStatModifiers()
   const isMain = pack.kind !== 'slot' || pack.slotIndex === ctx.mainSlotIndex
@@ -2789,7 +2625,7 @@ function collectPanelBuffModSourcesUncached(
     const excludedEffects = traceOptions?.excludedByGroupKey?.get(key)?.effects
     const sourceOptions =
       excludedEffects?.length
-        ? { ...(baseOptions ?? {}), traceExcludedEffects: excludedEffects }
+        ? { ...baseOptions, traceExcludedEffects: excludedEffects }
         : baseOptions
     const mods = resolvePackModsViaEffectSpec(
       effects,
@@ -2946,13 +2782,26 @@ function collectPanelBuffSourcesTraced(ctx: PanelCalcContext): BuffModSource[] {
   return sources
 }
 
+/** 没有百分比增量时，实测面板本身已足够。 */
+function applyPanelStatBonus(
+  current: number | null,
+  base: number | null | undefined,
+  percent: number,
+  flat = 0,
+): number | null {
+  if (current == null) return null
+  if (!percent) return current + flat
+  return base == null ? null : current + flat + (base * percent) / 100
+}
+
 export function applyBuffModsToPanel(
   externalPanel: PanelStats,
   mods: BuffStatModifiers,
-  options?: { baseAnomalyControl?: number; baseEnergyRegen?: number },
+  options?: { baseImpact?: number | null; baseAnomalyControl?: number | null; baseEnergyRegen?: number | null },
 ): PanelStats {
-  const baseAnomalyControl = options?.baseAnomalyControl ?? 0
-  const baseEnergyRegen = options?.baseEnergyRegen ?? 0
+  const control = applyPanelStatBonus(
+    externalPanel.anomalyControl, options?.baseAnomalyControl, mods.anomalyControlPercent, mods.anomalyControl,
+  )
   return {
     hp: externalPanel.hp * (1 + mods.inCombatHpPercent / 100) + mods.hp,
     atk: externalPanel.atk * (1 + mods.inCombatAtkPercent / 100) + mods.atk,
@@ -2966,21 +2815,15 @@ export function applyBuffModsToPanel(
     penRate: externalPanel.penRate + mods.penRate,
     pen: externalPanel.pen,
     resPen: externalPanel.resPen + mods.resPen,
-    // 冲击力不进乘区、也没有任何增益改它：原样带过去，局内转模（青衣）才读得到
-    impact: externalPanel.impact ?? 0,
+    impact: applyPanelStatBonus(externalPanel.impact, options?.baseImpact, mods.impactPercent),
     mastery: externalPanel.mastery + mods.mastery,
     // 异常掌控是**唯一保留整数**的属性：局外已是整数，加上固定值/百分比后再舍弃小数
     //（游戏口径是「舍弃」不是四舍五入）。不 floor 的话小数会流进转模，
     // 算出 (209.76 − 155) × 0.7 = 38.332 这种暴击率（2026-10-18 用户指出）。
-    anomalyControl: Math.floor(
-      externalPanel.anomalyControl +
-        mods.anomalyControl +
-        (baseAnomalyControl * mods.anomalyControlPercent) / 100,
+    anomalyControl: control == null ? null : Math.floor(control),
+    energyRegen: applyPanelStatBonus(
+      externalPanel.energyRegen, options?.baseEnergyRegen, mods.energyRegen, mods.energyRegenFlat,
     ),
-    energyRegen:
-      externalPanel.energyRegen +
-      (baseEnergyRegen * mods.energyRegen) / 100 +
-      mods.energyRegenFlat,
     attributeAnomalyCritRate: externalPanel.attributeAnomalyCritRate + mods.attributeAnomalyCritRate,
     // 子类暴击**各自独立**：每类只吃「自己的局外面板值 + 自己的增益」，彼此没有父类。
     // 2026-10-18 前这里错写成 externalPanel.anomalyCrit*（把异常暴击当父类），
@@ -3068,13 +2911,13 @@ export function panelToConvertAttrValues(
     critRate: panel.critRate,
     critDmg: panel.critDmg,
     mastery: panel.mastery,
-    anomalyControl: panel.anomalyControl,
-    energyRegen: panel.energyRegen,
+    anomalyControl: panel.anomalyControl ?? undefined,
+    energyRegen: panel.energyRegen ?? undefined,
     penRate: panel.penRate,
     def: panel.def,
     pierce: computePiercePower(panel.hp, panel.atk, pierceMod),
     // 冲击力取自面板（转模来源属性）；extras 里有明确值时优先（转模角色单独录入的那份）
-    impact: extras.impact ?? panel.impact ?? 0,
+    impact: extras.impact ?? panel.impact ?? undefined,
     level: extras.level ?? 60,
     ...extras,
   }
@@ -3099,7 +2942,7 @@ export function extractCombatMods(mods: BuffStatModifiers): CombatBuffMods {
     sharpenDmgBonus: mods.sharpenDmgBonus,
     sharpenCritDmgBonus: mods.sharpenCritDmgBonus,
     dmgPenalty: mods.dmgPenalty,
-    custom: { ...(mods.custom ?? {}) },
+    custom: { ...mods.custom },
   }
 }
 
@@ -3210,6 +3053,7 @@ function resolvePreConvertSnapshot(externalPanel: PanelStats, ctx: PanelCalcCont
   const snapshot = {
     externalPanel,
     preConvertPanel: applyBuffModsToPanel(externalPanel, mods, {
+      baseImpact: resolveBaseImpact(ctx),
       baseAnomalyControl: resolveBaseAnomalyControl(ctx),
       baseEnergyRegen: resolveBaseEnergyRegen(ctx),
     }),
@@ -3227,9 +3071,11 @@ function computeTracedPanelStages(
   ctx: PanelCalcContext,
   options?: ComputeFinalPanelOptions,
 ): PanelStages {
-  const externalPanel = fillPanelStatsDefaults(rawExternalPanel)
+  // 视图身份统一由原面板和事件元素生成，避免扣除或加上套装后再建第二份视图。
+  const raw = fillPanelStatsDefaults(rawExternalPanel)
+  const externalPanel = externalForElement(raw, ctx, ctx.mainSlotIndex)
   const parentTrace = (options?.trace ?? ctx.trace)!
-  const trace = parentTrace.resolveView?.(externalPanel, ctx, 'ownerPanel', parentTrace.policy) ?? parentTrace
+  const trace = parentTrace.resolveView?.(raw, ctx, 'ownerPanel', parentTrace.policy) ?? parentTrace
   const contributions: BuffEffectContribution[] = []
   const sourceCtx: PanelCalcContext = { ...ctx, trace: {
     ...trace,
@@ -3238,8 +3084,8 @@ function computeTracedPanelStages(
   const pre = resolvePreConvertSnapshot(externalPanel, sourceCtx)
   if (!contributions.length) contributions.push(...pre.effectContributions ?? [])
   // 命中阶段缓存时原始记录已留在事件收集器；局部快照仍保留该阶段的身份。
-  const panelSourceValuesBySlot = buildPanelSourceValuesBySlotMap(sourceCtx, externalPanel)
-  const extras = resolveConvertAttrExtras(ctx.mainSlotIndex, ctx)
+  const panelSourceValuesBySlot = buildPanelSourceValuesBySlotMap(sourceCtx, rawExternalPanel)
+  const extras = resolveConvertAttrExtras(ctx)
   const fullCtx: PanelCalcContext = {
     ...sourceCtx,
     skipConvert: false,
@@ -3270,6 +3116,7 @@ function computeTracedPanelStages(
   })
   const totalMods = mergeModsFromSources(sources)
   const finalPanel = applyBuffModsToPanel(externalPanel, totalMods, {
+    baseImpact: resolveBaseImpact(ctx),
     baseAnomalyControl: resolveBaseAnomalyControl(ctx),
     baseEnergyRegen: resolveBaseEnergyRegen(ctx),
   })
@@ -3280,6 +3127,7 @@ function computeTracedPanelStages(
     preConvertPanel: pre.preConvertPanel,
     panelSourceValuesBySlot,
     finalBreakdown: {
+      externalPanel,
       totalMods,
       combatMods,
       finalPanel: { ...finalPanel, sharpenCritDmgBonus: combatMods.sharpenCritDmgBonus },
@@ -3295,18 +3143,18 @@ export function computePanelStages(
   options?: ComputeFinalPanelOptions,
 ): PanelStages {
   if (options?.trace ?? ctx.trace) return computeTracedPanelStages(rawExternalPanel, ctx, options)
-  const externalPanel = fillPanelStatsDefaults(rawExternalPanel)
+  const externalPanel = fillPanelStatsDefaults(externalForElement(rawExternalPanel, ctx, ctx.mainSlotIndex))
   const includeDetails = options?.includeDetails !== false
   const liveIndex = resolveLiveExternalSlotIndex(ctx)
   const ctxForSources: PanelCalcContext = {
     ...ctx,
     mainExternalPanel:
       ctx.mainExternalPanel ??
-      (ctx.mainSlotIndex === liveIndex ? externalPanel : undefined),
+      (ctx.mainSlotIndex === liveIndex ? rawExternalPanel : undefined),
     // 追踪只在带记录的一侧生效：数值模式（includeDetails=false）由调用方不传 trace 保证零分配
     trace: options?.trace ?? ctx.trace,
   }
-  const panelSourceValuesBySlot = buildAllPanelSourceValuesBySlot(ctxForSources, externalPanel)
+  const panelSourceValuesBySlot = buildAllPanelSourceValuesBySlot(ctxForSources, rawExternalPanel)
   const mainPanelSources = panelSourceValuesBySlot.get(ctx.mainSlotIndex)
 
   // 先叠非转模，再用局外/局内面板实时折算转模，避免环依赖
@@ -3324,10 +3172,11 @@ export function computePanelStages(
   const baseEnergyRegen = resolveBaseEnergyRegen(baseCtx)
   const interimMods = collectPanelBuffMods(baseCtx)
   const preConvertPanel = applyBuffModsToPanel(externalPanel, interimMods, {
+    baseImpact: resolveBaseImpact(baseCtx),
     baseAnomalyControl,
     baseEnergyRegen,
   })
-  const mainExtras = resolveConvertAttrExtras(ctx.mainSlotIndex, ctx)
+  const mainExtras = resolveConvertAttrExtras(ctx)
   const externalAttrs = panelToConvertAttrValues(externalPanel, {
     ...mainExtras,
     pierceMod: 0,
@@ -3355,12 +3204,11 @@ export function computePanelStages(
     ? mergeModsFromSources(totalSources)
     : collectPanelBuffMods(fullCtx)
   // providers：数值路径不保留完整来源，仅在需要归属时额外收一遍来源；伤害数值仍走原路径
-  const providerSources = includeDetails
-    ? totalSources
-    : options?.customProviderTrack === true
-      ? collectPanelBuffModSources(fullCtx)
-      : null
+  const providerSources = !includeDetails && options?.trackZoneSources
+    ? collectPanelBuffModSources(fullCtx)
+    : undefined
   const finalPanel = applyBuffModsToPanel(externalPanel, totalMods, {
+    baseImpact: resolveBaseImpact(baseCtx),
     baseAnomalyControl,
     baseEnergyRegen,
   })
@@ -3371,6 +3219,7 @@ export function computePanelStages(
     preConvertPanel,
     panelSourceValuesBySlot,
     finalBreakdown: {
+      externalPanel,
       totalMods,
       combatMods,
       finalPanel: {
@@ -3378,27 +3227,9 @@ export function computePanelStages(
         sharpenCritDmgBonus: combatMods.sharpenCritDmgBonus,
       },
       sources: includeDetails ? totalSources : [],
-      customProviderMods: providerSources ? summariseCustomProviderMods(providerSources) : undefined,
+      zoneSources: providerSources,
     },
   }
-}
-
-function summariseCustomProviderMods(sources: readonly BuffModSource[]): CustomProviderMods | undefined {
-  const bySlot: Record<number, Record<string, number>> = {}
-  let found = false
-  for (const source of sources) {
-    const custom = source.mods.custom
-    if (!custom) continue
-    const slotIndex = parseSourceKeySlotIndex(source.key)
-    for (const [key, value] of Object.entries(custom)) {
-      if (!Number.isFinite(value) || value === 0) continue
-      found = true
-      if (slotIndex == null) continue
-      const bucket = (bySlot[slotIndex] ??= {})
-      bucket[key] = (bucket[key] ?? 0) + value
-    }
-  }
-  return found ? { bySlot } : undefined
 }
 
 export function computeFinalPanel(
@@ -3415,13 +3246,9 @@ export function computeFinalPanel(
   return result
 }
 
-export function buildDefaultBuffSelection(
-  collected: CollectedEffect[],
-  attrValues?: Partial<Record<CharacterAttrKey, number>>,
-): BuffSelectionState {
+export function buildDefaultBuffSelection(collected: CollectedEffect[]): BuffSelectionState {
   const enabledIds: Record<string, boolean> = {}
   const stacksByEffectId: Record<string, number> = {}
-  const convertInputs: Record<string, number> = {}
   for (const item of collected) {
     // 额外 Buff 直接参与计算，不进选择器状态（Spec §5.1 第 6、8 项）
     if (item.effect.extraGain) continue
@@ -3431,21 +3258,12 @@ export function buildDefaultBuffSelection(
       ? false
       : item.effect.teamProfession?.trim()
         ? false
+        : item.effect.applyTarget === 'single' ? item.effect.enabledDefault !== false
         : isEffectEnabled(item.effect, { enabledIds: {} })
     enabledIds[item.effect.id] = startEnabled
     if (item.effect.kind === 'stacked' || item.effect.stackable) {
       stacksByEffectId[item.effect.id] = item.effect.defaultStacks ?? 1
     }
-    // 自行设置：仅预填默认值；局外/局内转模运行时读面板，不写入 convertInputs
-    if (item.effect.kind === 'convert' && item.effect.convert) {
-      const source = item.effect.convert.panelSource ?? 'external'
-      const configured = item.effect.convert.defaultBase
-      if (source === 'manual') {
-        convertInputs[item.effect.id] =
-          configured != null && Number.isFinite(configured) ? configured : 0
-      }
-    }
   }
-  void attrValues
-  return { enabledIds, stacksByEffectId, convertInputs }
+  return { enabledIds, stacksByEffectId }
 }

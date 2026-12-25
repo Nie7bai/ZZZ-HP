@@ -1,88 +1,12 @@
+import { readPanelSourceValue } from '../shared/panelSourceValue.js'
+import { fixedStatKeys, CUSTOM_BUFF_STAT_KEY_PATTERN, factorKeys } from '../shared/damageZoneRegistry.js'
 /**
  * 计算器增益字段的唯一来源，供服务层与 scripts/ 下的迁移、导入、审计脚本共用。
  * 与前端 `zzz-hp/src/types/calculator.ts` 的 BuffStatModifiers / AgentBasePanel /
  * WengineAdvancedStats 保持一一对应；新增字段务必同时补到两边。
  */
 
-export const BUFF_STAT_KEYS = [
-  'hp',
-  'inCombatHpPercent',
-  'inCombatAtkPercent',
-  'inCombatDefPercent',
-  'externalHpPercent',
-  'externalAtkPercent',
-  'externalDefPercent',
-  'atk',
-  'def',
-  'dmgBonus',
-  'critRate',
-  'critDmg',
-  'penRate',
-  'reduceDefense',
-  'resPen',
-  'mastery',
-  'anomalyControl',
-  'anomalyControlPercent',
-  'energyRegen',
-  'energyRegenFlat',
-  'pierce',
-  'pierceDmgBonus',
-  'imbueDmgBonus',
-  'finalDmgBonus',
-  'sharpenDmgBonus',
-  'sharpenCritDmgBonus',
-  'dmgPenalty',
-  'vulnerable',
-  'directVulnerable',
-  'anomalyVulnerable',
-  'dmgReduction',
-  'directDmgReduction',
-  'anomalyDmgReduction',
-  'globalStaggerVulnerable',
-  'staggerVulnerable',
-  'staggerVulnerableOnly',
-  'disorderStaggerFloor',
-  'special',
-  'attributeAnomalyCritRate',
-  'attributeAnomalyCritDmg',
-  'attributeAnomalyDmgBonus',
-  'anomalyReleaseDmgBonus',
-  'anomalyReleaseCritRate',
-  'anomalyReleaseCritDmg',
-  // 子类专用暴击（用户 2026-10-16：暴击按子类拆开，各子类只吃自己的字段）
-  'turbulenceCritRate',
-  'turbulenceCritDmg',
-  'radianceCritRate',
-  'radianceCritDmg',
-  'disorderCritRate',
-  'disorderCritDmg',
-  'anomalyReleaseMult',
-  'directDmgMult',
-  'settlementDmgMult',
-  'attributeAnomalyMult',
-  'disorderBaseMult',
-  'anomalyDuration',
-  'disorderCompMult',
-  'turbulenceBaseMult',
-  'turbulenceCompMult',
-  'disorderDmgBonus',
-  'turbulenceDmgBonus',
-  'radianceMult',
-  'radianceDmgBonus',
-  'radianceResPen',
-  'specialMult',
-  'mutationCoeff',
-  'skillDmgBonus',
-  'skillMultiplierBonus',
-  'directDmgMultFactor',
-  'attributeAnomalyMultFactor',
-  'anomalyReleaseMultFactor',
-  'disorderBaseMultFactor',
-  'turbulenceBaseMultFactor',
-  'radianceMultFactor',
-  'specialMultFactor',
-  'mutationCoeffFactor',
-]
+export const BUFF_STAT_KEYS = fixedStatKeys
 
 export const AGENT_BASE_PANEL_KEYS = [
   'hp',
@@ -92,8 +16,11 @@ export const AGENT_BASE_PANEL_KEYS = [
   'critDmg',
   'sharpenCritDmgBonus',
   'mastery',
+  'impact',
   'anomalyControl',
   'energyRegen',
+  'rpRegen',
+  'epRegen',
   'penRate',
   'dmgBonus',
   'pen',
@@ -125,6 +52,7 @@ export const AGENT_BASE_PANEL_KEYS = [
 export const WENGINE_ADVANCED_STAT_KEYS = [
   'critRate',
   'critDmg',
+  'impactPercent',
   'anomalyControlPercent',
   'energyRegen',
   'mastery',
@@ -134,22 +62,13 @@ export const WENGINE_ADVANCED_STAT_KEYS = [
   'penRate',
 ]
 
-export const BUFF_MULT_FACTOR_KEYS = [
-  'directDmgMultFactor',
-  'attributeAnomalyMultFactor',
-  'anomalyReleaseMultFactor',
-  'disorderBaseMultFactor',
-  'turbulenceBaseMultFactor',
-  'radianceMultFactor',
-  'specialMultFactor',
-  'mutationCoeffFactor',
-]
+export const BUFF_MULT_FACTOR_KEYS = factorKeys
 
 /**
  * 自定义乘区增益键（乘区定义 `stats` 登记）：`custom:` + 字母开头、字母/数字/下划线/点/连字符，slug ≤64。
  * 与前端 `zzz-hp/src/utils/buffEffect.ts` 的 `isCustomBuffStatKey` 同源。
  */
-export const CUSTOM_BUFF_STAT_KEY_PATTERN = /^custom:[A-Za-z][A-Za-z0-9_.-]{0,63}$/
+export { CUSTOM_BUFF_STAT_KEY_PATTERN }
 
 /** 是否为乘区定义登记的 `custom:<key>` 自定义增益键（内置键恒为 false） */
 export function isCustomBuffStatKey(stat) {
@@ -194,13 +113,14 @@ export function createEmptyBuffStatModifiers() {
 
 export function createEmptyAgentBasePanel() {
   const panel = Object.fromEntries(AGENT_BASE_PANEL_KEYS.map((key) => [key, 0]))
+  panel.impact = panel.anomalyControl = panel.energyRegen = panel.rpRegen = panel.epRegen = null
   panel.directDmgMult = 100
   panel.specialMult = 100
   return panel
 }
 
 export function createEmptyWengineAdvancedStats() {
-  return Object.fromEntries(WENGINE_ADVANCED_STAT_KEYS.map((key) => [key, 0]))
+  return Object.fromEntries(WENGINE_ADVANCED_STAT_KEYS.map((key) => [key, key === 'impactPercent' ? null : 0]))
 }
 
 export function normalizeBuffStatModifiers(value) {
@@ -246,7 +166,7 @@ export function normalizeAgentBasePanel(value) {
   const result = createEmptyAgentBasePanel()
   if (!value || typeof value !== 'object' || Array.isArray(value)) return result
   for (const key of AGENT_BASE_PANEL_KEYS) {
-    result[key] = readNumber(value[key])
+    result[key] = result[key] === null ? readPanelSourceValue(value[key]) : readNumber(value[key])
   }
   // 旧数据缺省直伤倍率时按 100%（×1）处理
   if (value.directDmgMult == null) {
@@ -262,7 +182,7 @@ export function normalizeWengineAdvancedStats(value) {
   const result = createEmptyWengineAdvancedStats()
   if (!value || typeof value !== 'object' || Array.isArray(value)) return result
   for (const key of WENGINE_ADVANCED_STAT_KEYS) {
-    result[key] = readNumber(value[key])
+    result[key] = result[key] === null ? readPanelSourceValue(value[key]) : readNumber(value[key])
   }
   return result
 }

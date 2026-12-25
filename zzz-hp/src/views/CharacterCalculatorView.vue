@@ -5,6 +5,7 @@ import { storeToRefs } from 'pinia'
 import BuffEffectBlocksDisplay from '@/components/calculator/BuffEffectBlocksDisplay.vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import DamageCalcPage from '@/components/calculator/DamageCalcPage.vue'
+import LegacyArchiveNotice from '@/components/calculator/LegacyArchiveNotice.vue'
 import { DAMAGE_CALC_SECTIONS, type DamageCalcSectionId } from '@/constants/damageCalcNav'
 import {
   CHARACTER_CALC_PAGES,
@@ -14,9 +15,16 @@ import {
 import { getSidebarPanelLocation } from '@/router/sidebarPanelRoutes'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import { useThemeStore } from '@/stores/theme'
-import { ensureAffixPresetLoaded } from '@/utils/affixPresetLoader'
+import { downloadOriginalArchive } from '@/utils/calculatorStorageMigration'
 
 import '@/assets/calculatorLight.css'
+import '@/assets/calculatorArcade.css'
+import '@/assets/calculatorStatistics.css'
+import '@/assets/calculatorTeam.css'
+import '@/assets/calculatorTeamImport.css'
+import '@/assets/calculatorConditions.css'
+import '@/assets/calculatorFlow.css'
+import '@/assets/calculatorReference.css'
 
 import { AGENT_ELEMENTS, AGENT_MINDSCAPE_RANKS, AGENT_ROLES, collectMindscapeRankBuffs, createEmptySelfTeamBuffs, getMindscapeNote, getMindscapeRankOnlyBuffs, numericStatFieldLabel, REFINEMENT_RANKS, SUPPORT_STAT_OPTIONS, WENGINE_ADVANCED_STAT_FIELDS, WENGINE_RARITIES } from '@/utils/calculatorUi'
 
@@ -39,16 +47,16 @@ const {
   loaded,
   error,
   localArchiveStatus,
+  localArchiveUpgradeBlocked,
   localArchiveReady,
+  localArchiveConflict,
   localArchiveError,
-  localArchiveRenames,
-  localArchiveNeedsSchemeSelection,
+  localArchiveNotice,
+  legacyArchiveSource,
 } = storeToRefs(calculatorBuffStore)
 
 onMounted(() => {
   void calculatorBuffStore.ensureLoaded().catch(() => undefined)
-  // 官方预设词条库走服务端（异步，不阻塞首屏；失败静默回落代码兜底）
-  void ensureAffixPresetLoaded()
 })
 
 watch(loaded, (ready) => {
@@ -95,6 +103,15 @@ const activePage = computed<CalcPage>(() => {
   if (isCharacterCalcPage(fromRoute)) return fromRoute
   return 'damage'
 })
+// 只改变同一路由的展示方式，保留现有计算器实例与未保存的编辑。
+const arcade = computed(() => activePage.value === 'damage' && route.query.layout === '1e')
+function toggleLayout() {
+  const query = { ...route.query }
+  if (arcade.value) delete query.layout
+  else query.layout = '1e'
+  void router.replace({ path: route.path, query, hash: route.hash })
+  mobileNavOpen.value = false
+}
 const mobileNavOpen = ref(false)
 const damageCalcPageRef = ref<InstanceType<typeof DamageCalcPage> | null>(null)
 
@@ -113,11 +130,25 @@ watch(
   { immediate: true },
 )
 
-function requestLocalArchiveMigration() {
-  void calculatorBuffStore.confirmLocalArchiveMigration()
+
+const downloadingOriginalArchive = ref(false)
+const originalArchiveError = ref('')
+
+async function requestOriginalArchive() {
+  if (downloadingOriginalArchive.value) return
+  downloadingOriginalArchive.value = true
+  originalArchiveError.value = ''
+  try {
+    await downloadOriginalArchive()
+  } catch (error) {
+    originalArchiveError.value = '无法取回旧档：' + String(error)
+  } finally {
+    downloadingOriginalArchive.value = false
+  }
 }
 
 function requestLocalArchiveRetry() {
+  originalArchiveError.value = ''
   void calculatorBuffStore.retryLocalArchive()
 }
 
@@ -144,7 +175,7 @@ async function ensurePage(page: CalcPage): Promise<boolean> {
 async function scrollToDamageSection(sectionId: DamageCalcSectionId) {
   const switched = await ensurePage('damage')
   mobileNavOpen.value = false
-  // 侧栏项只做锚点滚动（「词条配比分析」已常驻，无模式切换）
+  // 侧栏项只做锚点滚动（「配装分析」已常驻，无模式切换）
   await nextTick()
   if (switched) await nextTick()
   await damageCalcPageRef.value?.scrollToSection(sectionId)
@@ -292,7 +323,7 @@ const filteredDriveDiscDocs = computed(() =>
 <template>
   <main
     class="calculator-page"
-    :class="{ 'theme-light': themeMode === 'light', 'nav-open': mobileNavOpen }"
+    :class="{ 'theme-light': themeMode === 'light' && !arcade, 'nav-open': mobileNavOpen, 'calc-arcade': arcade }"
   >
     <header class="mobile-topbar">
       <button
@@ -325,6 +356,9 @@ const filteredDriveDiscDocs = computed(() =>
         <span class="sidebar-title-text">角色计算器</span>
         <span class="sidebar-title-bar" aria-hidden="true" />
       </h1>
+      <button v-if="activePage === 'damage'" type="button" class="arcade-entry" @click="toggleLayout">
+        <span>1E</span> 试用新版计算器
+      </button>
       <nav class="sidebar-nav">
         <div v-for="page in pageLinks" :key="page.id" class="sidebar-nav-group">
           <RouterLink
@@ -344,7 +378,7 @@ const filteredDriveDiscDocs = computed(() =>
             <div class="damage-subnav-inner">
               <nav class="damage-subnav" :aria-hidden="activePage !== 'damage'">
                 <template v-for="item in damageSubNav" :key="item.id">
-                  <!-- 侧栏项 = 锚点导航（纯滚动，无选中态）：「词条配比分析」即原「计算方式」组，
+                  <!-- 侧栏项 = 锚点导航（纯滚动，无选中态）：「配装分析」即原「计算方式」组，
                        2026-09-13 起区块与入口同名、直接锚定 #damage-panel。 -->
                   <button
                     type="button"
@@ -373,33 +407,35 @@ const filteredDriveDiscDocs = computed(() =>
         aria-live="polite"
       >
         <p v-if="localArchiveStatus === 'checking'" class="load-hint">
-          正在检查本地计算器存档...
+          {{ localArchiveUpgradeBlocked
+            ? '其他标签页仍在使用旧版存档，正在等待升级。请先保存这些页面的编辑，关闭旧页后会自动继续。'
+            : '正在检查本地计算器存档...' }}
         </p>
-        <template v-else-if="localArchiveStatus === 'needs-confirmation'">
-          <p class="load-hint">
-            检测到旧版计算器存档，请关闭或刷新同站点的其他旧版计算页，然后点击「迁移存档」。
-          </p>
-          <p v-if="localArchiveError" class="load-error">{{ localArchiveError }}</p>
-          <button type="button" class="archive-action" @click="requestLocalArchiveMigration">
-            {{ localArchiveError ? '重新确认迁移' : '迁移存档' }}
-          </button>
-        </template>
+
         <template v-else-if="localArchiveStatus === 'failed'">
           <p class="load-error">本地计算器存档准备失败：{{ localArchiveError || '未知错误' }}</p>
           <button type="button" class="archive-action" @click="requestLocalArchiveRetry">重试</button>
         </template>
+        <button
+          v-if="localArchiveStatus === 'failed' || localArchiveUpgradeBlocked"
+          type="button"
+          class="archive-action"
+          :disabled="downloadingOriginalArchive"
+          @click="requestOriginalArchive"
+        >取回旧版原件</button>
       </section>
-      <p v-if="localArchiveReady && localArchiveNeedsSchemeSelection" class="load-hint" role="status">
-        有旧引用无法确认对应哪条方案，已保留草稿内容；需要时可在方案库重新选择。
+      <p v-if="originalArchiveError" class="load-error" role="alert">{{ originalArchiveError }}</p>
+      <p v-if="activePage === 'damage' && localArchiveConflict" class="load-error" role="alert">
+        {{ localArchiveConflict }}。这些编号已停用，引用它们的流程伤害不完整。请导出方案备份，核对并修正冲突编号及引用。
       </p>
-      <details v-if="localArchiveReady && localArchiveRenames.length" class="local-archive-status">
-        <summary>已保留重名方案：{{ localArchiveRenames.length }} 条自动加了序号</summary>
-        <ul>
-          <li v-for="item in localArchiveRenames" :key="item.newPath">
-            {{ item.oldPath }} → {{ item.newPath }}
-          </li>
-        </ul>
-      </details>
+      <LegacyArchiveNotice
+        v-if="localArchiveReady && localArchiveNotice"
+        v-show="activePage === 'damage'"
+        class="load-hint"
+        :notice="localArchiveNotice"
+        :source="legacyArchiveSource"
+        @cleared="localArchiveNotice = ''; legacyArchiveSource = ''"
+      />
       <p v-if="error" class="load-error">{{ error }}</p>
       <p v-else-if="loading || !loaded" class="load-hint">正在从数据库加载计算器数据...</p>
       <template v-else>
@@ -407,6 +443,9 @@ const filteredDriveDiscDocs = computed(() =>
         v-if="localArchiveReady"
         v-show="activePage === 'damage'"
         ref="damageCalcPageRef"
+        :arcade="arcade"
+        :light="themeMode === 'light'"
+        @classic="toggleLayout"
       />
 
       <article v-if="activePage === 'role-buff'" class="card">
@@ -721,8 +760,14 @@ const filteredDriveDiscDocs = computed(() =>
 </template>
 
 <style scoped>
+:global(html:has(.calculator-page)),
+:global(body:has(.calculator-page)) {
+  overflow: hidden;
+}
+
 .calculator-page {
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   display: grid;
   grid-template-columns: 220px 1fr;
@@ -992,9 +1037,11 @@ const filteredDriveDiscDocs = computed(() =>
 }
 
 .content {
+  min-width: 0;
   min-height: 0;
   padding: 1rem;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 
 .content--flush-top {

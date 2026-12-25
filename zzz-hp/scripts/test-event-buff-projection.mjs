@@ -242,6 +242,14 @@ console.log('== K2a 采用筛选（两个面板都 applied，只有一边被事�
   check('summary 不是 multiple，金额取被采用的那 20',
     summary?.state === 'single' && near(summary.amount, 20),
     JSON.stringify(summary && { state: summary.state, amount: summary.amount }))
+  for (const slot of [0, 1]) {
+    const preview = resolveEventBuffPreviewInputs(fixture.context, null, hit, slot, detail)
+    check('切换查看角色保留两份独立转模配置，同时标明事件实际采用的基数',
+      preview.configurationBySlot[0][effectId].convertBase.value === 1000 &&
+      preview.configurationBySlot[1][effectId].convertBase.value === 2000 &&
+      preview.configurationParameters[effectId].convertBase.value === 2000 &&
+      preview.effectAmounts[effectId] === 20, JSON.stringify(preview.configurationBySlot))
+  }
   check('事件总伤 4363（两面板都生效，仅 power 被采用）', near(numeric.total, 4363), String(numeric.total))
 }
 
@@ -322,7 +330,7 @@ console.log('== K9 身份与恰好一次（固定攻击 +50，全局 1000 → 10
     id: 'exactly-once', stat: 'atk', value: 50, kind: 'fixed', enabledDefault: true, applyTarget: 'self',
   })
   const fixture = eventFixture({
-    mode: 'ordinary', damageType: 'direct', effects: [effect],
+    mode: 'ordinary', damageType: 'normal', effects: [effect],
     agents: [testAgent('owner', { profession: '强攻' })],
   })
   const hit = fixture.hits[0]
@@ -373,7 +381,7 @@ console.log('== K4 配置参数路径（未启用也能解析；基数与折算�
     convert: { from: 'atk', panelSource: 'manual', defaultBase: 1000, ratioPercent: 10, initialBase: 0, cap: null },
   })
   const fixture = eventFixture({
-    damageType: 'direct',
+    damageType: 'normal',
     effects: [manual],
     agents: [testAgent('owner', { profession: '强攻' })],
   })
@@ -381,9 +389,9 @@ console.log('== K4 配置参数路径（未启用也能解析；基数与折算�
   const effectId = fixture.items.find((item) => item.effect.id.endsWith('manual-convert')).effect.id
   const params = resolveConfigurationParameters(fixture.context, hit, 0)
   const shared = params[effectId]
-  check('K4 手动转模：配置基数 = defaultBase 1000', near(shared?.convertBase?.value ?? -1, 1000),
+  check('K4 旧手动转模取面板 1000', near(shared?.convertBase?.value ?? -1, 1000),
     JSON.stringify(shared))
-  check('K4 手动转模：配置折算值 = 100（不是基数）', near(shared?.amount ?? -1, 100), String(shared?.amount))
+  check('K4 实际面板：配置折算值 = 100（不是基数）', near(shared?.amount ?? -1, 100), String(shared?.amount))
 
   // 未启用：事件侧不产生贡献，但配置参数照样可解析
   const disabled = evaluateSkillFlowHit(fixture.context, null, {
@@ -413,7 +421,7 @@ console.log('== K4 配置参数路径（未启用也能解析；基数与折算�
     convert: { from: 'skillLevelBasic', panelSource: 'external', ratioPercent: 10, initialBase: 0, cap: null },
   })
   const levelFixture = eventFixture({
-    damageType: 'direct',
+    damageType: 'normal',
     effects: [levelConvert],
     agents: [testAgent('owner', { profession: '强攻' })],
   })
@@ -436,7 +444,7 @@ for (const mode of ['ordinary', 'extra-team']) {
   for (const sourceMode of ['config', 'allocation', 'sweep']) {
     const effect = createEmptyBuffEffect({ id: 'source-convert', kind: 'convert', stat: 'dmgBonus', enabledDefault: true, applyTarget: 'team',
       convert: { from: 'atk', panelSource: 'external', ratioPercent: 10, initialBase: 0, cap: null } })
-    const fixture = eventFixture({ mode, damageType: 'direct', effects: [effect] })
+    const fixture = eventFixture({ mode, damageType: 'normal', effects: [effect] })
     const counts = createEmptyAffixCounts()
     counts.atkFlat = sourceMode === 'allocation' ? 1000 / 19 : 2000 / 19
     const generated = entryRollsToEvalInput([{ id: 'candidate-gain', label: 'candidate', target: gainTarget('dmgBonus'), perRoll: 10 }], { 'candidate-gain': sourceMode === 'allocation' ? 1 : 2 })
@@ -494,7 +502,6 @@ console.log('== K4 真实 SFC 输入模型（行级弹窗读共享参数） ==')
   const props = { slotIndex: 0, skillSubcategories: [], globalConvertInput: () => undefined }
   const bindings = {
     props,
-    effectiveOverride: vue.ref(null),
     resolveInputs: vue.ref({
       contextKind: 'event',
       attrDefaults: {},
@@ -529,7 +536,7 @@ console.log('== K4 真实 SFC 输入模型（行级弹窗读共享参数） ==')
     check('K4 能绑定弹窗真实函数', false, String(error?.message ?? error))
   }
   if (model) {
-    check('K4 弹窗输入框基数读共享 convertBase（2500，不是 UI 自算）', model.convertBaseModel(item) === 2500,
+    check('K4 弹窗只读基数读共享 convertBase（2500，不是 UI 自算）', model.convertBaseModel(item) === 2500,
       String(model.convertBaseModel(item)))
     check('K4 弹窗结果文本读 summary.amount（250）',
       model.effectResultText(item).includes('250'), model.effectResultText(item))
@@ -537,13 +544,12 @@ console.log('== K4 真实 SFC 输入模型（行级弹窗读共享参数） ==')
       typeof model.effectRecipientNote(item) === 'string', model.effectRecipientNote(item))
   }
 
-  // 整组配置：没有唯一事件值 → 只给「整组配置；数值见成员」，不伪造成员值
-  const groupModel = (() => {
+  // 未找到对应事件时明确提示不可结算。
+  const unavailableModel = (() => {
     try {
       return bindVueFunctions(modalUrl, ['effectResultText'], {
         props: { slotIndex: 0, skillSubcategories: [], globalConvertInput: () => undefined },
-        effectiveOverride: vue.ref(null),
-        resolveInputs: vue.ref({ contextKind: 'group', attrDefaults: {}, configurationParameters: {}, configurationOnly: true }),
+        resolveInputs: vue.ref({ contextKind: 'unavailable', attrDefaults: {}, configurationParameters: {}, configurationOnly: true }),
         statLabel: (stat) => String(stat),
         formatBuffEffectResultText,
         formatCalcSigned,
@@ -553,19 +559,19 @@ console.log('== K4 真实 SFC 输入模型（行级弹窗读共享参数） ==')
         buildEffectRecipientNote: effectRecipientNote,
       })
     } catch (error) {
-      check('K4 能绑定整组配置场景', false, String(error?.message ?? error))
+      check('K4 能绑定配置参数场景', false, String(error?.message ?? error))
       return null
     }
   })()
-  if (groupModel) {
-    check('K4 整组配置：文案指向成员、不给伪造数值',
-      groupModel.effectResultText(item).includes('整组配置') &&
-        groupModel.effectResultText(item).includes('数值见成员'),
-      groupModel.effectResultText(item))
+  if (unavailableModel) {
+    check('K4 配置参数：说明无法结算、不给伪造数值',
+      unavailableModel.effectResultText(item).includes('配置参数') &&
+        unavailableModel.effectResultText(item).includes('当前事件不可结算'),
+      unavailableModel.effectResultText(item))
   }
   // 禁用行：配置参数仍可解析（行级禁用不得把配置参数一起过滤掉）
   const disabledFixture = eventFixture({
-    damageType: 'direct',
+    damageType: 'normal',
     effects: [
       createEmptyBuffEffect({
         id: 'row-disabled',
@@ -584,8 +590,8 @@ console.log('== K4 真实 SFC 输入模型（行级弹窗读共享参数） ==')
     ...dh,
     buffOverride: { disabledEffectIds: [did] },
   }, 0)
-  check('K4 行级禁用后配置参数仍在（基数 800）',
-    near(preview.configurationParameters?.[did]?.convertBase?.value ?? -1, 800),
+  check('K4 行级禁用后配置读面板 1000，忽略旧默认 800',
+    near(preview.configurationParameters?.[did]?.convertBase?.value ?? -1, 1000),
     JSON.stringify(preview.configurationParameters?.[did]))
   // 不可结算：异常事件的触发者在队伍里不存在 → 正式求值返回 null，只给配置参数
   const { fixture: anomalyFixture, hit: anomalyHit } = k1Fixture('ordinary')

@@ -152,7 +152,7 @@ console.log('\n[像素比：非法输入的兜底]')
   check('期望值为负数 → 1', resolveCapturePixelRatio(1200, 800, -3).pixelRatio === 1)
 }
 
-console.log('\n[像素比：不超限时必定满足两条硬约束]')
+console.log('\n[像素比：仅在最低像素比仍无法满足画布限制时标记超限]')
 {
   const sizes = [
     [800, 600],
@@ -161,11 +161,19 @@ console.log('\n[像素比：不超限时必定满足两条硬约束]')
     [1600, 12000],
     [2400, 16000],
     [3000, 30000],
+    [MAX_CAPTURE_CANVAS_EDGE / MIN_CAPTURE_PIXEL_RATIO, 600],
+    [MAX_CAPTURE_CANVAS_EDGE / MIN_CAPTURE_PIXEL_RATIO + 1, 600],
+    [20000, 20000],
   ]
   for (const [w, h] of sizes) {
     const d = resolveCapturePixelRatio(w, h, 2)
-    if (d.exceedsLimits) {
-      check(`${w}×${h} 标记超限（下限 ${MIN_CAPTURE_PIXEL_RATIO}）`, true)
+    const minWidth = w * MIN_CAPTURE_PIXEL_RATIO
+    const minHeight = h * MIN_CAPTURE_PIXEL_RATIO
+    const impossible = Math.max(minWidth, minHeight) > MAX_CAPTURE_CANVAS_EDGE ||
+      minWidth * minHeight > MAX_CAPTURE_CANVAS_AREA
+    check(`${w}×${h} 超限标记正确`, d.exceedsLimits === impossible)
+    if (impossible) {
+      check(`${w}×${h} 超限时降至最小比例`, d.pixelRatio === MIN_CAPTURE_PIXEL_RATIO)
       continue
     }
     const cw = w * d.pixelRatio

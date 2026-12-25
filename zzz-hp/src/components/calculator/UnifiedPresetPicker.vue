@@ -1,4 +1,14 @@
 <script setup lang="ts">
+import { useArcadeDialog } from '@/composables/useArcadeDialog'
+import ArcadeIcon from './ArcadeIcon.vue'
+import ArcadeDiscSummary from './ArcadeDiscSummary.vue'
+import ArcadeDiscAdjust from './ArcadeDiscAdjust.vue'
+import DiscSetText from './DiscSetText.vue'
+import { summarizeDiscAffixes } from '@/utils/teamPanelPreview'
+import DiscInventoryPicker from './DiscInventoryPicker.vue'
+import { occupiedBy } from '@/utils/discInventory'
+import DriveDiscEditor from './DriveDiscEditor.vue'
+import { discSelection, discInputs, discBuildError, additionalPairs, type DiscBuild } from '@/utils/driveDiscBuild'
 import { computed, inject, reactive, ref, watch } from 'vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import PanelScreenshotUploadSection from '@/components/calculator/PanelScreenshotUploadSection.vue'
@@ -13,7 +23,7 @@ import type {
 } from '@/types/calculator'
 import type { PanelScreenshotRecognition } from '@/types/panelScreenshot'
 import {
-  createEmptyAffixCounts,
+  createEmptyAffixCounts, missingAffixCountKeys, normalizeBlankAffixCounts,
   createEmptyAffixDriveDiscMainStats,
   createEmptyExternalPanelDraft,
   fillPanelStatsDefaults,
@@ -26,7 +36,7 @@ import {
   type PanelCalcMode,
   type PanelStats,
 } from '@/types/calculatorPanel'
-import { computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
+import { AFFIX_COUNT_FIELDS, computeExternalPanelFromTeamSlot, hasAvailableWengine } from '@/utils/affixPanelCalc'
 import {
   describePanelSources,
   formatPanelImportedAt,
@@ -73,6 +83,7 @@ export type UnifiedPresetConfirmPayload = {
   rank: number
   wengineId: string
   wengineRefine: number
+  discBuild?: import('@/utils/driveDiscBuild').DiscBuild
   twoPieceDriveDiscId: string
   fourPieceDriveDiscId: string
   externalPanel: PanelStats
@@ -88,6 +99,9 @@ export type UnifiedPresetConfirmPayload = {
 }
 
 const props = defineProps<{
+  arcade?: boolean
+  initialTab?: PresetTab
+  initialSet?: 'four' | 'two'
   agents: AgentBuffDoc[]
   wengines: WengineBuffDoc[]
   driveDiscs: DriveDiscBuffDoc[]
@@ -98,10 +112,11 @@ const props = defineProps<{
   /** 每人五大类技能等级；打开/换人时回填 */
   skillTalentLevelsByAgent?: Record<string, SkillTalentLevels | Partial<SkillTalentLevels>>
   finalPanelPreview?: PanelStats | null
+  trialDiscs?: import('@/utils/discTrial').DiscTrial
   /** 父级增益/邦布等签名：变化时重算局内预览 */
   finalPanelToken?: string
   /** 用当前草稿局外 + 页级增益上下文实时算局内 */
-  resolveFinalPanel?: (external: PanelStats) => PanelStats | null
+  resolveFinalPanel?: (external: PanelStats, draftSlots?: TeamSlot[]) => PanelStats | null
   /** 高级设置（本页自身增益）里转模用的属性默认值 / 面板取值：与局内 Buff 选择器同一套口径 */
   buffAttrDefaults?: Partial<Record<CharacterAttrKey, number>>
   buffPanelSourceValues?: PanelSourceValues
@@ -116,9 +131,15 @@ const emit = defineEmits<{
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
+// 以进入时的槽位区分添加和编辑，切换预览对象时不改变按钮含义。
+const editingSlot = computed(() => !!props.teamSlots[props.activeSlot]?.agentId)
+const pickerTitle = computed(() => props.arcade ? (editingSlot.value ? '编辑角色' : '添加角色') : '导入预设')
+const confirmLabel = computed(() => props.arcade ? (editingSlot.value ? '确认修改' : '确认添加') : '确定导入')
 
-type Tab = 'agent' | 'wengine' | 'disc' | 'panel'
-const activeTab = ref<Tab>('agent')
+export type PresetTab = 'agent' | 'wengine' | 'disc' | 'panel'
+const activeTab = ref<PresetTab>('agent')
+const activeDiscSet = ref<'four' | 'two'>('four')
+const mask = useArcadeDialog(open)
 
 const selected = ref({
   agentId: '',
@@ -128,6 +149,7 @@ const selected = ref({
   twoPieceId: 'none',
   fourPieceId: 'none',
 })
+const selectedAgent = computed(() => props.agents.find((a) => a.id === selected.value.agentId))
 
 /**
  * 面板草稿：录入项留空就是 null（「空就是空」）。
@@ -161,7 +183,59 @@ const currentAgentId = () => props.teamSlots[props.activeSlot]?.agentId || ''
 const entryMode = ref<Extract<PanelCalcMode, 'panel' | 'affix'> | null>(
   entryModeForAgent(currentAgentId()),
 )
-/** 面板草稿是不是来自截图识别（只用于记录来历，元数据） */
+const buildDraft = ref<DiscBuild>({ individual:false, pieces:[], extraPairs:[] })
+const individual = computed(() => entryMode.value === 'affix' && buildDraft.value.individual)
+const discAffixes = computed(() => summarizeDiscAffixes(buildDraft.value.pieces))
+const discInput = computed(() => {
+  const draft = buildDraft.value
+  const { twoPieceId, fourPieceId } = selected.value
+  if (individual.value) {
+    const sets = discSelection(draft.pieces)
+    return {
+      twoPieceDriveDiscId: sets.twoPieceDriveDiscId, fourPieceDriveDiscId: sets.fourPieceDriveDiscId,
+      discBuild: { individual: true, pieces: draft.pieces, extraPairs: [] },
+      affixCounts: createEmptyAffixCounts(), affixDriveDiscMainStats: discInputs(draft.pieces),
+    }
+  }
+  const extraPairs = fourPieceId === 'none' && entryMode.value === 'affix'
+    ? draft.extraPairs.filter(id => id && id !== twoPieceId && id !== 'none') : []
+  // 旧方案或识别结果可能只记录了增伤。仅在编辑草稿中补出具体元素，保留手选值。
+  const element = draftAffixMains.slot5MainStat === 'dmgBonus'
+    ? draft.element ?? AGENT_ELEMENTS.find(item => item === selectedAgent.value?.element)
+    : undefined
+  return {
+    twoPieceDriveDiscId: twoPieceId, fourPieceDriveDiscId: fourPieceId,
+    discBuild: extraPairs.length || element ? { individual: false, pieces: [], extraPairs, element } : undefined,
+    affixCounts: { ...draftAffixCounts }, affixDriveDiscMainStats: { ...draftAffixMains },
+  }
+})
+function validateDiscs(build?: DiscBuild) {
+  if (!build) return ''
+  const error = discBuildError(build)
+  if (error) return error
+  if (build.individual && build.pieces.some(p => p.inventory && occupiedBy(props.teamSlots, props.activeSlot, p.id) >= 0)) {
+    return '该库存盘已由队友穿戴，请先在队友的逐盘配置中卸下'
+  }
+  const ids = build.individual ? build.pieces.map(p=>p.setId) : build.extraPairs
+  return ids.some(id => !props.driveDiscs.some(d=>d.id===id)) ? '套装不存在，请重新选择' : ''
+}
+const discIssue = computed(() => validateDiscs(discInput.value.discBuild))
+const editingDiscs = ref<DiscBuild>()
+const editingDiscIssue = computed(() => validateDiscs(editingDiscs.value))
+
+function adjustDiscs() {
+  if (!individual.value) return
+  editingDiscs.value = { individual: true, pieces: JSON.parse(JSON.stringify(buildDraft.value.pieces)), extraPairs: [] }
+}
+
+function finishDiscAdjustment() {
+  if (!editingDiscs.value || editingDiscIssue.value) return
+  // 只合并逐盘草稿，保留用户在汇总模式暂填的套装、元素和词条。
+  buildDraft.value.pieces = editingDiscs.value.pieces
+  editingDiscs.value = undefined
+}
+
+/** 仅用于标记截图识别的来历。 */
 let draftFromRecognition = false
 /** 识别写进草稿的那份数值快照：用来区分「识别来的」与「后来手改的」 */
 let recognitionPanelSignature = ''
@@ -175,16 +249,25 @@ watch(
   { deep: true },
 )
 
-/**
- * 草稿 → 完整面板。未填项回落**当前角色初始面板**（所有者口径 2026-10-08：
- * 面板导入没填的项默认用角色初始面板），全部填了则原样采用。
- */
+/** 导入时未填属性的处理统一由 resolveExternalPanelDraft 决定。 */
 const committedDraftPanel = computed(() =>
   resolveExternalPanelDraft(draftExternalPanel, selectedAgent.value?.basePanel ?? null),
 )
 
+const normalizedDraftCounts = computed(() => normalizeBlankAffixCounts(discInput.value.affixCounts))
+const missingWengine = computed(() => !hasAvailableWengine(selected.value.wengineId, props.wengines))
+const affixIssue = computed(() => {
+  if (missingWengine.value) return '音擎 ' + selected.value.wengineId + ' 不在当前库中，请重新选择或明确卸下。'
+  if (entryMode.value !== 'affix' || individual.value) return ''
+  const missing = missingAffixCountKeys(normalizedDraftCounts.value)
+  if (!missing.length) return ''
+  const labels = AFFIX_COUNT_FIELDS.filter(field => missing.includes(field.key)).map(field => field.label)
+  return '副词条不完整，请补齐档数（没有请填 0）' + labels.join('、')
+})
+
 /** 导入区局内：草稿局外/词条推导 + 当前增益实时结算（对齐改前内嵌面板） */
 const liveFinalPanel = computed(() => {
+  if (affixIssue.value) return null
   void props.finalPanelToken
   void entryMode.value
   void JSON.stringify(draftExternalPanel)
@@ -202,10 +285,7 @@ const liveFinalPanel = computed(() => {
           slot: {
             agentId: selected.value.agentId,
             wengineId: selected.value.wengineId,
-            twoPieceDriveDiscId: selected.value.twoPieceId,
-            fourPieceDriveDiscId: selected.value.fourPieceId,
-            affixCounts: { ...draftAffixCounts },
-            affixDriveDiscMainStats: { ...draftAffixMains },
+            ...discInput.value,
           },
           agents: props.agents,
           wengines: props.wengines,
@@ -214,7 +294,7 @@ const liveFinalPanel = computed(() => {
       : draftPanelForCalc.value
   // 面板页没填齐 → 不预览：拿半份草稿算出来的局内数字只会误导
   if (!external) return null
-  return props.resolveFinalPanel(external) ?? props.finalPanelPreview ?? null
+  return props.resolveFinalPanel(external, draftTeamSlots.value) ?? props.finalPanelPreview ?? null
 })
 
 /** 草稿装备下的编队（只替换当前编辑槽位） */
@@ -229,8 +309,8 @@ const draftTeamSlots = computed(() => {
           rank: draft.rank,
           wengineId: draft.wengineId,
           wengineRefine: draft.wengineRefine,
-          twoPieceDriveDiscId: draft.twoPieceId,
-          fourPieceDriveDiscId: draft.fourPieceId,
+          ...discInput.value,
+          usesImportedPanel: entryMode.value === 'panel',
         },
   )
 })
@@ -285,14 +365,12 @@ const draftImportedConvertNotes = computed(() => {
     CHARACTER_ATTR_OPTIONS.find((option) => option.id === attr)?.label ?? attr
   return draftImportedConvertEntries.value.map(
     (entry) =>
-      `${entry.blockName}：${labelOf(entry.stat)}已含 ${labelOf(entry.from)} × ${formatCalcDecimal(
-        entry.ratioPercent,
-        2,
-      )}%（${formatCalcDecimal(entry.amount, 2)}），计算时自动加回`,
+      `${entry.blockName}：${labelOf(entry.stat)}已含 ${labelOf(entry.from)} × ${formatCalcDecimal(entry.ratioPercent)}%（${formatCalcDecimal(entry.amount)}），计算时自动加回`,
   )
 })
 
 function resetDraftPanelFromSlot() {
+  editingDiscs.value = undefined
   const slot = props.teamSlots[props.activeSlot]
   const agentId = selected.value.agentId || slot?.agentId || ''
   /**
@@ -301,12 +379,21 @@ function resetDraftPanelFromSlot() {
    * 空是合法状态（所有者口径 2026-09-12）：没有就是没有，不拿角色基础面板、
    * 也不拿另一份面板来顶替 —— 那些都不是用户导入过的数，填进来会让人以为「已经配好」。
    */
+  const savedBuild = agentId === slot?.agentId ? slot?.discBuild : undefined
+  buildDraft.value = savedBuild ? JSON.parse(JSON.stringify(savedBuild)) : { individual:false,pieces:[],extraPairs:[] }
+  if (savedBuild?.individual) {
+    selected.value.twoPieceId = 'none'
+    selected.value.fourPieceId = 'none'
+  }
   const sources = agentId ? props.slotPanels?.[agentId] : undefined
-  Object.assign(draftAffixCounts, createEmptyAffixCounts(), sources?.affixCounts)
+  // 切换角色时清空上一个人的输入。旧面板未记录的档数保持空缺，只有新配置默认零档。
+  for (const field of AFFIX_COUNT_FIELDS) Reflect.deleteProperty(draftAffixCounts, field.key)
+  Object.assign(draftAffixCounts, sources?.affixDerivedPanel ? {} : createEmptyAffixCounts(),
+    sources?.affixCounts && normalizeBlankAffixCounts(sources.affixCounts))
   Object.assign(
     draftAffixMains,
     createEmptyAffixDriveDiscMainStats(),
-    sources?.affixDriveDiscMainStats,
+    savedBuild?.individual ? undefined : sources?.affixDriveDiscMainStats,
   )
   Object.assign(
     draftSkillTalentLevels,
@@ -347,6 +434,7 @@ let agentIdRestoredOnOpen: string | null = null
 
 watch(open, (isOpen) => {
   if (!isOpen) {
+    editingDiscs.value = undefined
     // 关闭时清掉，避免标记留到下一次打开
     agentIdRestoredOnOpen = null
     return
@@ -375,7 +463,9 @@ watch(open, (isOpen) => {
   agentSearch.value = ''
   wengineSearch.value = ''
   discSearch.value = ''
-  activeTab.value = 'agent'
+  if (props.arcade && props.initialTab) activeTab.value = props.initialTab
+  else activeTab.value = 'agent'
+  activeDiscSet.value = props.initialSet ?? 'four'
   agentIdRestoredOnOpen = selected.value.agentId || null
   resetDraftPanelFromSlot()
 })
@@ -542,10 +632,9 @@ function pickFourPiece(id: string) {
 }
 
 // --- Summary ---
-const selectedAgent = computed(() => props.agents.find((a) => a.id === selected.value.agentId))
 const selectedWengine = computed(() => props.wengines.find((w) => w.id === selected.value.wengineId))
-const selectedTwoPiece = computed(() => props.driveDiscs.find((d) => d.id === selected.value.twoPieceId))
-const selectedFourPiece = computed(() => props.driveDiscs.find((d) => d.id === selected.value.fourPieceId))
+const selectedTwoPiece = computed(() => props.driveDiscs.find((d) => d.id === discInput.value.twoPieceDriveDiscId))
+const selectedFourPiece = computed(() => props.driveDiscs.find((d) => d.id === discInput.value.fourPieceDriveDiscId))
 
 // --- 高级设置：本页「对自身」的增益（用户口径 2026-10-22） ---
 /**
@@ -603,7 +692,9 @@ const panelTabFilled = computed(() => false)
 const summary = computed(() => {
   const parts: string[] = []
   if (selectedAgent.value) parts.push(`${selectedAgent.value.name}（${selected.value.rank}影）`)
-  if (selectedWengine.value && selectedWengine.value.id !== 'none') {
+  if (missingWengine.value) {
+    parts.push('缺少音擎 ' + selected.value.wengineId)
+  } else if (selectedWengine.value && selectedWengine.value.id !== 'none') {
     const refineLabel = wengineProfessionMatch.value
       ? `精${selected.value.wengineRefine}`
       : '异职·仅基础'
@@ -616,22 +707,28 @@ const summary = computed(() => {
   if (selectedTwoPiece.value && selectedTwoPiece.value.id !== 'none') {
     discParts.push(`${selectedTwoPiece.value.name}（2件）`)
   }
-  parts.push(discParts.join(' + ') || '未佩戴驱动盘')
-  if (!selectedAgent.value) {
-    parts.push('面板暂无')
-  } else if (entryMode.value === null) {
-    parts.push('未选录入方式')
-  } else if (entryMode.value === 'affix') {
-    const total = Object.values(draftAffixCounts).reduce((sum, n) => sum + (Number(n) || 0), 0)
-    parts.push(`词条 ${total} 条`)
-  } else if (!committedDraftPanel.value) {
-    parts.push('面板未配置')
-  } else {
-    parts.push(
-      `局外 生命${Math.round(committedDraftPanel.value.hp)} / 攻击${Math.round(committedDraftPanel.value.atk)}`,
-    )
+  for (const id of additionalPairs(discInput.value.discBuild)) {
+    discParts.push((props.driveDiscs.find(d=>d.id===id)?.name ?? id) + '（2件）')
   }
-  return parts.join('  |  ')
+  const discs = discParts.join(' + ') || (individual.value && buildDraft.value.pieces.length ? '散搭' : '未佩戴驱动盘')
+  const character = parts.join('  |  ')
+  let detail = ''
+  if (!selectedAgent.value) {
+    detail = '面板暂无'
+  } else if (entryMode.value === null) {
+    detail = '未选录入方式'
+  } else if (individual.value || entryMode.value === 'affix') {
+    if (!props.arcade) {
+      detail = individual.value
+        ? '已装备 ' + buildDraft.value.pieces.length + ' / 6'
+        : '词条 ' + Object.values(draftAffixCounts).reduce((sum, n) => sum + (Number(n) || 0), 0) + ' 条'
+    }
+  } else if (!committedDraftPanel.value) {
+    detail = '面板未配置'
+  } else {
+    detail = `局外 生命${Math.round(committedDraftPanel.value.hp)} / 攻击${Math.round(committedDraftPanel.value.atk)}`
+  }
+  return { character, discs, detail }
 })
 
 function applyRecognitionToDraft(result: PanelScreenshotRecognition) {
@@ -655,38 +752,63 @@ function applyRecognitionToDraft(result: PanelScreenshotRecognition) {
   activeTab.value = 'panel'
 }
 
+const trialResult = ref('')
+watch([buildDraft, editingDiscs, selected, draftSkillTalentLevels, entryMode, () => props.finalPanelToken], () => {
+  trialResult.value = ''
+}, { deep:true })
+function compareDraft() {
+  const slot=props.teamSlots[props.activeSlot]
+  const draft=selected.value
+  if (!slot?.discBuild?.individual || props.slotPanels?.[slot.agentId]?.active !== 'affixDerived') {
+    trialResult.value = props.arcade ? '请先保存原有逐盘配置，再试算换盘。' : '请先确定导入原有逐盘配置，再试算换盘。'
+    return
+  }
+  const levels=fillSkillTalentLevels(props.skillTalentLevelsByAgent?.[slot.agentId],slot.rank)
+  if(slot.agentId!==draft.agentId||slot.wengineId!==draft.wengineId||slot.rank!==draft.rank||
+    slot.wengineRefine!==draft.wengineRefine||Object.keys(levels).some(k=>levels[k as keyof SkillTalentLevels]!==draftSkillTalentLevels[k as keyof SkillTalentLevels])){
+    trialResult.value='请先确定角色、影画、技能等级和音擎的改动，再单独试算换盘。'
+    return
+  }
+  const build = editingDiscs.value ?? discInput.value.discBuild
+  if(!props.trialDiscs || !build)return
+  try{
+    const {before,after}=props.trialDiscs(build)
+    const diff=after-before
+    trialResult.value='当前流程总伤（角色配置） '+before.toLocaleString()+' → '+after.toLocaleString()+'（'+(diff>0?'+':'')+diff.toLocaleString()+'）'
+  }catch(e){trialResult.value=e instanceof Error?e.message:String(e)}
+}
 /** 点「确定导入」时的校验提示（空就是空：没有实际内容就不写盘、不生成面板） */
-const confirmHint = ref('')
+const confirmError = ref('')
+const confirmHint = computed(() => affixIssue.value || confirmError.value)
 
 // 草稿补齐后提示就该消失 —— 否则会一边写着「还缺 12 项」一边已经填满
 watch(
   [() => committedDraftPanel.value, () => JSON.stringify(draftAffixMains)],
   () => {
-    confirmHint.value = ''
+    confirmError.value = ''
   },
 )
 
 function confirm() {
   if (!selected.value.agentId) return
-  confirmHint.value = ''
+  confirmError.value = ''
   // 「没导入过就是没有」：还没选录入方式时不写盘，也不替他猜是哪一份
   if (entryMode.value == null) {
-    confirmHint.value = '先选一种录入方式：面板导入 / 词条导入'
+    confirmError.value = '先选一种录入方式：面板导入 / 词条导入'
     return
   }
   // 限制：必须有**这次导入的内容**才写盘 —— 否则会凭空生成一份没有数据的面板
+  if (discIssue.value || affixIssue.value) return
   let external: PanelStats
   let panelSource: AgentPanelSourceKind
   if (entryMode.value === 'affix') {
+    if (!individual.value) Object.assign(draftAffixCounts, normalizedDraftCounts.value)
     // 4/5/6 主属性允许空：空就是不提供该主属性（按 0 计入），不挡写盘（所有者口径 2026-09-12）
     external = computeExternalPanelFromTeamSlot({
       slot: {
         agentId: selected.value.agentId,
         wengineId: selected.value.wengineId,
-        twoPieceDriveDiscId: selected.value.twoPieceId,
-        fourPieceDriveDiscId: selected.value.fourPieceId,
-        affixCounts: { ...draftAffixCounts },
-        affixDriveDiscMainStats: { ...draftAffixMains },
+        ...discInput.value,
       },
       agents: props.agents,
       wengines: props.wengines,
@@ -698,13 +820,13 @@ function confirm() {
     if (!panel) {
       // 兜底：选不到角色文档时拿不到初始面板回落（正常操作不会走到这里）
       const missing = missingExternalPanelInputs(draftExternalPanel)
-      confirmHint.value = `面板还缺 ${missing.length} 项没填：${missing
+      confirmError.value = `面板还缺 ${missing.length} 项没填：${missing
         .map((item) => item.label)
         .join('、')}`
       return
     }
     if (isPlaceholderExternalPanel(panel)) {
-      confirmHint.value = '请先填写或识别面板，再确定导入'
+      confirmError.value = `请先填写或识别面板，再${confirmLabel.value}`
       return
     }
     external = panel
@@ -715,11 +837,9 @@ function confirm() {
     rank: selected.value.rank,
     wengineId: selected.value.wengineId,
     wengineRefine: selected.value.wengineRefine,
-    twoPieceDriveDiscId: selected.value.twoPieceId,
-    fourPieceDriveDiscId: selected.value.fourPieceId,
+    ...discInput.value,
+    discBuild: discInput.value.discBuild ? JSON.parse(JSON.stringify(discInput.value.discBuild)) : undefined,
     externalPanel: fillPanelStatsDefaults(external),
-    affixCounts: { ...draftAffixCounts },
-    affixDriveDiscMainStats: { ...draftAffixMains },
     skillTalentLevels: fillSkillTalentLevels(draftSkillTalentLevels, selected.value.rank),
     panelSource,
     panelSourceDetail: draftFromRecognition ? 'screenshot' : 'manual',
@@ -729,7 +849,7 @@ function confirm() {
   open.value = false
 }
 
-const canConfirm = computed(() => !!selected.value.agentId)
+const canConfirm = computed(() => !!selected.value.agentId && !missingWengine.value)
 
 // 遮罩点击关闭：只有「按下 + 松开都在遮罩上」才关，拖选文字/拖滑块出界松手不误关
 const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
@@ -740,23 +860,29 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
 <template>
   <!-- Summary trigger button -->
   <button v-if="!hideTrigger" type="button" class="unified-trigger" @click="open = true">
-    <span class="trigger-label">导入</span>
+    <span class="trigger-label">{{ arcade ? (editingSlot ? '编辑' : '添加') : '导入' }}</span>
     <span class="trigger-hint">选择角色/武器/驱动盘/面板</span>
   </button>
 
   <!-- Modal -->
   <Teleport to="body">
-    <div
+    <component
+      :is="arcade ? 'dialog' : 'div'"
       v-if="open"
-      class="unified-overlay"
-      role="presentation"
+      ref="mask"
+      :class="arcade ? 'arc-preset' : 'unified-overlay'"
+      :role="arcade ? 'dialog' : 'presentation'"
+      :aria-label="arcade ? pickerTitle : undefined"
+      @cancel.prevent="open = false"
       @pointerdown="onMaskPointerDown"
       @click="onMaskClick"
     >
-      <div class="unified-modal" role="dialog" aria-modal="true" aria-label="导入预设">
+      <div :class="arcade ? 'arc-import-window' : 'unified-modal'"
+        :role="arcade ? undefined : 'dialog'" :aria-modal="arcade ? undefined : true" :aria-label="pickerTitle">
         <!-- Header -->
         <header class="modal-header">
-          <h2>导入预设</h2>
+          <h2><ArcadeIcon v-if="arcade" name="team" :size="22" />{{ pickerTitle }}</h2>
+          <span v-if="arcade" class="preset-slot">槽位 0{{ activeSlot + 1 }} · {{ selectedAgent?.name || '未选择角色' }}</span>
           <button type="button" class="close-btn" aria-label="关闭" @click="open = false">&times;</button>
         </header>
 
@@ -775,7 +901,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
             :class="{ active: activeTab === 'wengine' }"
             @click="activeTab = 'wengine'"
           >
-            武器
+            {{ arcade ? '音擎' : '武器' }}
             <span v-if="selectedWengine && selectedWengine.id !== 'none'" class="tab-check">&check;</span>
           </button>
           <button
@@ -932,11 +1058,20 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
           <div class="tab-filters">
             <div class="tab-toolbar">
               <input v-model="discSearch" type="search" class="search" placeholder="搜索驱动盘…" />
+              <div v-if="arcade && !individual" class="disc-target">
+                <button type="button" :aria-pressed="activeDiscSet === 'four'" @click="activeDiscSet = 'four'">
+                  4 件套 <DiscSetText :sets="driveDiscs" :text="selectedFourPiece?.name || '不佩戴'" />
+                </button>
+                <button type="button" :aria-pressed="activeDiscSet === 'two'" @click="activeDiscSet = 'two'">
+                  2 件套 <DiscSetText :sets="driveDiscs" :text="selectedTwoPiece?.name || '不佩戴'" />
+                </button>
+              </div>
             </div>
           </div>
           <div class="tab-grid-wrap">
-            <div class="disc-stack">
-              <div class="disc-col">
+            <p v-if="individual" class="empty-hint">逐盘录入中，套装由各盘件数决定。{{ arcade ? '在「面板」页点「调整驱动盘」即可换盘。' : '请在面板页更换单盘。' }}</p>
+            <div v-else class="disc-stack">
+              <div v-show="!arcade || activeDiscSet === 'four'" class="disc-col">
                 <header class="disc-col-header">
                   <h3>4 件套</h3>
                   <p>含该套装 2 件套效果</p>
@@ -964,7 +1099,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                   </button>
                 </div>
               </div>
-              <div class="disc-col">
+              <div v-show="!arcade || activeDiscSet === 'two'" class="disc-col">
                 <header class="disc-col-header">
                   <h3>2 件套</h3>
                   <p>额外 2 件套套装；与 4 件套同套时不重复计入</p>
@@ -1001,11 +1136,11 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
         <div v-if="activeTab === 'panel'" class="tab-panel tab-panel--panel">
           <div class="tab-grid-wrap tab-grid-wrap--panel">
             <div v-if="!selected.agentId" class="panel-locked-state" role="status">
-              <p class="panel-locked-title">面板暂不可导入</p>
+              <p class="panel-locked-title">{{ arcade ? '请先选择角色' : '面板暂不可导入' }}</p>
               <p class="panel-locked-desc">请先在「角色」Tab 选择代理人，再录入或识别局外面板。</p>
             </div>
             <div v-else-if="entryMode === null" class="panel-locked-state" role="status">
-              <p class="panel-locked-title">当前角色首次导入面板</p>
+              <p class="panel-locked-title">{{ arcade ? '首次录入角色面板' : '当前角色首次导入面板' }}</p>
               <p class="panel-locked-desc">
                 两种录入方式严格区分、独立保存<br />
                 请选一种：
@@ -1020,38 +1155,48 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
               </div>
             </div>
             <div v-else class="panel-import-stack">
-              <div class="panel-source-bar">
-                <span class="panel-source-title">面板来源</span>
-                <button
-                  v-for="item in switchablePanelSources"
-                  :key="item.kind"
-                  type="button"
-                  class="panel-source-btn"
-                  :class="{ active: item.active }"
-                  :title="item.active ? '当前使用这份' : '切换为这份'"
-                  @click="switchActivePanelSource(item.kind)"
-                >
-                  <template v-if="item.active">当前 · </template>{{ item.label }}
-                  <template v-if="item.importedAt">
-                    · {{ formatPanelImportedAt(item.importedAt) }}
-                  </template>
-                </button>
-                <span v-if="!switchablePanelSources.length" class="panel-source-empty">
-                  还没有面板数据 —— 请在下方录入或截图识别后点「确定导入」
-                </span>
+              <div class="panel-source-stack">
+                <div class="panel-source-bar">
+                  <span class="panel-source-title">面板来源</span>
+                  <button
+                    v-for="item in switchablePanelSources"
+                    :key="item.kind"
+                    type="button"
+                    class="panel-source-btn"
+                    :class="{ active: item.active }"
+                    :aria-pressed="item.active"
+                    :title="(item.active ? '当前使用这份' : '切换为这份') + (arcade && item.importedAt ? ' · ' + formatPanelImportedAt(item.importedAt) : '')"
+                    @click="switchActivePanelSource(item.kind)"
+                  >
+                    <span v-if="item.active" class="panel-source-current">当前 · </span>{{ item.label }}
+                    <span v-if="item.importedAt" class="panel-source-time">
+                      · {{ formatPanelImportedAt(item.importedAt) }}
+                    </span>
+                  </button>
+                  <span v-if="!switchablePanelSources.length" class="panel-source-empty">
+                    还没有面板数据 —— 请在下方录入或截图识别后点「{{ confirmLabel }}」
+                  </span>
+                </div>
+                <PanelScreenshotUploadSection
+                  :arcade="arcade"
+                  embedded
+                  :agents="agents"
+                  :wengines="wengines"
+                  :drive-discs="driveDiscs"
+                  @apply-recognition="applyRecognitionToDraft"
+                />
               </div>
-              <PanelScreenshotUploadSection
-                embedded
-                :agents="agents"
-                :wengines="wengines"
-                :drive-discs="driveDiscs"
-                @apply-recognition="applyRecognitionToDraft"
-              />
               <SlotPanelEntryForm
-                v-model:external-panel="draftExternalPanel"
-                v-model:affix-counts="draftAffixCounts"
-                v-model:affix-drive-disc-main-stats="draftAffixMains"
-                v-model:skill-talent-levels="draftSkillTalentLevels"
+                :arcade="arcade"
+                :external-panel="draftExternalPanel"
+                @update:external-panel="Object.assign(draftExternalPanel, $event)"
+                :affix-counts="draftAffixCounts"
+                @update:affix-counts="Object.assign(draftAffixCounts, $event)"
+                :affix-drive-disc-main-stats="draftAffixMains"
+                @update:disc-element="buildDraft.element = $event"
+                @update:affix-drive-disc-main-stats="Object.assign(draftAffixMains, $event)"
+                :skill-talent-levels="draftSkillTalentLevels"
+                @update:skill-talent-levels="Object.assign(draftSkillTalentLevels, $event)"
                 :calc-mode="entryMode ?? 'panel'"
                 @update:calc-mode="entryMode = $event"
                 :agents="agents"
@@ -1060,12 +1205,34 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                 :agent-id="selected.agentId"
                 :agent-rank="selected.rank"
                 :wengine-id="selected.wengineId"
-                :two-piece-id="selected.twoPieceId"
-                :four-piece-id="selected.fourPieceId"
+                :disc-build="discInput.discBuild"
+                :two-piece-id="discInput.twoPieceDriveDiscId"
+                :four-piece-id="discInput.fourPieceDriveDiscId"
                 :final-panel="liveFinalPanel"
                 :convert-source-marks="draftConvertSourceMarks"
                 :baked-convert-notes="draftImportedConvertNotes"
-              />
+              >
+                <DiscInventoryPicker v-if="!arcade && individual && open" v-model="buildDraft" :sets="driveDiscs"
+                  :team="teamSlots" :active="activeSlot" :agents="agents" />
+                <DriveDiscEditor v-model="buildDraft" :arcade="arcade" :sets="driveDiscs" :four="selected.fourPieceId"
+                  :two="selected.twoPieceId">
+                  <template v-if="arcade && individual" #actions>
+                    <button type="button" class="adjust-discs" @click="adjustDiscs">调整驱动盘</button>
+                  </template>
+                  <template v-if="arcade && individual" #overview>
+                    <ArcadeDiscSummary :pieces="buildDraft.pieces" :sets="driveDiscs" :summary="discAffixes"
+                      :profession="selectedAgent?.profession" />
+                  </template>
+                </DriveDiscEditor>
+                <ArcadeDiscAdjust v-if="arcade && individual && editingDiscs" v-model="editingDiscs"
+                  :sets="driveDiscs" :team="teamSlots" :active="activeSlot" :agents="agents"
+                  :issue="editingDiscIssue" :can-compare="!!trialDiscs" :result="trialResult" :profession="selectedAgent?.profession"
+                  @compare="compareDraft" @close="editingDiscs = undefined" @finish="finishDiscAdjustment" />
+                <div v-if="!arcade && individual && trialDiscs">
+                  <button type="button" class="entry-mode-tab" :disabled="!!discIssue" @click="compareDraft">试算换盘</button>
+                  <span role="status"> {{trialResult}}</span>
+                </div>
+              </SlotPanelEntryForm>
             </div>
           </div>
         </div>
@@ -1073,13 +1240,20 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
         <!-- Bottom bar -->
         <footer class="modal-footer">
           <div class="footer-summary">
-            <p class="summary-title">导入预览</p>
-            <p class="summary-text">{{ summary }}</p>
-            <p v-if="confirmHint" class="summary-hint">{{ confirmHint }}</p>
+            <p class="summary-title">{{ arcade ? '配置预览' : '导入预览' }}</p>
+            <p class="summary-text">
+              {{ summary.character }} |
+              <DiscSetText v-if="arcade" :sets="driveDiscs" :text="summary.discs" />
+              <template v-else>{{ summary.discs }}</template>
+              <template v-if="summary.detail"> | {{ summary.detail }}</template>
+            </p>
+            <p v-if="discIssue" class="summary-hint">{{ discIssue }}</p>
+            <p v-else-if="confirmHint" class="summary-hint">{{ confirmHint }}</p>
           </div>
           <div class="footer-actions">
             <button
-              v-if="multiSlotBuffSelection && advancedBuffEffects.length"
+              v-if="arcade || (multiSlotBuffSelection && advancedBuffEffects.length)"
+              :disabled="!multiSlotBuffSelection || !advancedBuffEffects.length"
               type="button"
               class="advanced-buff-btn"
               title="只列出本页物件作用在自己身上的增益；队友 / 全队增益仍到「选择 Buff」里调"
@@ -1088,8 +1262,8 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
               高级设置
             </button>
             <button type="button" class="cancel-btn" @click="open = false">取消</button>
-            <button type="button" class="confirm-btn" :disabled="!canConfirm" @click="confirm">
-              确定导入
+            <button type="button" class="confirm-btn" :disabled="!canConfirm || !!discIssue" @click="confirm">
+              {{ confirmLabel }}
             </button>
           </div>
         </footer>
@@ -1097,6 +1271,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
         <!-- 高级设置：复用「选择 Buff」界面，只喂本页自身的增益（勾选即时生效，改的是同一份状态） -->
         <BuffEffectPickerModal
           v-if="multiSlotBuffSelection"
+          :arcade="arcade"
           v-model:open="buffAdvancedOpen"
           :multi-selection="multiSlotBuffSelection"
           v-model:view-slot-index="buffAdvancedSlotIndex"
@@ -1106,11 +1281,12 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
           :skill-talent-levels-by-agent="buffSkillTalentLevelsByAgent"
         />
       </div>
-    </div>
+    </component>
   </Teleport>
 </template>
 
 <style scoped>
+.panel-source-stack { display: contents }
 /* === Layout + dark default === */
 .unified-overlay {
   position: fixed;

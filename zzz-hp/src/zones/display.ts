@@ -1,5 +1,5 @@
-import { formatCalcDecimal } from '@/utils/calcNumberFormat'
-import { ZONE_DEFINITION_BY_KEY, ZONE_DEFINITIONS } from './catalog'
+import { formatCalcDecimal, formatZoneDecimal } from '@/utils/calcNumberFormat'
+import { ZONE_DEFINITION_BY_KEY } from './catalog'
 import type { ZoneResult } from './types'
 
 /**
@@ -40,30 +40,29 @@ export const EMBER_MARK_ZONE_KEY = 'custom:emberMark'
 /** 烬痕区的唯一提供者：队伍里有她时该乘区才有意义 */
 export const EMBER_MARK_ZONE_AGENT_ID = 'sunbringer'
 
-/** 自定义乘区在展示里的顺序：其余保持登记顺序，烬痕固定最后（与计算过程格子同口径） */
+/** 独立乘区在展示里的顺序：其余保持登记顺序，烬痕固定最后（与计算过程格子同口径） */
 export function orderCustomZonesForDisplay(zones: readonly ZoneResult[]): ZoneResult[] {
   const others = zones.filter((zone) => zone.key !== EMBER_MARK_ZONE_KEY)
   const ember = zones.find((zone) => zone.key === EMBER_MARK_ZONE_KEY)
   return ember ? [...others, ember] : [...others]
 }
 
-/** 已进入本次结算的自定义乘区，按配置顺序展示各自的倍率。 */
+/** 已进入本次结算的独立乘区，按配置顺序展示各自的倍率。 */
 export function customZoneResults(result: ZoneLabelSource | null | undefined): ZoneResult[] {
   return sortZonesByCatalog(Object.values(result?.zones ?? {}).filter((zone) => zone.group === 'custom'))
 }
 
-/** 内置乘区名：自定义乘区与它同名时（如方案里的「最终伤害区」）展示上要区分 */
-const BUILTIN_ZONE_LABELS = new Set(ZONE_DEFINITIONS.map((zone) => zone.label))
-
-/**
- * 自定义乘区的展示名：与内置乘区同名时追加「（自定义乘区）」，
- * 避免计算过程里并排出现两行同名乘区；不同名时保持登记名（烬痕区 / 一布之力区…）。
- */
+/** 同名项按输入属性区分，避免用登记来源命名。 */
 export function customZoneLabel(zone: { label: string }): string {
-  return BUILTIN_ZONE_LABELS.has(zone.label) ? `${zone.label}（自定义乘区）` : zone.label
+  return zone.label === '最终伤害区' ? '最终伤害区（最终伤害比例）' : zone.label
 }
 
 export function formatCustomZoneFormula(zone: ZoneResult | undefined): string | undefined {
+  if (zone?.percentInput != null) {
+    const raw = zone.unboundedFactor ?? zone.value
+    const formula = '1 + (' + formatCalcDecimal(zone.percentInput) + '%) = ' + formatCalcDecimal(raw)
+    return zone.value === raw ? formula : formula + '，限幅后 ' + formatCalcDecimal(zone.value)
+  }
   const inputs = zone?.scaledPercentInputs
   if (!zone || !inputs) return undefined
   const { basePercent, scalingPercent, unboundedFactor } = inputs
@@ -87,7 +86,7 @@ const DAMAGE_VALUE_STAGES = new Set(['base', 'selfAtk', 'final'])
 function formatStageValue(value: number, isDamage: boolean): string {
   if (!Number.isFinite(value)) return '—'
   if (isDamage) return Math.round(value).toLocaleString('en-US')
-  return formatCalcDecimal(value)
+  return formatZoneDecimal(value)
 }
 
 /**
@@ -130,7 +129,7 @@ export function buildPipelineStageRows(
     label: customZoneLabel(zone),
     valueText: formatCustomZoneFormula(zone) ?? formatStageValue(zone.value, false),
   }))
-  // 自定义乘区已编译成链路阶段（providers=all）时，阶段行与乘区行同 id：保留乘区行（带公式）
+  // 阶段行与乘区行同 id 时：保留乘区行（带公式）
   const customIds = new Set(customRows.map((row) => row.id))
   const rowsWithoutDup = rows.filter((row) => !customIds.has(row.id))
   const resultIndex = rowsWithoutDup.findIndex((row) => row.kind === 'final')

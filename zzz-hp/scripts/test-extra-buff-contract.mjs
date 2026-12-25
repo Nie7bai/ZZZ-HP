@@ -349,7 +349,7 @@ console.log('\n[8] 词条入口：卡片绑定评估主角槽位（§7.2 第 22 
 
 console.log('\n[9] §7.2 第 1–12 项：固定夹具（甲/乙/丙，局外攻击 1000/2000/3000）')
 {
-  const { collectPanelBuffMods, computeFinalPanel, buildBuffCatalog } = await import('../src/utils/panelBuffCalc.ts')
+  const { collectAllBuffEffects, collectPanelBuffMods, computeFinalPanel, buildBuffCatalog } = await import('../src/utils/panelBuffCalc.ts')
   const { makePanelCtx, makePanel, testAgent, testSlot, dummyBangboo } = await import('./_effectPipelineHarness.mjs')
   const { createEmptyBuffEffect } = await import('../src/utils/buffEffect.ts')
 
@@ -421,17 +421,19 @@ console.log('\n[9] §7.2 第 1–12 项：固定夹具（甲/乙/丙，局外攻
       mk(id, { kind: 'stacked', value: 50, valuePerStack: 10, maxStacks: 5, ...over })
     check('#4 默认 3 层 → 30', near(atkOf(0, [stacked('p4a', { defaultStacks: 3 })]), 30), String(atkOf(0, [stacked('p4b', { defaultStacks: 3 })])))
     check('#4 默认 1.33 层 → 13.3', near(atkOf(0, [stacked('p4c', { defaultStacks: 1.33 })]), 13.3))
+    const card = stacked('p4d', { defaultStacks: 1.33 })
+    const id = collectAllBuffEffects(ctxFor(0, [card]))[0].effect.id
     check(
       '#4 选择器残留层数 4 不改变结果',
-      near(atkOf(0, [stacked('p4d', { defaultStacks: 1.33 })], { buffSelection: { enabledIds: {}, stacksByEffectId: { 'p4d-e': 4 }, convertInputs: {} } }), 13.3),
+      near(atkOf(0, [card], { buffSelection: { enabledIds: {}, stacksByEffectId: { [id]: 4 }, convertInputs: {} } }), 13.3),
     )
     check(
       '#4 行级 1.66 层 → 16.6',
-      near(atkOf(0, [stacked('p4e', { defaultStacks: 1.33 })], { rowBuffOverride: { stacksByEffectId: { 'p4e-e': 1.66 } } }), 16.6),
+      near(atkOf(0, [card], { rowBuffOverride: { stacksByEffectId: { [id]: 1.66 } } }), 16.6),
     )
     check(
       '#4 行级 8 层 → 夹到 5 层 = 50',
-      near(atkOf(0, [stacked('p4f', { defaultStacks: 1.33 })], { rowBuffOverride: { stacksByEffectId: { 'p4f-e': 8 } } }), 50),
+      near(atkOf(0, [card], { rowBuffOverride: { stacksByEffectId: { [id]: 8 } } }), 50),
     )
   }
 
@@ -443,9 +445,10 @@ console.log('\n[9] §7.2 第 1–12 项：固定夹具（甲/乙/丙，局外攻
         value: 0,
         convert: { from: 'atk', panelSource: 'manual', ratioPercent: 10, initialBase: 0, cap: null, defaultBase: null, ...over },
       })
-    check('#5 defaultBase 1000 ×10% → 100', near(atkOf(0, [manual('p5a', { defaultBase: 1000 })]), 100))
-    check('#5 initialBase 200 / cap 60 → 60', near(atkOf(0, [manual('p5b', { initialBase: 200, cap: 60, defaultBase: 1000 })]), 60))
-    check('#5 defaultBase 100 < initialBase 200 → 0', near(atkOf(0, [manual('p5c', { defaultBase: 100, initialBase: 200 })]), 0))
+    const panel = { panelSourceValuesBySlot: new Map([[0, { final: { atk: 1000 } }]]) }
+    check('#5 旧默认 1000 不为缺失来源提供收益', near(atkOf(0, [manual('p5a', { defaultBase: 1000 })]), 0))
+    check('#5 实际面板 1000 / 门槛 200 / 上限 60', near(atkOf(0, [manual('p5b', { initialBase: 200, cap: 60, defaultBase: 1 })], panel), 60))
+    check('#5 实际面板 1000 低于门槛 1200', near(atkOf(0, [manual('p5c', { defaultBase: 2000, initialBase: 1200 })], panel), 0))
   }
 
   // 6. 外部来源与受益对象分离
@@ -548,25 +551,13 @@ console.log('\n[9] §7.2 第 1–12 项：固定夹具（甲/乙/丙，局外攻
       value: 0,
       convert: { from: 'atk', panelSource: 'manual', ratioPercent: 10, initialBase: 0, cap: null, defaultBase: 1000 },
     })
-    check('#17 手动转模全局 100', near(atkOf(0, [manualCard]), 100), String(atkOf(0, [manualCard])))
-    check(
-      '#17 选择器残留输入 2000 不参与 → 仍 100',
-      near(
-        atkOf(0, [manualCard], {
-          buffSelection: { enabledIds: {}, stacksByEffectId: {}, convertInputs: { 'p17a-e': 2000 } },
-        }),
-        100,
-      ),
-    )
-    check(
-      '#17 A 行基数 3000 → 300',
-      near(
-        atkOf(0, [manualCard], { rowBuffOverride: { convertInputsByEffectId: { 'p17a-e': 3000 } } }),
-        300,
-      ),
-      String(atkOf(0, [manualCard], { rowBuffOverride: { convertInputsByEffectId: { 'p17a-e': 3000 } } })),
-    )
-
+    check('#17 旧手动转模无来源，默认值无效', near(atkOf(0, [manualCard]), 0))
+    for (const value of [0, 2000, 3000]) {
+      check('#17 选择器及单行残留均不参与 ' + value, near(atkOf(0, [manualCard], {
+        buffSelection: { enabledIds: {}, stacksByEffectId: {}, convertInputs: { 'p17a-e': value } },
+        rowBuffOverride: { convertInputsByEffectId: { 'p17a-e': value } },
+      }), 0))
+    }
     const srcCtx17 = { panelSourceValuesBySlot: new Map([[1, { external: { atk: 2000 }, final: { atk: 2000 } }]]) }
     const externalCard = mk('p17b', {
       kind: 'convert',
@@ -575,13 +566,13 @@ console.log('\n[9] §7.2 第 1–12 项：固定夹具（甲/乙/丙，局外攻
     }, { applySlot: 0, sourceSlot: 1 })
     check('#17 外部来源 B 行（无覆盖）→ 200', near(atkOf(0, [externalCard], srcCtx17), 200))
     check(
-      '#17 外部来源 A 行覆盖 3000 → 300（普通属性行覆盖仍生效）',
+      '#17 外部来源 A 行忽略覆盖 3000，仍为 200',
       near(
         atkOf(0, [externalCard], {
           ...srcCtx17,
           rowBuffOverride: { convertInputsByEffectId: { 'p17b-e': 3000 } },
         }),
-        300,
+        200,
       ),
     )
     const emptySource17 = {
@@ -591,13 +582,13 @@ console.log('\n[9] §7.2 第 1–12 项：固定夹具（甲/乙/丙，局外攻
       panelSourceValuesBySlot: new Map(),
     }
     check(
-      '#17 清空来源槽位 + A 行覆盖 → A 300',
+      '#17 清空来源槽位后 A 行旧覆盖不提供增益',
       near(
         atkOf(0, [externalCard], {
           ...emptySource17,
           rowBuffOverride: { convertInputsByEffectId: { 'p17b-e': 3000 } },
         }),
-        300,
+        0,
       ),
     )
     check('#17 清空来源槽位、无覆盖 → 0', near(atkOf(0, [externalCard], emptySource17), 0))
@@ -624,15 +615,13 @@ console.log('\n[9] §7.2 第 1–12 项：固定夹具（甲/乙/丙，局外攻
     )
   }
 
-  // 16. 行级写回结构：整块禁用后只恢复一条（§5.1 第 10 项、§7.2 第 16 项）
+  // 16. 行级写回结构：同卡效果均禁用后只恢复一条（§5.1 第 10 项、§7.2 第 16 项）
   {
     const { setFlowBuffEffectDisabled } = await import('../src/utils/flowBuffTable.ts')
-    const blockKey = 'extra-写回卡'
     const makeEntry = () => ({
       id: 'entry-a',
       buffOverrides: {
-        disabledBlockIds: [blockKey],
-        disabledEffectIds: [],
+        disabledEffectIds: ['wb-anomaly', 'wb-turbulence'],
         stacksByEffectId: { 'wb-anomaly': 2 },
         convertInputsByEffectId: { 'wb-turbulence': 3 },
       },
@@ -641,23 +630,19 @@ console.log('\n[9] §7.2 第 1–12 项：固定夹具（甲/乙/丙，局外攻
     setFlowBuffEffectDisabled({
       entry,
       effectId: 'wb-anomaly',
-      blockKey,
-      siblingEffectIds: ['wb-anomaly', 'wb-turbulence'],
       disabled: false,
     })
     const after = entry.buffOverrides
-    check('#16 恢复一条后不再有块级禁用', JSON.stringify(after.disabledBlockIds), '[]')
+    check('#16 恢复一条只保留效果开关与层数', JSON.stringify(Object.keys(after).sort()), '["disabledEffectIds","stacksByEffectId"]')
     check('#16 同块其它效果保留为单条禁用', JSON.stringify(after.disabledEffectIds), '["wb-turbulence"]')
     check('#16 层数覆盖保留', JSON.stringify(after.stacksByEffectId), '{"wb-anomaly":2}')
-    check('#16 转模覆盖保留', JSON.stringify(after.convertInputsByEffectId), '{"wb-turbulence":3}')
+    check('#16 转模覆盖清除', !after.convertInputsByEffectId)
 
     // 对等普通增益走同一个函数 → 结构相同（额外 Buff 没有专属恢复规则）
     const normalEntry = { ...makeEntry(), id: 'entry-normal' }
     setFlowBuffEffectDisabled({
       entry: normalEntry,
       effectId: 'wb-anomaly',
-      blockKey,
-      siblingEffectIds: ['wb-anomaly', 'wb-turbulence'],
       disabled: false,
     })
     check(
@@ -769,7 +754,7 @@ console.log('\n[11] §7.2 第 19 项：未规范化输入的允许变化与必�
     check(
       '#19 转模参数完整保留',
       stable(restored.gains[0]?.effects[0]?.convert) ===
-        stable({ from: 'atk', panelSource: 'external', ratioPercent: 12, initialBase: 3, cap: 80, defaultBase: null }),
+        stable({ from: 'atk', panelSource: 'external', ratioPercent: 12, initialBase: 3, cap: 80 }),
       stable(restored.gains[0]?.effects[0]?.convert),
     )
   }
@@ -917,7 +902,7 @@ console.log('\n[七类修复 R1–R3] 真实缓存、状态隔离与异放来源
   check('R2 无关行级参数不能带回选择器旧基数', collectPanelBuffMods(isolated).atk === 200)
   check('R2 真正缓存命中仍忽略选择器旧基数', collectPanelBuffMods(isolated).atk === 200)
   const own = context(manual, { buffSelection: selection, rowBuffOverride: { convertInputsByEffectId: { 'isolated-e': 3000 } } })
-  check('R2 自己的行覆盖仍生效为 300', collectPanelBuffMods(own).atk === 300)
+  check('R2 旧行数值无效，取来源面板', collectPanelBuffMods(own).atk === 200)
   const release = card('release-input', { ...convert, panelSource: 'manual', defaultBase: 2000 }, { stat: 'anomalyReleaseMult' })
   const releaseCtx = context(release, { buffSelection: { enabledIds: {}, stacksByEffectId: {}, convertInputs: { 'release-input-e': 9000 } } })
   check('R3 异放入口也隔离选择器残留', resolveAnomalyReleaseSkillConvertMods(releaseCtx, '电').anomalyReleaseMult === 200)

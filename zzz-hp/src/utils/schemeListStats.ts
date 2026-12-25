@@ -2,10 +2,11 @@
  * 方案列表摘要（纯函数，不依赖任何存储实现）。
  *
  * 从 `damageCalcHistory.ts` 移出：共享存档模块需要按方案生成统计投影，
- * 而 `damageCalcHistory.ts` 仍读写 localStorage，直接复用会造成循环依赖。
+ * 单独维护纯投影，避免存储层引入方案交换模块造成循环依赖。
  * `damageCalcHistory.ts` 继续以同名重新导出，保持原有调用点不变。
  */
 import type { DamageCalcHistoryEntry } from '@/types/damageCalcHistory'
+import { activeSchemeSlots } from './skillFlowVariants'
 
 /** 方案卡片上的两项统计：有效角色数与流程事件数 */
 export function schemeStats(entry: DamageCalcHistoryEntry): {
@@ -13,8 +14,9 @@ export function schemeStats(entry: DamageCalcHistoryEntry): {
   skillN: number
 } {
   const charN = entry.teamSlots.filter((slot) => !!slot?.agentId).length
-  const flowCount = Array.isArray(entry.slots)
-    ? entry.slots.reduce(
+  const slots = activeSchemeSlots(entry)
+  const flowCount = Array.isArray(slots)
+    ? slots.reduce(
         (total, slot) => total + (Array.isArray(slot?.flow) ? slot.flow.length : 0),
         0,
       )

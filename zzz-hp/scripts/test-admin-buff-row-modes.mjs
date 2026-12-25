@@ -1,3 +1,4 @@
+import { cloneEffectInstance } from '../src/utils/buffEffect.ts'
 /**
  * 共享效果行的两种模式没有互相污染（Spec §7.2 第 9 项、§7.3 第 9 项）。
  *
@@ -84,9 +85,9 @@ console.log('\n[1] 缺省模式（增益库）不受影响')
   const targetBlock = linesAround('v-model="applyTarget"', 10, 12)
   check('增益库「目标」下拉仍在（v-model=applyTarget）', !!targetBlock)
   check(
-    '「目标」使用共享目录，包含自身 / 全队 / 仅队友',
+    '「目标」使用共享目录，包含自身 / 全队 / 仅队友 / 单角色增益',
     !!targetBlock && targetBlock.includes('in applyTargetOptions') &&
-      Object.values(BUFF_APPLY_TARGET_LABELS).join('/') === '自身/全队/仅队友',
+      Object.values(BUFF_APPLY_TARGET_LABELS).join('/') === '自身/全队/仅队友/单角色增益',
     targetBlock ? '' : '未取到片段',
   )
   check(
@@ -106,10 +107,10 @@ console.log('\n[2] extra 专属控件只在 extra 模式出现')
   )
   const sourceSlotBlock = linesAround('<span>来源槽位</span>', 8, 4)
   check(
-    '「来源槽位」被 isExtraMode 关住且要求非 manual 来源',
+    '「来源槽位」只在额外增益中显示，所有转模均可选来源槽位',
     !!sourceSlotBlock &&
       sourceSlotBlock.includes('v-if="isExtraMode') &&
-      sourceSlotBlock.includes("!== 'manual'"),
+      !sourceSlotBlock.includes("manual"),
     sourceSlotBlock ? '' : '未取到片段',
   )
 
@@ -215,11 +216,12 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
       return module.exports.default
     }
     const EffectRow = await compile('admin/calculator/AdminBuffEffectRow', {
+      '@/components/calculator/AttributePicker.vue': await compile('calculator/AttributePicker'),
       '@/components/admin/calculator/AdminBuffSkillTargets.vue': await compile('admin/calculator/AdminBuffSkillTargets'),
       '@/components/common/NumberStepper.vue': await compile('common/NumberStepper'),
     })
     const IntrinsicFields = await compile('calculator/SkillIntrinsicMultipliersFields')
-    const a = { id: 'r8-skill-a', name: '同名招式', agentId: 'owner', source: 'preset', damageType: 'direct', skillTypes: ['basic'], baseMult: 100,
+    const a = { id: 'r8-skill-a', name: '同名招式', agentId: 'owner', source: 'preset', damageType: 'normal', skillTypes: ['basic'], baseMult: 100,
       multiplierMode: 'fixed', multiplierTalentLevelKey: null, multiplierCorrectionPercent: 100, isPolarDisorder: false }
     const pinia = createPinia()
     const store = useCalculatorBuffStore(pinia)
@@ -273,6 +275,15 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
       app.mount(root)
       return { root, effect: row.value.effects[0], close: () => { app.unmount(); root.remove() } }
     }
+    const scope = mount('catalog', createEmptyBuffEffect({
+      id: 'choice', applyTarget: 'single', stat: 'critRate', value: 10, singleGroup: '月光',
+    }), 'owner')
+    const selected = scope.root.querySelector('select option[value="single"]')
+    check('编辑只显示单角色增益范围，不选择队员', selected?.selected && selected.textContent === '单角色增益' &&
+      !scope.root.querySelector('.single-recipient') && !('singleRecipients' in scope.effect))
+    check('编辑往返保留状态分组', normalizeBuffEffect(JSON.parse(JSON.stringify(scope.effect))).singleGroup === '月光')
+    scope.close()
+
     for (const mode of ['catalog', 'extra']) {
       const initial = createEmptyBuffEffect({ id: 'from-old-pending', stat: 'dmgBonus', value: 20,
         skillTargets: [], skillTargetsPendingReview: true })
@@ -358,6 +369,41 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
       check(`${mode} 「公共招式」不列有名角色招式`, (await searchInDialog(scoped.root, 'r8-skill')).length === 0)
       scoped.close()
     }
+
+    // 计算页用真实选择器检查同一状态的下拉联动。头像、提示等子组件不参与选择。
+    const empty = () => null
+    const Picker = await compile('calculator/BuffEffectPickerModal', {
+      '@/components/common/InfoTip.vue': empty, './ArcadeLayer.vue': empty, './ArcadeBuffNote.vue': empty,
+      './ArcadeIcon.vue': empty, '@/components/calculator/CalculatorAvatar.vue': empty,
+      '@/components/calculator/BuffRichText.vue': empty, '@/components/common/NumberStepper.vue': empty,
+    })
+    const { createEmptyMultiSlotBuffSelection } = await import('../src/utils/panelBuffCalc.ts')
+    const teamSlots = [{ agentId: 'a' }, { agentId: 'b' }, {}]
+    const slotOptions = ['甲', '乙', '空位'].map((label, index) => ({ label, index }))
+    const effects = [0, 1].map(rank => ({
+      effect: cloneEffectInstance(createEmptyBuffEffect({ applyTarget: 'single', singleGroup: '月光', id: 'gain',
+        stat: 'critRate', value: 10, enabledDefault: true }), 'agent-0-'+rank, 'block', teamSlots[0].agentId),
+      sourceKey: 'agent-0-' + rank, providerSlot: 0, group: '单角色增益', blockName: '月光', providerName: '甲',
+    }))
+    const multi = ref(createEmptyMultiSlotBuffSelection())
+    const pickerRoot = document.createElement('div')
+    document.querySelector('#app').append(pickerRoot)
+    const picker = createApp({ render: () => h(Picker, { embedded: true, effects, multiSelection: multi.value, slotOptions, teamSlots }) })
+    picker.mount(pickerRoot)
+    const [first, second] = pickerRoot.querySelectorAll('select.single-recipient')
+    const switches = [...pickerRoot.querySelectorAll('button[role="switch"]')]
+    check('未选时开关不可用，下拉菜单只提供已入队角色', switches.length === 2 && switches.every(b => b.disabled) &&
+      first?.options.length === 3 && second?.value === '')
+    first.value = '1'
+    first.dispatchEvent(new dom.window.Event('change'))
+    await nextTick()
+    check('选一人后同一状态联动', second.value === '1' && switches.every(b => !b.disabled))
+    second.value = ''
+    second.dispatchEvent(new dom.window.Event('change'))
+    await nextTick()
+    check('清空后同一状态一起停用', first.value === '' && switches.every(b => b.disabled))
+    picker.unmount()
+    pickerRoot.remove()
 
     const values = ref()
     const fieldsRoot = document.createElement('div')

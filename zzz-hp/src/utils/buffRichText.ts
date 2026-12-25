@@ -40,10 +40,12 @@ const ELEMENT_BRACKET_RE =
  * 其余方括号关键词（职业 / 招式等，nanoka 常用白字加粗）：
  * `[强攻]` / `[极限闪避]` / `[连携技]`
  */
-const KEYWORD_BRACKET_RE = /(\[[^\[\]]+\])/g
+const KEYWORD_BRACKET_RE = /(\[[^[\]]+\])/g
 
 /** 数值：含可选正负号、小数与 % */
 const NUMBER_RE = /([+-]?\d+(?:\.\d+)?%?)/g
+const HOLDER_BOUNDARY = '\u0000'
+const HOLDER_RE = new RegExp(`${HOLDER_BOUNDARY}H(\\d+)${HOLDER_BOUNDARY}`, 'g')
 
 function escapeHtml(text: string): string {
   return text
@@ -73,7 +75,7 @@ function highlightPlainEscaped(escaped: string): string {
 
   const holders: string[] = []
   const park = (html: string) => {
-    const key = `\u0000H${holders.length}\u0000`
+    const key = `${HOLDER_BOUNDARY}H${holders.length}${HOLDER_BOUNDARY}`
     holders.push(html)
     return key
   }
@@ -90,7 +92,7 @@ function highlightPlainEscaped(escaped: string): string {
   out = out.replace(ELEMENT_PHRASE_RE, (full) =>
     park(colorElementPhrase(full, elementNameFromPhrase(full))),
   )
-  out = out.replace(/\u0000H(\d+)\u0000/g, (_m, i) => holders[Number(i)] ?? '')
+  out = out.replace(HOLDER_RE, (_m, i) => holders[Number(i)] ?? '')
   return out
 }
 

@@ -1,0 +1,1199 @@
+/* 角色计算器 1E · 统计及团队共用的纸面、模态层和说明。 */
+
+.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects, .arc-scheme-library, .arc-equip,
+body:has(.calc-arcade .bc-extra-dialog[open],.ag-library) .attribute-dialog {
+  --arc-paper: linear-gradient(120deg,#f9f8f3,#e7e8e4);
+  --arc-head: radial-gradient(#ffffff0f 1px,transparent 1.3px) center/4px 4px, linear-gradient(130deg,#242629,#393b3e 69%,#292a2c 69%);
+  --arc-edge: 3px solid #08090a;
+  --arc-shadow: 0 4px #08090a, inset 0 -4px #090a0b23;
+  --arc-rule: #181a1d25;
+  --arc-ink: #17191c;
+  --arc-panel-edge: 2px solid #26272a;
+  --arc-panel-shadow: 0 2px #151619;
+  --arc-secondary: #505359;
+  font-family: "Inter","Microsoft YaHei","PingFang SC",sans-serif;
+}
+/* 覆盖全站通配符的普通字重，让正文跟随所属面板的字重。 */
+:where(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects,.arc-scheme-library,.arc-equip) :is(span,div,p,small,label,td,li,dt,dd,option) { font-weight: inherit }
+:where(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects,.arc-scheme-library,.arc-equip) :is(b,strong,th,h4,h5) { font-weight: 850 }
+:where(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects,.arc-scheme-library,.arc-equip) :is(button,input,select) { font-family: inherit }
+.calc-arcade #flow-records :is(.arc-layer,.sf-record-compare,.fixed-comparison) {
+  --sf-analysis-text: #1b1c20;
+  --sf-analysis-muted: #575c63;
+  --sf-analysis-surface: #e7e8e5;
+  --sf-analysis-border: #cbcdcc;
+  --sf-analysis-track: #d4d6d2;
+  --sf-record-up: #007557;
+  --sf-record-down: #bd3025;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  color-scheme: light;
+}
+.calc-arcade #flow-records :focus-visible, :is(.arc-scheme-library,.arc-equip) :focus-visible {
+  outline: 2px solid #161719;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px var(--arc-yellow);
+}
+.calc-arcade #flow-records :is(.arc-layer-content,.arc-buff-list,.arc-rank-scroll,.arc-breakdown,.arc-differences,.comparison-controls,.comparison-report,.sf-rec-scroll) {
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #8e9296 transparent;
+}
+.calc-arcade #flow-records :is(.arc-layer,.sf-record-compare,.fixed-comparison) :is(select,input:not([type="checkbox"],[type="radio"],[type="file"])) {
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px 12px;
+  border: var(--arc-panel-edge);
+  border-radius: 15px;
+  background: #fff;
+  color: #17191b;
+  font: inherit;
+  font-weight: 750;
+  box-shadow: 0 1px #191a1c;
+  font-size: 13px;
+}
+.calc-arcade #flow-records select { cursor: pointer; text-overflow: ellipsis }
+.calc-arcade #flow-records input[type="checkbox"] { accent-color: #202124; cursor: pointer }
+.calc-arcade #flow-records button:disabled { cursor: not-allowed; opacity: .48 }
+
+/* 筛选只占用标题中间的空间，切换范围和下钻时保留原来的阅读位置。 */
+.arc-toolbar, .arc-summary, .arc-paper > header { flex: none }
+.arc-ranking { display: flex; flex-direction: column; container-type: inline-size }
+.arc-ranking > header { flex-wrap: nowrap; justify-content: flex-start; gap: 12px }
+.arc-ranking > header h3, .arc-ranking .arc-switch { flex: none; white-space: nowrap }
+.arc-filter {
+  flex: 1; min-width: 0; flex-wrap: nowrap; gap: 6px; margin: 0; padding: 0 0 0 12px;
+  border-radius: 0; border-left: 1px solid #ffffff35; white-space: nowrap;
+  background: none; color: #dadde1; overflow-x: auto; scrollbar-width: thin; font-size: 12px;
+}
+.arc-filter b { color: var(--arc-yellow); font-weight: 900; font-size: 13px }
+.arc-analysis .arc-filter > button, .arc-analysis .arc-buff-open {
+  display: inline-flex; align-items: center; flex: none; justify-content: center; gap: 5px;
+  padding: 4px 9px; border-radius: 24px; color: var(--arc-yellow); border: 1px solid #ffdc365c;
+  background: #17181a; white-space: nowrap; font-size: 12px; font-weight: 850;
+}
+.arc-analysis .arc-buff-open { margin-left: auto; padding: 7px 13px; background: #111214; border-color: #ffffff38 }
+.arc-analysis :is(.arc-buff-open,.arc-filter > button):hover { color: #121314; background: var(--arc-solid) }
+.arc-team > .arc-row { flex-wrap: nowrap; gap: 10px }
+.arc-team > .arc-row > .arc-key { display: flex; flex-wrap: wrap; max-height: 32px; line-height: 16px; order: 0; min-width: 0; width: auto; overflow: auto; scrollbar-width: none; gap: 0 10px; white-space: nowrap }
+.arc-team > .arc-row > .arc-key span { flex: none }
+.arc-team > .arc-row > .arc-key::-webkit-scrollbar { display: none }
+.arc-team > .arc-row > :is(h3,.arc-switch) { flex: none }
+.arc-rank-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable }
+.arc-rank-label { position: sticky; top: 0; z-index: 1; background: #e5e4df }
+.arc-rank-scroll .arc-empty { min-height: min(100%,310px) }
+.arc-breakdown .merge-small { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer }
+.arc-breakdown .arc-switch { flex: none }
+.arc-breakdown .arc-switch button { padding-inline: 10px }
+.arc-score .arc-snapshot { display: flex; flex-wrap: nowrap; min-height: 34px; margin: 0 }
+.arc-score .arc-snapshot span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.calc-arcade #flow-records .arc-score .arc-snapshot button { flex: none; background: #141517; color: var(--arc-yellow); border-radius: 18px; padding: 6px 12px }
+.arc-feedback {
+  position: fixed; z-index: 30; bottom: 28px; left: 50%; transform: translateX(-50%); pointer-events: none;
+  max-width: min(80vw,680px); padding: 11px 24px; border-radius: 22px; border: 2px solid #050607;
+  background: #202124; color: #fff; font-size: 14px; font-weight: 800; box-shadow: 0 4px 14px #0005;
+}
+.arc-feedback::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 9px; background: var(--arc-yellow) }
+.arc-feedback.has-error::before { background: #ff815e }
+@container (max-width: 800px) {
+  .arc-ranking > header { padding-inline: 12px; gap: 8px }
+  .arc-ranking > header h3 { font-size: 15px }
+  .arc-ranking .arc-switch button { padding: 5px 8px }
+  .arc-filter { font-size: 11px; gap: 4px; padding-left: 7px }
+  .arc-analysis .arc-filter > button { padding-inline: 6px }
+}
+@container (max-width: 680px) {
+  .arc-ranking > header { display: grid; grid-template-columns: 1fr auto; gap: 4px 6px }
+  .arc-filter { grid-row: 2; grid-column: 1/-1; height: 29px; padding: 0; border: none }
+}
+@media (min-width: 1041px) {
+  .calc-arcade .calculator-workspace-scroll[data-section="stat"] :is(#skill-flow, #skill-flow > .skill-flow-editor, .skill-flow-editor > .modal-body, #flow-records) { height: 100%; min-height: 0 }
+  .calc-arcade .calculator-workspace-scroll[data-section="stat"] #flow-records { display: flex; flex-direction: column; gap: 0 }
+  .calc-arcade [data-section="stat"] #flow-records > :is(.sf-rec-panel,.fixed-comparison) { flex: 1; min-height: 320px; height: auto }
+  .arc-analysis { flex: 1; display: flex; flex-direction: column; min-height: 0 }
+  .arc-columns { flex: 1; min-height: 246px; grid-template-rows: minmax(0,1fr); align-items: stretch }
+  .arc-breakdown { position: relative; top: auto; max-height: none }
+}
+@media (min-width: 1041px) and (max-height: 860px) {
+  .arc-analysis { padding-block: 11px 14px }
+  .arc-columns { margin-top: 12px }
+  .arc-summary { min-height: 157px; padding-block: 9px }
+  .arc-team > .arc-row { margin-bottom: 4px }
+  .arc-team .arc-person { min-height: 31px; height: 31px }
+  .arc-summary .calculator-avatar { width: 27px; height: 27px }
+  .arc-score > strong { margin-block: 3px 8px; font-size: min(13.5cqw,56px) }
+  .arc-breakdown .arc-info { gap: 10px; padding: 10px 15px 4px }
+  .arc-breakdown .arc-pie-wrap { min-height: 105px }
+  .arc-breakdown .arc-pie { max-width: 110px }
+  .arc-paper > header { min-height: 45px; padding-block: 5px }
+}
+@media (max-width: 1040px) {
+  .arc-rank-scroll { flex: none; height: clamp(310px,48dvh,550px) }
+  .arc-team > .arc-row > .arc-key { display: none }
+}
+
+/* 原生对话框保持各自的焦点和滚动区域，可从明细继续打开计算过程。 */
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) dialog.arc-layer {
+  position: fixed; inset: 0; width: min(750px,100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh;
+  margin: 0 0 0 auto; padding: 0; border: var(--arc-edge); border-radius: 25px 0 0 25px;
+  overflow: hidden; background: var(--arc-paper); color: var(--arc-ink); box-shadow: -10px 0 50px #0006;
+  text-align: left; font-style: normal;
+}
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) dialog.arc-layer[open] { display: flex; flex-direction: column }
+.arc-layer::backdrop { background: #07080b99; backdrop-filter: blur(2px) }
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) .arc-layer[data-kind="wide"] { width: min(1100px,96vw) }
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) .arc-layer:is([data-kind="sheet"],[data-kind="confirm"]) {
+  width: min(900px,96vw); height: var(--arc-sheet-height, fit-content); max-height: 90dvh; margin: auto;
+  border-radius: 24px; box-shadow: 0 5px #070809, 0 20px 70px #0007;
+}
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) .arc-layer[data-kind="confirm"] { width: min(450px,94vw) }
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) .arc-layer-head {
+  flex: none; display: flex; align-items: center; gap: 14px; padding: 12px 18px;
+  color: white; background: var(--arc-head); border-bottom: var(--arc-edge); min-height: 65px;
+}
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) .arc-layer-head h3, .calc-arcade #flow-records :is(.comparison-head,.sf-record-compare) > h4 {
+  display: flex; align-items: center; margin: 0 auto 0 0; min-width: 0; gap: 11px; color: #fff;
+  font-weight: 950; font-size: 19px; font-style: italic; text-shadow: 0 2px #080809; overflow-wrap: anywhere;
+}
+.arc-layer-head .arc-layer-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; padding-right: .18em }
+.arc-layer-head h3 > span, .calc-arcade #flow-records :is(.sf-record-compare,.comparison-head) > h4 > svg {
+  display: grid; place-items: center; flex: none; width: 36px; height: 36px; color: #121314;
+  background: var(--arc-solid); border-radius: 50%; border: 2px solid #090909; box-shadow: 0 2px #090909;
+}
+.calc-arcade #flow-records :is(.sf-record-compare,.comparison-head) > h4 > svg { padding: 7px }
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) .arc-layer .arc-layer-head select {
+  width: min(46%,300px); border-radius: 24px; background: #111315; color: var(--arc-yellow);
+  font-weight: 800; border: 1px solid #ffffff35;
+}
+.arc-layer-meta { color: #c6cbd0; font-size: 13px }
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) .arc-layer-head button.arc-dismiss {
+  display: grid; place-items: center; flex: none; padding: 0; height: 35px; width: 35px;
+  border-radius: 50%; background: #151618; border: 1px solid #ffffff35; color: white; cursor: pointer;
+}
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) .arc-layer-head button.arc-dismiss:hover { background: var(--arc-yellow); color: #111 }
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) .arc-layer-content { min-height: 0; overflow: auto; padding: 20px; flex: 1 1 auto }
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) .arc-layer-foot {
+  display: flex; align-items: center; flex: none; gap: 12px; padding: 12px 20px;
+  color: #565b62; font-size: 12px; background: #dedfdb; border-top: 1px solid var(--arc-rule);
+}
+.arc-layer[data-kind="confirm"] .arc-layer-foot { justify-content: flex-end }
+.calc-arcade #flow-records .arc-feedback button { pointer-events: auto; color: var(--arc-yellow); cursor: pointer }
+.calc-arcade #flow-records :is(.arc-tabs,.sf-record-toolbar,.sf-record-view-tabs,.sf-stats-lift-actions,.sf-rec-actions,.fixed-comparison) button:not(.arc-dismiss,.zone-display-item,.info-tip-dot,.arc-btn,.stat-value) {
+  font: inherit; font-size: var(--arc-label-size); font-weight: 800; background: var(--arc-control); color: var(--arc-ink);
+  border: 1px solid var(--arc-control-border); border-radius: 24px; padding: 6px 14px; box-shadow: var(--arc-control-shadow); cursor: pointer;
+}
+.calc-arcade #flow-records :is(.arc-tabs,.sf-record-toolbar,.sf-record-view-tabs,.sf-stats-lift-actions,.sf-rec-actions,.fixed-comparison) button:is(.active,.primary,[aria-pressed="true"],:hover:not(:disabled)):not(.arc-dismiss,.zone-display-item,.info-tip-dot,.stat-value) {
+  background: var(--arc-solid); color: #121314;
+}
+.calc-arcade #flow-records button:is(.arc-danger,.danger):not(:disabled) { background: #af3126; color: #fff; border-color: #62120c }
+.arc-tabs { display: flex; flex: none; gap: 8px; align-items: center; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 1px solid var(--arc-rule) }
+.arc-tabs > b { margin-right: 6px }
+.arc-buffs { height: 100%; display: flex; flex-direction: column; min-height: 430px; gap: 14px }
+.calc-arcade #flow-records .arc-buffs .arc-row { display: flex; flex-wrap: nowrap; margin: 0; gap: 8px; align-items: center }
+.calc-arcade #flow-records .arc-buffs h4 { font-size: 18px; font-style: italic }
+.calc-arcade #flow-records .arc-layer-head h3:has(+ .info-tip-host) { margin-right: 0 }
+.calc-arcade #flow-records .arc-layer-head .buff-tally { margin-left: auto; color: #ecedef; font-size: 13px; font-weight: 750; white-space: nowrap }
+.calc-arcade #flow-records .arc-buffs .buff-controls {
+  grid-template-columns: minmax(0,1fr); gap: 6px; min-width: 0;
+}
+.calc-arcade #flow-records .arc-buffs .buff-heading { flex-wrap: nowrap; gap: 10px; padding-bottom: 4px }
+.calc-arcade #flow-records .arc-buffs .buff-heading select {
+  flex: 1; width: 0; min-width: 0; max-width: 380px; padding-right: 32px; text-overflow: ellipsis;
+}
+@supports (appearance: base-select) {
+  .calc-arcade #flow-records .arc-buffs .buff-heading select { display: block; position: relative }
+  .calc-arcade #flow-records .buff-heading select > button,
+  .calc-arcade #flow-records .buff-heading selectedcontent {
+    display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: left; white-space: nowrap; font: inherit;
+  }
+  .calc-arcade #flow-records .arc-buffs .buff-heading select::picker-icon { position: absolute; right: 10px; top: 50%; transform: translateY(-30%) rotate(45deg) }
+  .calc-arcade #flow-records .arc-buffs .buff-heading select:open::picker-icon { transform: translateY(-70%) rotate(225deg) }
+}
+.calc-arcade #flow-records .arc-buffs .buff-select-all { flex: none }
+.calc-arcade #flow-records .arc-buffs .buff-filter-label { flex: none; width: 2.7em; font-size: 13px; color: #53575d; font-weight: 850 }
+.calc-arcade #flow-records .arc-buffs .buff-tabs {
+  flex-wrap: nowrap; min-width: 0; align-items: center; gap: 8px; padding: 2px 0 4px;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none; border: 0; overscroll-behavior-x: contain;
+}
+.calc-arcade #flow-records .arc-buffs .buff-tabs button { flex: none; white-space: nowrap; font-weight: 850 }
+.calc-arcade #flow-records .arc-buffs .buff-tabs button:disabled { color: #777b80; background: #e3e4e0; box-shadow: none; border-color: #c6c8c7; opacity: 1 }
+.calc-arcade #flow-records .arc-buffs .buff-tabs button:not(:disabled):hover[aria-pressed="false"] {
+  color: var(--arc-ink); background: #fff9dc; border-color: var(--arc-selected-border);
+}
+.calc-arcade #flow-records .arc-buffs .buff-tabs button:focus-visible { outline-offset: -2px }
+.calc-arcade #flow-records .arc-buffs .buff-result {
+  flex: none; height: 142px; grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); gap: 0;
+  border-radius: 19px; background: var(--arc-head); color: #fff; border: var(--arc-edge); box-shadow: 0 3px #080909;
+}
+.calc-arcade #flow-records .arc-buffs .buff-summary,
+.calc-arcade #flow-records .arc-buffs .buff-placeholder,
+.calc-arcade #flow-records .buff-result .arc-explain {
+  color: white; min-height: 0; overflow-y: auto; scrollbar-width: thin; border: 0; box-shadow: none; background: none; padding: 12px 18px;
+}
+.calc-arcade #flow-records .arc-buffs .buff-summary { justify-content: safe center; gap: 5px }
+.calc-arcade #flow-records .arc-buffs .buff-summary-head b { white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+.calc-arcade #flow-records .buff-placeholder {
+  display: grid; grid-template-columns: auto 1fr; gap: 7px 9px; align-content: center; align-items: center;
+}
+.calc-arcade #flow-records .buff-placeholder :is(svg,strong) { color: var(--arc-yellow) }
+.calc-arcade #flow-records .buff-placeholder strong { font-size: 17px; font-weight: 950 }
+.calc-arcade #flow-records .buff-placeholder span { grid-column: 1/-1; color: #e4e6e8; font-size: 13px }
+.calc-arcade #flow-records .arc-buff-list { scrollbar-gutter: stable }
+@media (min-width: 721px) {
+  .calc-arcade #flow-records .arc-buff-list table { table-layout: fixed }
+  .calc-arcade #flow-records .arc-buff-list thead th:nth-child(2) { width: 13% }
+  .calc-arcade #flow-records .arc-buff-list thead th:nth-child(3) { width: 19% }
+  .calc-arcade #flow-records .arc-buff-list thead th:nth-child(4) { width: 13% }
+  .calc-arcade #flow-records .arc-buff-list thead th:last-child { width: 16% }
+}
+.calc-arcade #flow-records .arc-buff-list .arc-table tr.arc-chosen {
+  background: color-mix(in srgb, var(--arc-selected) 45%, var(--arc-control));
+  box-shadow: inset 3px 0 var(--arc-selected-border);
+}
+.arc-buff-list { min-height: 100px; flex: 1; overflow: auto; border-radius: 15px; background: #ffffffad; border: var(--arc-panel-edge) }
+.arc-table { border-spacing: 0; width: 100%; font-size: 13px; white-space: nowrap }
+.arc-table :is(td,th) { text-align: right; padding: 11px 9px; border-bottom: 1px solid var(--arc-rule) }
+.arc-table th { background: #303235; color: white; position: sticky; top: 0; z-index: 1; font-size: 12px }
+.arc-table :is(td,th):first-child { text-align: left; padding-left: 15px; white-space: normal; min-width: 10em }
+.arc-table td:first-child strong { font-weight: 900; font-size: 14px }
+.arc-table small { display: block; color: #62666d; font-size: 12px; margin-top: 3px }
+.arc-table tr:hover { background: #16181a06 }
+.arc-table tr.arc-chosen { background: #ffed8f; box-shadow: inset 4px 0 #edab0a }
+.calc-arcade #flow-records .arc-table button.arc-btn { padding: 6px 11px; font-size: 12px; min-height: 32px }
+.arc-receipt {
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 8px;
+  min-height: 149px; padding: 14px 20px; border: var(--arc-edge); border-radius: 19px;
+  background: var(--arc-head); color: #fff; box-shadow: 0 3px #080909; font-size: 13px;
+}
+.arc-receipt > svg, .arc-delta span { color: var(--arc-yellow) }
+.arc-receipt .arc-row { width: 100%; justify-content: flex-start }
+.arc-receipt .arc-row b { font-weight: 850; font-size: 15px }
+.arc-receipt .arc-row small { margin-left: auto; flex: none; color: #d5d6d9 }
+.arc-receipt .calculator-avatar { width: 30px; height: 30px }
+.arc-delta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; font-weight: 900 }
+.arc-delta b { font: italic 30px/1.3 var(--arc-display); color: var(--arc-yellow); text-shadow: 0 3px #050607 }
+.arc-delta span { font-size: 18px; font-weight: 950 }
+.calc-arcade #flow-records .arc-explain { margin: 0; color: #565962; font-size: 13px; line-height: 1.65 }
+.arc-buff-list .arc-explain { padding: 15px }
+
+/* 记录库继续使用原记录的拖放、参考项、文件和快照操作。 */
+.calc-arcade #flow-records .arc-layer[data-kind="wide"] > .arc-layer-content {
+  display: flex; flex-direction: column; gap: 14px; padding: 16px 20px;
+}
+.calc-arcade #flow-records .arc-layer .sf-stats-head,
+.calc-arcade #flow-records .arc-layer .sf-stats-lift {
+  border: 0; background: none !important; color: var(--arc-ink); padding: 0; margin: 0;
+}
+.calc-arcade #flow-records .sf-stats-title { color: var(--arc-ink) !important; font-size: 17px; font-style: italic; font-weight: 900 }
+.calc-arcade #flow-records .arc-layer .sf-stats-lift { flex: 1; min-height: 150px; display: flex; flex-direction: column }
+.calc-arcade #flow-records .arc-layer .sf-rec-scroll {
+  overflow: auto; max-height: none; flex: 1; color: var(--arc-ink) !important; margin: 0; border: 0; padding: 0 3px; background: none !important;
+}
+.calc-arcade #flow-records .arc-layer .sf-rec-chart-wrap { padding: 0 }
+.calc-arcade #flow-records .arc-layer .sf-rec-chart { gap: 5px; padding: 6px 1px }
+.calc-arcade #flow-records .arc-layer .sf-rec-row {
+  gap: 10px; padding: 14px; color: #181a1c !important; background: #fffefa !important;
+  border: var(--arc-panel-edge) !important; border-radius: 17px; box-shadow: var(--arc-panel-shadow); font-size: 13px;
+}
+.calc-arcade #flow-records .arc-layer .sf-rec-row:is(:hover,.is-selected) {
+  border-color: #151617 !important; box-shadow: 0 3px #121314; background: #fff4ac !important;
+}
+.calc-arcade #flow-records .arc-layer :is(.sf-rec-num,.sf-rec-time,.sf-rec-locked,.sf-rec-ref,.sf-rec-legend-item,.sf-rec-delta,.sf-rec-clip) { color: #51565b !important }
+.calc-arcade #flow-records .arc-layer :is(.sf-rec-clip,.sf-rec-total) { color: #141518 !important; font-size: 14px; font-weight: 900 }
+.calc-arcade #flow-records .arc-layer :is(.sf-rec-current-badge,.sf-rec-ref-badge,.sf-rec-rank-tag) {
+  border: none !important; border-radius: 9px; color: #f9f8f5 !important; background: #393b3f !important; font-weight: 750;
+}
+.calc-arcade #flow-records .arc-layer .sf-rec-delta.is-up { color: #007557 !important }
+.calc-arcade #flow-records .arc-layer .sf-rec-delta.is-down { color: #b32e22 !important }
+.calc-arcade #flow-records .sf-rec-row .sf-rec-bar { border-radius: 16px; height: 12px; background: #1b1d2017 !important }
+.calc-arcade #flow-records .arc-layer .sf-rec-agent-chip {
+  padding: 6px 14px; color: #1b1d20 !important; font-weight: 800; background: #dddeda !important; border: none !important; border-radius: 22px;
+}
+.calc-arcade #flow-records .arc-layer .sf-rec-agent-chip.is-active { background: #17191a !important; color: var(--arc-yellow) !important }
+.calc-arcade #flow-records .arc-layer :is(.sf-stats-lift-actions,.sf-rec-actions) button {
+  background: #222427 !important; color: white !important; border: 1px solid #090a0b !important;
+  font-size: 12px; padding: 6px 11px; border-radius: 20px;
+}
+.calc-arcade #flow-records .arc-layer :is(.sf-stats-lift-actions,.sf-rec-actions) button:is(:first-child,:hover:not(:disabled)) {
+  background: var(--arc-solid) !important; color: #161718 !important;
+}
+.calc-arcade #flow-records .arc-layer :is(.sf-stats-lift-actions,.sf-rec-actions) button.danger {
+  background: #fff4f1 !important; color: #a52920 !important; border-color: #bf877e !important; box-shadow: 0 2px #ac645b;
+}
+.calc-arcade #flow-records .sf-rec-panel:not(#flow-damage), .calc-arcade #flow-records .fixed-comparison {
+  min-width: 0; margin: var(--arc-pad); padding: 0; border: var(--arc-edge); border-radius: 23px;
+  background: var(--arc-paper) !important; color: var(--arc-ink) !important; box-shadow: var(--arc-shadow); overflow: hidden;
+}
+.calc-arcade #flow-records .sf-rec-panel .sf-record-compare {
+  margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; height: 100%; color: var(--arc-ink); gap: 14px;
+}
+.calc-arcade #flow-records .sf-record-compare > h4, .calc-arcade #flow-records .comparison-head {
+  flex: none; width: 100%; background: var(--arc-head); border-bottom: var(--arc-edge); padding: 11px 20px; color: white;
+}
+.calc-arcade #flow-records .sf-record-compare > :not(h4) { margin: 0 22px }
+.calc-arcade #flow-records .sf-record-compare > .arc-empty { flex: 1; min-height: 235px }
+.calc-arcade #flow-records .sf-record-compare > .arc-empty h4 { color: #1d1e21; font-size: 22px; font-weight: 950; font-style: italic }
+.calc-arcade #flow-records .sf-record-compare > .arc-empty p { margin: 0 0 8px }
+.calc-arcade #flow-records .sf-record-selectors { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: 15px }
+.calc-arcade #flow-records .sf-record-selectors label { min-width: 0; white-space: nowrap; font-size: 14px; gap: 10px; font-weight: 900 }
+.calc-arcade #flow-records .sf-record-selectors select { flex: 1; font-size: 14px; padding: 10px 15px; border-radius: 25px }
+.calc-arcade #flow-records .sf-record-total {
+  --sf-record-up: #69e9b5; --sf-record-down: #ff947c;
+  padding: 16px 22px; gap: 10px 16px; background: var(--arc-head); color: #fff; border: 2px solid #141517;
+  border-radius: 17px; font-size: 15px; font-weight: 900;
+}
+.calc-arcade #flow-records .sf-record-total strong { font: italic clamp(20px,2.2vw,38px)/1.3 var(--arc-display); color: #fff; text-shadow: 0 3px #090a0b }
+.calc-arcade #flow-records .sf-record-total strong + strong { color: var(--arc-yellow) }
+.calc-arcade #flow-records .sf-record-total span { margin-left: auto; font-size: 17px }
+.calc-arcade #flow-records .sf-record-toolbar { padding-bottom: 2px; justify-content: space-between }
+.calc-arcade #flow-records .sf-record-toolbar > div { display: flex; gap: 8px; flex-wrap: wrap }
+.calc-arcade #flow-records .sf-record-toolbar label { font-weight: 800; font-size: 13px; color: var(--arc-ink) }
+.calc-arcade #flow-records .arc-differences { flex: 1; display: block; min-height: 0; overflow: auto; padding-bottom: 18px }
+.calc-arcade #flow-records .sf-record-view-tabs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 13px }
+.calc-arcade #flow-records .sf-record-hint { color: #565960; font-size: 13px }
+.calc-arcade #flow-records .sf-record-count-summary > div, .calc-arcade #flow-records .sf-record-single-skill {
+  border: var(--arc-panel-edge); border-radius: 15px; background: #ffffffa9; padding: 13px;
+}
+.calc-arcade #flow-records .sf-record-single-skill { margin-bottom: 12px }
+.calc-arcade #flow-records :is(.sf-record-diff-scroll,.sf-cross-scroll) { border-radius: 13px; border: var(--arc-panel-edge); background: #ffffffad }
+.calc-arcade #flow-records :is(.sf-record-diff-scroll,.sf-cross-scroll) table { font-size: 13px; border-collapse: separate; border-spacing: 0 }
+.calc-arcade #flow-records :is(.sf-record-diff-scroll,.sf-cross-scroll) :is(td,th) {
+  padding: 12px 14px; border: 0; border-bottom: 1px solid var(--arc-rule); line-height: 1.5;
+}
+.calc-arcade #flow-records :is(.sf-record-diff-scroll,.sf-cross-scroll) thead th { background: #292b2e; color: white }
+.calc-arcade #flow-records :is(.sf-record-diff-scroll,.sf-cross-scroll) tbody tr:hover { background: #ffdf2440 }
+.calc-arcade #flow-records :is(.sf-record-diff-scroll,.sf-cross-scroll) tbody th { color: #17191c; font-weight: 900 }
+
+/* 试算配置和报告独立滚动，保留基准、范围和停止操作。 */
+.calc-arcade #flow-records .fixed-comparison {
+  display: grid; grid-template-columns: minmax(442px,43%) minmax(0,1fr);
+  grid-template-rows: auto minmax(0,1fr); gap: 0;
+}
+.calc-arcade #flow-records .comparison-head { grid-column: 1/-1; display: flex; align-items: center }
+.calc-arcade #flow-records .comparison-head small { font-size: 12px; padding: 4px 11px; border-radius: 20px; color: var(--arc-yellow); background: #101113; opacity: 1; font-style: normal }
+.arc-trial-switch { display: none }
+.calc-arcade #flow-records .arc-trial-setup {
+  display: flex; flex-direction: column; min-height: 0; min-width: 0; background: #fffefa;
+  border-right: 1px solid #17181b38;
+}
+.arc-trial-setup > p { margin: 16px 18px 0 }
+.calc-arcade #flow-records .comparison-controls {
+  display: flex; flex-wrap: wrap; flex: 1; min-height: 0; align-content: flex-start; gap: 12px;
+  padding: 18px; margin: 0; overflow: auto; scrollbar-gutter: stable; border: none; border-radius: 0; font-size: 13px;
+}
+.calc-arcade #flow-records .comparison-controls > label { flex: 1 1 40%; flex-direction: column; align-items: stretch; gap: 5px; font-weight: 850 }
+.calc-arcade #flow-records .comparison-controls > label:nth-child(3) { flex-direction: row; align-items: center; flex-basis: 55%; white-space: nowrap }
+.calc-arcade #flow-records .comparison-controls > label:nth-child(3) select { flex: 1 }
+.calc-arcade #flow-records .rank-selector { padding: 12px 0; border-top: 1px solid var(--arc-rule); gap: 10px 7px }
+.calc-arcade #flow-records .rank-selector h5 { margin: 0 auto 0 0; font-size: 16px; font-weight: 950; font-style: italic }
+.arc-rank-options { order: 1; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; width: 100% }
+.arc-rank-choice { border-radius: 14px; overflow: hidden; border: 2px solid #c9cac7; background: #e9eae6 }
+.arc-rank-choice.selected { border-color: var(--arc-selected-border); background: var(--arc-control) }
+.calc-arcade #flow-records .rank-selector label { display: flex; justify-content: center; cursor: pointer; padding: 6px; font-weight: 900; gap: 5px }
+.arc-rank-choice label { border-bottom: 1px solid transparent }
+.arc-rank-choice.selected label { background: var(--arc-selected); border-color: var(--arc-selected-border) }
+.calc-arcade #flow-records .rank-selector input { margin: 0 }
+.calc-arcade #flow-records .comparison-row { display: flex; gap: 8px; padding: 8px 10px; border-radius: 13px; background: #efefec }
+.calc-arcade #flow-records .comparison-row strong { margin-right: auto; font-weight: 900; flex: 1; min-width: 4em }
+.calc-arcade #flow-records .comparison-row label { font-size: 12px; color: #575b60; white-space: nowrap }
+.calc-arcade #flow-records .comparison-row select { padding: 5px 8px; max-width: 12em }
+.calc-arcade #flow-records .comparison-affix-options { padding: 12px 0; border-top: 1px solid var(--arc-rule); color: #51555e; font-size: 12px }
+.calc-arcade #flow-records .comparison-affix-options label { font-size: 13px; color: #191b1e; font-weight: 800 }
+.calc-arcade #flow-records .comparison-actions { gap: 8px; display: flex; padding: 12px 16px; font-size: 13px }
+.calc-arcade #flow-records .arc-trial-setup > .comparison-actions { flex: none; border-top: 1px solid var(--arc-rule); background: #e7e8e4 }
+.calc-arcade #flow-records .arc-trial-setup > .comparison-actions > button { padding: 9px 22px; font-size: 15px; font-weight: 950 }
+.calc-arcade #flow-records .comparison-actions label { white-space: nowrap; min-width: 0 }
+.calc-arcade #flow-records .comparison-actions label select { max-width: 13em }
+.calc-arcade #flow-records .comparison-actions [role="status"] {
+  flex: 0 0 100%; min-width: 0; height: 1.5em; line-height: 1.5; font-size: var(--arc-caption-size);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
+}
+.calc-arcade #flow-records .comparison-actions .arc-stale-label { color: #9e360b; font-weight: 850 }
+.calc-arcade #flow-records .arc-trial-setup > .comparison-actions > button { min-width: 7em }
+.calc-arcade #flow-records .fixed-comparison .notice { color: #a63418 }
+.arc-trial-empty { display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center }
+.arc-trial-empty > svg { color: var(--arc-yellow); padding: 17px; width: 80px; height: 80px; background: var(--arc-head); border: var(--arc-edge); border-radius: 50%; box-shadow: 0 4px #070809 }
+.arc-trial-empty h4 { color: var(--arc-ink); font-size: 24px; font-style: italic; margin: 8px 0 0; font-weight: 950 }
+.arc-trial-empty p { max-width: 32em; color: #52565c; margin: 0 }
+.calc-arcade #flow-records .comparison-report { display: flex; flex-direction: column; gap: 14px; min-width: 0; overflow: auto; padding: 0 18px 18px }
+.calc-arcade #flow-records .comparison-report > .comparison-actions { position: sticky; top: 0; z-index: 1; background: #e9eae6; border-bottom: 1px solid var(--arc-rule); padding-inline: 0 }
+.calc-arcade #flow-records .result-card {
+  flex: none; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 9px 12px;
+  background: #fffefa; border: var(--arc-panel-edge); padding: 14px 17px; border-radius: 17px; box-shadow: var(--arc-panel-shadow);
+}
+.calc-arcade #flow-records .result-card > :not(button) { grid-column: 1/-1 }
+.calc-arcade #flow-records .result-card > button { grid-column: 2; grid-row: 1 }
+.calc-arcade #flow-records .result-card .result-head { grid-column: 1; grid-row: 1; gap: 8px; font-size: 15px }
+.calc-arcade #flow-records .result-head span { margin: 0; opacity: 1; padding: 3px 10px; border-radius: 15px; color: #555962; background: #e6e7e3; font-size: 12px }
+.calc-arcade #flow-records .result-head strong { font-weight: 950 }
+.calc-arcade #flow-records .result-numbers { color: #44494e; font-size: 13px }
+.calc-arcade #flow-records .result-numbers strong { color: var(--arc-ink); font: italic clamp(20px,1.85vw,30px)/1.2 var(--arc-display); margin-right: 6px }
+.calc-arcade #flow-records .damage-bar { height: 10px; border-radius: 10px }
+.calc-arcade #flow-records .arc-layer-content:has(> .arc-trial-details) { display: flex; flex-direction: column; gap: 14px }
+.arc-trial-details { overflow: auto; min-height: 0; scrollbar-width: thin }
+.calc-arcade #flow-records .arc-trial-details h4 {
+  font-size: 16px; font-weight: 900; font-style: italic; color: #fff; background: var(--arc-head);
+  border-radius: 12px; padding: 12px 16px; margin: 0;
+}
+.calc-arcade #flow-records .arc-trial-details > p { margin: 10px 4px; font-size: 12px; color: #595c61 }
+.calc-arcade #flow-records .arc-layer .report-breakdown summary { display: none }
+.calc-arcade #flow-records .arc-layer :is(.report-breakdown,.event-list,.report-context) { font-size: 14px; line-height: 1.75; padding: 0; margin: 0 0 15px }
+.calc-arcade #flow-records .arc-layer :is(.report-breakdown,.event-list,.report-context) ul { margin: 8px 0; padding: 0 }
+.calc-arcade #flow-records .arc-layer :is(.report-breakdown,.event-list,.report-context) li { list-style: none; padding: 10px 5px; border-bottom: 1px solid var(--arc-rule) }
+.calc-arcade #flow-records .arc-layer .event-list > li { border: 0 }
+.calc-arcade #flow-records .arc-layer .event-list ul li { display: flex; align-items: center; gap: 12px }
+.calc-arcade #flow-records .arc-layer .event-list button { flex: none; margin-left: auto; font-size: 12px }
+
+/* 查看同一击的乘区、计算链路和公式，浮层不随内容切换尺寸。 */
+.calc-arcade #flow-records .arc-layer[data-kind="sheet"]:has(.flow-calculation-detail) { height: min(740px,90dvh) }
+.calc-arcade #flow-records .arc-layer .flow-calculation-detail {
+  --calc-border: #c5c6c4;
+  --calc-text: #151618;
+  --calc-muted: #585c62;
+  --calc-text-muted: #585c62;
+  --calc-accent: #715609;
+  --calc-surface: #fffefa;
+  --calc-surface-2: #e8e8e4;
+  padding: 0; background: none; border: 0; font-weight: 600; color: var(--arc-ink);
+}
+.calc-arcade #flow-records .flow-calculation-detail .calculation-context { font-size: 15px; color: #1a1b1d; margin: 0 0 14px; font-weight: 900 }
+.calc-arcade #flow-records .flow-calculation-detail .arc-tabs {
+  position: sticky; top: -20px; z-index: 2; background: #f2f2ed; padding: 10px 0 14px; margin-bottom: 14px;
+}
+.calc-arcade #flow-records .calculation-multiplier { font-size: 13px; padding: 0 0 10px; gap: 12px 20px }
+.calc-arcade #flow-records .flow-calculation-detail :is(.calculation-hint,.zone-display-label,.calculation-multiplier dt,.pipeline-stage-kind,.pipeline-stage-note,.formula-label,.formula-aligned-term-label) { color: #585c60 !important; font-size: 12px }
+.calc-arcade #flow-records .flow-calculation-detail :is(.zone-box,.calculation-parameters,.formula-block) {
+  color: var(--arc-ink) !important; padding: 14px; border-radius: 15px; background: #ffffffad !important; border: var(--arc-panel-edge);
+}
+.calc-arcade #flow-records .flow-calculation-detail .zone-display-grid { gap: 9px }
+.calc-arcade #flow-records .flow-calculation-detail .zone-display-item {
+  background: #fffefa !important; color: var(--arc-ink) !important; box-shadow: var(--arc-panel-shadow); border-radius: 13px; border: var(--arc-panel-edge); padding: 12px;
+}
+.calc-arcade #flow-records .flow-calculation-detail .zone-display-val { font-size: 17px; color: #17191a !important; font-weight: 950 }
+.calc-arcade #flow-records .flow-calculation-detail .zone-display-item:is(:hover,:focus) { background: #fff29e !important; border-color: #242527 }
+.calc-arcade #flow-records .flow-calculation-detail .zone-summary {
+  display: flex; flex-wrap: wrap; gap: 8px; background: var(--arc-head) !important; padding: 16px;
+  border: 2px solid #090a0b; border-radius: 15px; color: #fff !important; font-size: 14px;
+}
+.calc-arcade #flow-records .zone-summary :is(.zone-summary-label,.zone-summary-formula) { color: white !important }
+.calc-arcade #flow-records .zone-summary strong { font: italic 22px var(--arc-display); color: var(--arc-yellow) !important; margin-left: 6px }
+.calc-arcade #flow-records .flow-calculation-detail :is(.pipeline-stages,.calculation-more) { padding: 0; border: none; line-height: 1.6 }
+.calc-arcade #flow-records .pipeline-stage-list { background: #ffffff9c; padding: 0 14px; border-radius: 16px; gap: 0 }
+.calc-arcade #flow-records .pipeline-stage { font-size: 13px; padding: 9px 2px; border-bottom: 1px solid var(--arc-rule); color: #202124 }
+.calc-arcade #flow-records .pipeline-stage-value { color: #17191b !important; font-weight: 850 }
+.calc-arcade #flow-records .pipeline-stage:last-child { border: 0; font-weight: 900; background: #ffed86 }
+.calc-arcade #flow-records .damage-result-detail :is(.stat-value,.result-section-title,.formula-aligned-term-value,.formula-aligned-op,.formula-aligned-title,.result-total) { color: var(--arc-ink) !important }
+.calc-arcade #flow-records .damage-result-detail .stat-value:hover { background: #ffea59 }
+.calc-arcade #flow-records .damage-result-detail .formula-aligned-result { background: #ffed86; color: #181a1c !important }
+.calc-arcade #flow-records .arc-layer .sf-cross { border: none; margin: 0; padding: 0; background: none }
+.calc-arcade #flow-records .arc-layer .sf-cross p { color: #595d64; font-size: 13px; margin-bottom: 12px }
+.calc-arcade #flow-records .arc-layer .sf-cross button { color: var(--arc-ink); padding: 8px; font-weight: 800; border-radius: 10px; background: #2224270a }
+.calc-arcade #flow-records .arc-layer .sf-cross button:is(:hover,[aria-pressed="true"]) { color: #141517; background: var(--arc-solid) }
+body:has(.calc-arcade :is([data-section="stat"],[data-section="team"],[data-section="book"])) :is(.info-tip,.stat-value-tip) { font-weight: 550; line-height: 1.6 }
+body:has(.calc-arcade :is([data-section="stat"],[data-section="team"],[data-section="book"])) .info-tip:has(.arc-tip-guide) {
+  padding: 14px 17px; gap: 10px; font-size: 13px; font-style: normal; white-space: normal;
+}
+body:has(.calc-arcade :is([data-section="stat"],[data-section="team"],[data-section="book"])) .info-tip .info-tip-title { font-size: 15px; font-style: normal; text-shadow: none }
+.arc-tip-guide {
+  display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 9px 14px; align-items: baseline;
+  margin: 0; padding: 0; line-height: 1.65; text-align: left; max-height: 55dvh; overflow-y: auto; scrollbar-width: thin;
+}
+.arc-tip-guide dt { color: #ffe564; font-weight: 850 }
+.arc-tip-guide dd { margin: 0; color: #f4f5f5; font-weight: 550; overflow-wrap: anywhere }
+.calc-arcade :is(#flow-records,#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)) .info-tip-host .info-tip-dot, .arc-scheme-library .info-tip-host .info-tip-dot {
+  display: inline-flex; width: 18px; height: 18px; padding: 0; margin: 0; font: 900 12px/1 sans-serif;
+  border-radius: 50%; box-shadow: none; border: 1.5px solid currentColor; color: inherit; background: transparent;
+  text-shadow: none; opacity: .84; cursor: help;
+}
+.calc-arcade :is(#flow-records,#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)) .info-tip-host .info-tip-dot:is(:hover,:focus-visible,[aria-expanded="true"]),
+.arc-scheme-library .info-tip-host .info-tip-dot:is(:hover,:focus-visible,[aria-expanded="true"]) {
+  background: var(--arc-yellow); color: #111315; border-color: #131416; box-shadow: 0 0 0 1px var(--arc-yellow); opacity: 1;
+}
+
+/* 方案库和音擎选择器 Teleport 到 body，使用调用方传入的 1E 标记。 */
+:is(.arc-scheme-library,.arc-equip) {
+  --calc-text: #17191c;
+  --calc-text-muted: #565960;
+  --calc-border: #c2c4c3;
+  --calc-surface: #fffefa;
+  --calc-surface-2: #e9eae6;
+  color-scheme: light;
+  background: #07080b99 !important;
+  backdrop-filter: blur(2px);
+}
+:is(.arc-scheme-library,.arc-equip) :is(.scheme-modal,.scheme-confirm,.equip-picker-modal) {
+  color: #17191c !important; background: var(--arc-paper) !important; border: var(--arc-edge) !important;
+  box-shadow: 0 5px #070809,0 16px 60px #0007; border-radius: 23px; padding: 0 20px 20px; font-size: 14px; overflow: hidden;
+}
+.arc-scheme-library .scheme-modal { width: min(1180px,96vw); height: min(88dvh,880px) }
+.arc-scheme-notice {
+  position: fixed; z-index: 1399; inset: auto auto 26px 50%; transform: translateX(-50%);
+  width: max-content; max-width: min(90vw,560px); margin: 0; padding: 10px 18px;
+  background: var(--arc-popup-bg); color: var(--arc-popup-text); border: var(--arc-popup-border);
+  border-radius: var(--arc-popup-radius); box-shadow: var(--arc-popup-shadow);
+  font-size: 14px; font-weight: 800; overflow-wrap: anywhere; pointer-events: none;
+}
+/* 保存状态和方案名只在预留宽度内更新，工具栏和卡片不随文字换行。 */
+.arc-scheme-library .scheme-modal .history-title-area { flex: 1 1 0; flex-wrap: nowrap }
+.arc-scheme-library .history-title-area h2, .arc-scheme-library .scheme-loaded-main .loaded-jump { flex: none; white-space: nowrap }
+.arc-scheme-library .history-title-area :is(.history-modal-desc,.scheme-header-message),
+.arc-scheme-library .scheme-loaded-main .loaded-description {
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.arc-scheme-library .history-title-area .scheme-header-message { margin: 0; color: var(--arc-yellow) !important; font-weight: 800 }
+.arc-scheme-library .scheme-modal .scheme-toolbar {
+  display: grid; grid-template-columns: minmax(0,1fr) 86px 112px 112px 112px 86px 72px;
+  align-items: center;
+  & .scheme-search { grid-area: 1 / 1; min-width: 0; width: 100%; max-width: none }
+  & .arc-selection-count {
+    grid-area: 1 / 1; justify-self: end; z-index: 1; margin-right: 12px;
+    color: #3e4145; font-size: 12px; font-weight: 700; pointer-events: none;
+  }
+  & .arc-selection-count + .scheme-search { padding-inline-end: 85px; text-overflow: ellipsis }
+  & > .save-btn, & > details > summary.save-btn {
+    box-sizing: border-box; width: 100%; height: 34px; text-align: center;
+    padding: 0 3px; line-height: 32px; white-space: nowrap;
+  }
+  & .scheme-toolbar-menu-panel .save-btn.batch-bdel { color: #ffbdb4 !important }
+}
+@media (max-width: 900px) {
+  .arc-scheme-library .scheme-modal .scheme-toolbar {
+    grid-template-columns: 1fr 1.2fr 1.2fr 1.2fr 1fr .8fr; gap: 6px;
+    & :is(.scheme-search,.arc-selection-count) { grid-column: 1 / -1 }
+  }
+}
+@media (max-width: 600px) {
+  .arc-scheme-library .scheme-modal .scheme-toolbar { grid-template-columns: repeat(3,minmax(0,1fr)) }
+}
+.arc-scheme-library .scheme-context-row .scheme-loaded-indicator { flex-wrap: nowrap; max-width: 72% }
+.arc-scheme-library .scheme-context-row .scheme-loaded-main { display: flex; align-items: center; white-space: nowrap }
+.arc-scheme-library.scheme-confirm-overlay .scheme-confirm { display: flex; flex-direction: column }
+.arc-scheme-library .scheme-confirm .scheme-confirm-msg {
+  overflow: auto; font-size: 15px; line-height: 1.7; white-space: pre-line; overflow-wrap: anywhere;
+}
+@media (max-width: 1024px) {
+  .arc-scheme-library .history-title-area:has(.scheme-header-message) .history-modal-desc { display: none }
+  .arc-scheme-library .scheme-modal .scheme-toolbar .save-btn { padding-inline: 9px; font-size: 12px }
+}
+:is(.arc-scheme-library,.arc-equip) :is(.history-modal-header,.scheme-confirm-title,.equip-picker-header) {
+  background: var(--arc-head) !important; border-bottom: var(--arc-edge) !important;
+  margin: 0 -20px 16px; padding: 14px 20px; gap: 12px; flex: none; color: #fff !important;
+}
+:is(.arc-scheme-library,.arc-equip) :is(.history-title-area h2,.scheme-confirm-title,.equip-picker-header h3,.equip-picker-header h2) {
+  font-size: 20px; font-style: italic; font-weight: 950; color: #fff !important; text-shadow: 0 2px #080809;
+}
+:is(.arc-scheme-library,.arc-equip) :is(.history-title-area h2,.equip-picker-header h3,.equip-picker-header h2)::before {
+  content: ''; display: inline-block; background: var(--arc-solid); width: 7px; height: 20px;
+  transform: skewX(-14deg); border-radius: 2px; margin-right: 8px; vertical-align: -2px;
+}
+.arc-scheme-library .history-modal-desc, .arc-equip .equip-picker-header > span { color: #ced0d4 !important }
+.arc-scheme-library .scheme-lib-tabs { border: none; border-radius: 25px; background: #101112; padding: 4px; gap: 3px }
+.arc-scheme-library .scheme-lib-tab {
+  padding: 7px 16px; color: #d3d6da !important; background: transparent !important; border: none !important; border-radius: 25px; font-weight: 850;
+}
+:is(.arc-scheme-library,.arc-equip) :is(.history-modal-close,.close-btn) {
+  width: 35px; height: 35px; border-radius: 50%; background: #141516 !important; color: #fff !important;
+  border: 1px solid #fff5 !important; font-size: 22px; flex: none; display: grid; place-content: center;
+}
+:is(.arc-scheme-library,.arc-equip) :is(.field-input,.search) {
+  border: var(--arc-panel-edge) !important; border-radius: 18px; background: white !important; color: #16181a !important; font-size: 13px;
+}
+:is(.arc-scheme-library,.arc-equip) :is(.save-btn,.card-btn,.batch-btn,.scheme-confirm-ok,.scheme-confirm-cancel,.order-btn,.picker-confirm,.picker-footer button,.chip) {
+  font-weight: 800; border-radius: 20px; padding: 6px 13px; line-height: 1.45;
+}
+.arc-equip :is(.picker-confirm,.picker-footer button,.chip),
+.arc-scheme-library :is(.scheme-confirm-ok,.scheme-confirm-cancel) {
+  color: #fff !important; background: #25272b !important; border: 1px solid #101113 !important; box-shadow: 0 2px #0a0b0c;
+}
+:is(.arc-scheme-library,.arc-equip) :is(.picker-confirm,.scheme-confirm-ok,.scheme-lib-tab.active,.chip.active,.history-modal-close:hover,.close-btn:hover,.chip:hover) {
+  background: var(--arc-solid) !important; color: #131416 !important;
+}
+.arc-scheme-library :is(.scheme-confirm-ok.danger,.scheme-confirm-cancel:hover) {
+  background: #fff1ec !important; border-color: #aa675e !important; box-shadow: 0 2px #a46a62; color: #a4271c !important;
+}
+.arc-scheme-library.scheme-confirm-overlay .scheme-confirm.danger { border-color: #08090a !important }
+.arc-scheme-library .scheme-confirm .scheme-confirm-ok.danger {
+  color: #fff !important; background: #ba3527 !important; border-color: #62120c !important;
+}
+.arc-scheme-library .scheme-confirm .scheme-confirm-ok.danger:hover { background: #cf3a2b !important }
+.arc-scheme-library :is(.scheme-confirm-msg,.scheme-meta,.dir-title,.scheme-stats,.scheme-time,.scheme-team,.bc-count,.scheme-breadcrumb,.scheme-lock,.scheme-loaded-main,.history-empty,.field-input,.scheme-lib-tab .tab-count) { color: #4b5057 !important }
+.arc-scheme-library :is(.scheme-confirm-hl,.scheme-name,.bc-seg.current,.batch-count) { color: #191a1d !important; font-weight: 900 }
+.arc-scheme-library .scheme-lib-tab:not(.active) .tab-count { color: #fff !important }
+.arc-scheme-library :is(.scheme-batch,.scheme-conflict-banner,.scheme-quarantine) {
+  border-radius: 15px; color: #222326 !important; background: #f9f9f6 !important; border: var(--arc-panel-edge) !important;
+}
+/* 浅底操作区只强调一个保存入口。依据已载入的方案判断，跨目录、搜索或保存中不切换主色。 */
+.arc-scheme-library .scheme-modal :is(.save-btn,.card-btn,.batch-btn,.order-btn,.loaded-clear) {
+  color: #373a40 !important; background: #eeefec !important; border: 1px solid #c5c6c3 !important;
+  box-shadow: 0 1px #c5c6c3;
+}
+.arc-scheme-library .scheme-modal .scheme-toolbar .save-btn {
+  background: #fffefa !important; border-color: #a4a6a5 !important; color: #242629 !important; box-shadow: 0 1px #9a9c9c;
+}
+.arc-scheme-library .scheme-modal .scheme-toolbar-menu-panel .save-btn {
+  background: #333539 !important; border-color: #5e6064 !important; color: #fff !important; box-shadow: none;
+}
+.arc-scheme-library .scheme-modal :is(.card-del,.batch-bdel) {
+  color: #a2362f !important; background: #fff8f5 !important; border-color: #e2c9c4 !important; box-shadow: 0 1px #e2c9c4;
+}
+.arc-scheme-library .scheme-modal .scheme-mine-panel:not(:has(.loaded-description)) .scheme-save-new,
+.arc-scheme-library .scheme-modal .scheme-mine-panel:has(.loaded-description) .scheme-update,
+.arc-scheme-library .scheme-modal .scheme-toolbar :is(.scheme-manage.active,.scheme-toolbar-menu[open] > summary),
+.arc-scheme-library .scheme-modal :is(.save-btn,.card-btn,.batch-btn,.order-btn):not(:disabled):is(:hover,:focus-visible) {
+  background: var(--arc-solid) !important; color: #151618 !important; border-color: #242629 !important; box-shadow: 0 2px #191a1c;
+}
+.arc-scheme-library .scheme-modal :is(.card-del,.batch-bdel,.loaded-clear):not(:disabled):is(:hover,:focus-visible) {
+  background: #ffe5de !important; color: #961e15 !important; border-color: #c66b61 !important; box-shadow: 0 1px #c66b61;
+}
+.arc-scheme-library .scheme-modal :is(.save-btn,.card-btn,.batch-btn,.order-btn):disabled { opacity: .55; cursor: not-allowed }
+.arc-scheme-library .scheme-modal .order-btn { display: grid; place-items: center; min-width: 28px; padding: 0; line-height: 1 }
+.arc-scheme-library .scheme-toolbar-menu-panel { padding: 12px }
+.arc-scheme-library .scheme-modal .scheme-toolbar-menu-panel .scheme-lock .lock-text { color: var(--arc-popup-text) !important }
+.arc-scheme-library .scheme-modal .scheme-toolbar-menu-panel .lock-track { background: #696c70 !important }
+.arc-scheme-library .scheme-modal .scheme-toolbar-menu-panel .scheme-lock.on .lock-text { color: var(--arc-yellow) !important }
+.arc-scheme-library .scheme-modal .scheme-toolbar-menu-panel .scheme-lock.on .lock-track { background: var(--arc-yellow) !important }
+.arc-scheme-library .scheme-modal .scheme-toolbar-menu-panel .scheme-lock.on .lock-knob { background: #1a1b1d !important }
+.arc-scheme-library .scheme-modal :is(.scheme-dir-card,.scheme-card) {
+  background: #fffefa !important; border: 2px solid #a7a8a5 !important; border-radius: 16px;
+  box-shadow: 0 1px #888a89; padding: 13px; color: #191a1c !important;
+}
+.arc-scheme-library .scheme-modal :is(.scheme-dir-card,.scheme-card):is(:hover,:focus-within) {
+  border-color: #3d4044 !important; box-shadow: 0 2px #3d4044;
+}
+.arc-scheme-library .scheme-modal :is(.scheme-dir-card,.scheme-card):is(.scheme-loaded,:has(.scheme-check:checked)) {
+  background: #fff8cd !important; border-color: #242629 !important; box-shadow: inset 4px 0 var(--arc-yellow), 0 2px #242629 !important;
+}
+.arc-scheme-library .scheme-modal .scheme-card.scheme-loaded .scheme-name { color: #191a1d !important }
+.arc-scheme-library .scheme-name { font-size: 15px }
+.arc-scheme-library .scheme-actions { gap: 6px; flex-wrap: wrap; padding-bottom: 2px }
+/* 整理只替换操作区，保留标题、队伍与前后卡片的位置。 */
+.arc-scheme-library .scheme-mine-panel :is(.scheme-card,.scheme-dir-card).manage {
+  flex-direction: column; align-items: stretch; padding-block: .36rem; gap: .26rem;
+  & .scheme-check-wrap { position: absolute; left: 14px; bottom: 8px; width: 44px; height: 32px; display: grid; align-content: center }
+  & .order-ctrls { flex-direction: row; align-items: center; justify-content: flex-end; margin-top: auto; gap: 6px }
+  & .order-btn { height: 29px; width: 48px }
+}
+.arc-scheme-library .scheme-mine-panel :is(.scheme-actions,.order-ctrls) { min-height: 32px }
+.arc-scheme-library .scheme-modal :is(.scheme-dir-card,.scheme-card) { min-width: 0 }
+.arc-scheme-library .scheme-actions { container-type: inline-size; gap: 4px }
+.arc-scheme-library .scheme-actions .card-btn {
+  font-size: 12px; padding: 5px clamp(1px,10cqi - 18.5px,10px);
+}
+.arc-scheme-library :is(.dir-tag,.scheme-cur-tag,.scheme-preset-tag) { border: 0 !important; padding: 3px 7px; border-radius: 8px; background: #222427 !important; color: var(--arc-yellow) !important }
+.arc-scheme-library :is(.loaded-jump,.bc-seg,.shared-scheme-hint,.lock-text) { color: #53575c !important }
+.arc-scheme-library .scheme-loaded-indicator .loaded-clear { border-radius: 18px }
+.arc-scheme-library .scheme-grid-wrap, .arc-equip .picker-items { scrollbar-width: thin; scrollbar-color: #8a8d91 transparent; overscroll-behavior: contain }
+.arc-scheme-library .scheme-grid-wrap { padding-bottom: 5px }
+.arc-scheme-library .scheme-confirm-msg { margin-top: 20px }
+.arc-equip .toolbar, .arc-equip .picker-footer { background: none !important; color: #151718 !important; padding-inline: 0 }
+.arc-equip .equip-picker-modal :is(.chip-group-label,.item-name,.item-placeholder,.empty-hint) { color: #17181a !important; font-weight: 800 }
+.arc-equip .equip-picker-modal .item-cell { background: #fffefa !important; color: #16181a !important; border: var(--arc-panel-edge) !important; border-radius: 15px }
+.arc-equip .equip-picker-modal .item-cell:is(.active,:hover:not(:disabled)) { background: #fff199 !important; border-color: #151618 !important; box-shadow: inset 0 -3px #0b0d0f23 }
+.arc-equip .selection-mark { background: #18191c !important; color: var(--arc-yellow) !important }
+.arc-equip .picker-footer { border-top: 1px solid #b8bab7 !important; padding-bottom: 0 }
+
+/* 右栏的五行是独立滚动区。根据可用高度分配行高，条目数不影响饼图和失衡区。 */
+.arc-breakdown:has(> .arc-composition) {
+  display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0;
+}
+.arc-breakdown .arc-info.arc-composition {
+  grid-template-rows: auto minmax(0,1fr) auto 13px auto auto;
+  height: 420px; min-height: 0; gap: 13px; padding-block: 14px;
+}
+.arc-composition .arc-pie-wrap {
+  container-type: size; width: 100%; height: 100%; min-height: 0;
+}
+.arc-composition .arc-pie {
+  flex: 0 0 auto; width: min(35cqw,94cqh,162px); max-width: none;
+}
+.arc-composition .arc-pie strong { font-size: clamp(12px,min(4.6cqw,13cqh),22px) }
+.arc-composition .arc-legend {
+  display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0;
+  overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none;
+  scroll-snap-type: y mandatory; touch-action: pan-y;
+}
+.arc-composition .arc-legend::-webkit-scrollbar { display: none }
+.arc-analysis .arc-legend button {
+  flex: 0 0 20%; min-height: 0; padding-block: 0; scroll-snap-align: start;
+  grid-template-columns: 9px minmax(0,1fr) auto 4em; gap: 5px;
+}
+.arc-composition .arc-legend button:first-child, .arc-composition .arc-legend > span { margin-top: auto }
+.arc-composition .arc-legend button:last-child, .arc-composition .arc-legend > span { margin-bottom: auto }
+.calc-arcade #flow-records .arc-legend button:focus-visible { outline-offset: -2px }
+.arc-composition .arc-legend button span { line-height: 1.1 }
+.arc-composition .arc-phases { min-height: 18px }
+@media (min-width: 1041px) {
+  .arc-analysis .arc-columns { min-height: 342px }
+  .arc-breakdown:has(> .arc-composition) { container: composition / size }
+  .arc-breakdown .arc-info.arc-composition { flex: 1; max-height: 430px; height: auto }
+}
+@container composition (height < 443px) {
+  .arc-breakdown .arc-info.arc-composition { padding-block: 9px; gap: 9px }
+}
+@container composition (height < 395px) {
+  .arc-breakdown .arc-info.arc-composition { padding-block: 7px; gap: 6px; grid-template-rows: auto minmax(0,1fr) auto 10px auto auto }
+  .arc-breakdown > header { min-height: 44px; padding-block: 4px }
+  .arc-composition .arc-track { height: 10px }
+  .arc-paper .arc-composition footer { padding-top: 6px }
+  .arc-composition .arc-switch button { padding-block: 5px }
+}
+@container (width < 355px) {
+  .arc-composition .arc-legend button { grid-template-columns: 7px minmax(0,1fr) auto 4em; gap: 3px; font-size: 11px }
+  .arc-composition .arc-pie { width: min(31cqw,90cqh) }
+}
+
+.calc-arcade #flow-records .arc-layer .sf-record-detail-status { flex: none }
+.calc-arcade #flow-records .arc-layer .sf-rec-rename-input { width: auto; flex: 1; height: 27px }
+.calc-arcade #flow-records .arc-inspected .arc-row { align-items: center; gap: 7px }
+.calc-arcade #flow-records .arc-inspected > .arc-row .arc-skill b { white-space: normal }
+.calc-arcade #flow-records .arc-inspected .arc-row > strong { flex: none; font-weight: 950 }
+.calc-arcade #flow-records .arc-inspected .arc-hit {
+  padding: 13px 15px; gap: 12px; background: #fffefa; border: var(--arc-panel-edge);
+  border-radius: 16px; box-shadow: var(--arc-panel-shadow);
+}
+.calc-arcade #flow-records .arc-hit .arc-btn { font-size: 12px; padding: 6px 12px; min-height: 30px }
+.calc-arcade #flow-records .arc-layer .arc-inspected { padding: 0 }
+.calc-arcade #flow-records .arc-layer .arc-inspected .calculator-avatar { width: 32px; height: 32px }
+.arc-scheme-library .history-modal-header .history-title-area .history-modal-desc { color: #d8d9db !important }
+@media (max-width: 1420px) {
+  .arc-team > .arc-row > .arc-key { gap: 0 6px }
+  .arc-team > .arc-row > .arc-key span { font-size: 11px; gap: 3px }
+}
+@media (max-width: 1040px) {
+  .calc-arcade #flow-records .fixed-comparison { grid-template-columns: minmax(0,1fr); height: max(445px,calc(100dvh - 266px)) }
+  .calc-arcade #flow-records .arc-trial-switch { display: inline-flex }
+  .calc-arcade #flow-records .fixed-comparison.trial-show-report .arc-trial-setup,
+  .calc-arcade #flow-records .fixed-comparison:not(.trial-show-report) .comparison-report,
+  .calc-arcade #flow-records .fixed-comparison .arc-trial-empty { display: none }
+  .calc-arcade #flow-records .sf-rec-panel:not(#flow-damage) { min-height: 400px; max-height: none }
+  .calc-arcade #flow-records .sf-record-compare .arc-differences { max-height: 65dvh }
+  .calc-arcade #flow-records .arc-layer .sf-rec-row { min-width: 0; padding: 12px }
+  .calc-arcade #flow-records .sf-rec-row-head { flex-wrap: wrap; gap: 8px 6px }
+  .calc-arcade #flow-records .sf-rec-name-cell { flex: 1 1 calc(100% - 65px); flex-wrap: wrap; align-items: center; gap: 5px }
+  .calc-arcade #flow-records .sf-rec-time { margin-left: 4px }
+  .calc-arcade #flow-records .sf-rec-total { margin-left: auto }
+  .calc-arcade #flow-records .sf-rec-delta { flex: 0 0 auto; min-width: 30px }
+  .calc-arcade #flow-records .sf-rec-actions { margin-left: auto }
+  .calc-arcade #flow-records .sf-rec-actions:has(.sf-rec-locked) { margin: 0 }
+}
+@media (max-width: 720px) {
+  .arc-ranking > header { align-items: center; gap: 4px; padding: 7px 10px }
+  .arc-ranking > header h3 { gap: 5px; font-size: 14px }
+  .arc-ranking .arc-switch { min-width: 0; overflow-x: auto; max-width: 48vw; scrollbar-width: none }
+  .arc-ranking .arc-switch button { flex: none; font-size: 11px; padding: 5px 7px }
+  .arc-ranking .arc-filter { font-size: 11px; justify-content: flex-start }
+  .arc-team > .arc-row { flex-wrap: nowrap; gap: 3px }
+  .arc-analysis .arc-buff-open { font-size: 11px; padding: 6px 8px; gap: 3px }
+  .arc-team .arc-row h3 { font-size: 14px }
+  .arc-team .arc-switch button { font-size: 11px; padding: 5px }
+  .arc-composition .arc-legend button { grid-template-columns: 7px minmax(0,1fr) auto 4em; gap: 3px; font-size: 11px }
+  .arc-breakdown .arc-info.arc-composition { height: 395px; gap: 10px; padding-block: 12px }
+  .arc-composition .arc-pie { width: min(31cqw,135px) }
+  .arc-composition .arc-pie strong { font-size: clamp(11px,3.7cqw,19px) }
+  .calc-arcade #flow-records .arc-layer:is([data-kind="wide"],[data-kind="drawer"]) { width: 100vw; border-radius: 0 }
+  .calc-arcade #flow-records .arc-layer-head { gap: 8px; min-height: 54px; padding: 10px 12px }
+  .calc-arcade #flow-records .arc-layer-head h3,
+  .calc-arcade #flow-records :is(.comparison-head,.sf-record-compare) > h4 { font-size: 16px; gap: 6px }
+  .calc-arcade #flow-records .arc-layer-head button.arc-dismiss, .arc-layer-head h3 > span { width: 30px; height: 30px }
+  .calc-arcade #flow-records .arc-layer .arc-layer-head select { font-size: 12px }
+  .calc-arcade #flow-records .arc-layer .arc-layer-content,
+  .calc-arcade #flow-records .arc-layer[data-kind="wide"] > .arc-layer-content { padding: 12px }
+  .calc-arcade #flow-records .arc-layer-foot { padding: 9px 12px }
+  .calc-arcade #flow-records .arc-layer .arc-tabs { gap: 5px; padding-bottom: 10px }
+  .calc-arcade #flow-records .arc-layer .arc-tabs button { font-size: 12px; padding: 6px 10px }
+  .calc-arcade #flow-records .arc-layer .arc-tabs > b { flex-basis: 100%; font-size: 13px }
+  .calc-arcade #flow-records .arc-buffs { gap: 10px }
+  .calc-arcade #flow-records .arc-layer-head .buff-tally { font-size: 11px }
+  .calc-arcade #flow-records .arc-buffs .buff-controls { gap: 4px }
+  .calc-arcade #flow-records .arc-buffs .buff-heading, .calc-arcade #flow-records .arc-buffs .buff-tabs { gap: 5px }
+  .calc-arcade #flow-records .arc-buffs .buff-tabs button { font-size: 12px; padding: 6px 9px }
+  .calc-arcade #flow-records .arc-buffs .buff-filter-label { width: 2.25em; font-size: 12px }
+  .calc-arcade #flow-records .arc-buffs .buff-select-all { min-height: 34px; font-size: 12px; padding: 0 10px }
+  .calc-arcade #flow-records .arc-buffs .buff-heading select { font-size: 12px; padding: 7px 27px 7px 8px }
+  .calc-arcade #flow-records .arc-buffs :is(.buff-placeholder,.buff-summary) { padding: 10px 12px }
+  .calc-arcade #flow-records .arc-buffs .buff-summary-head b { font-size: 13px }
+  .arc-tip-guide { gap: 8px 10px }
+  .calc-arcade #flow-records .arc-buffs h4 { font-size: 15px }
+  .arc-table, .arc-table tbody { display: block }
+  .arc-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  .arc-table tr { display: grid; align-items: center; gap: 6px; grid-template-columns: 1fr 1.5fr 1fr; padding: 10px 12px; border-bottom: 1px solid var(--arc-rule) }
+  .arc-table tr td, .arc-table tr td:first-child { padding: 0; min-width: 0; border: 0; font-size: 12px; text-align: center }
+  .arc-table tr td:first-child { grid-column: 1/3; text-align: left }
+  .arc-table tr td:last-child { grid-column: 3; grid-row: 1; justify-self: end }
+  .arc-table tr td:nth-child(2)::before { content: '生效次数' }
+  .arc-table tr td:nth-child(3)::before { content: '覆盖伤害' }
+  .arc-table tr td:nth-child(4)::before { content: '覆盖率' }
+  .arc-table tr td::before { display: block; font-size: 11px; color: #62666d }
+  .arc-receipt { padding: 11px 13px; min-height: 149px; gap: 6px; font-size: 12px }
+  .arc-receipt .arc-row b { font-size: 13px }
+  .arc-receipt .arc-row small { display: none }
+  .arc-receipt .arc-delta { gap: 5px; font-size: 11px }
+  .arc-receipt .arc-delta b { font-size: clamp(17px,5vw,22px) }
+  .arc-receipt .arc-delta span { font-size: 13px }
+  .calc-arcade #flow-records .arc-explain { font-size: 12px }
+  .calc-arcade #flow-records .sf-record-compare > :not(h4) { margin-inline: 12px }
+  .calc-arcade #flow-records .sf-record-selectors { grid-template-columns: minmax(0,1fr) auto; gap: 9px }
+  .calc-arcade #flow-records .sf-record-selectors label { grid-column: 1; font-size: 12px; gap: 5px }
+  .calc-arcade #flow-records .sf-record-selectors button { grid-column: 2; grid-row: 1/3; padding: 6px 10px; min-height: 36px }
+  .calc-arcade #flow-records .sf-record-compare .sf-record-selectors select { font-size: 12px; padding: 7px }
+  .calc-arcade #flow-records .sf-record-total { padding: 12px; gap: 5px 8px; font-size: 12px }
+  .calc-arcade #flow-records .sf-record-total strong { font-size: clamp(14px,4.1vw,23px); overflow-wrap: anywhere }
+  .calc-arcade #flow-records .sf-record-total span { font-size: 14px }
+  .calc-arcade #flow-records .sf-record-compare .sf-record-toolbar { gap: 8px }
+  .calc-arcade #flow-records .sf-record-compare :is(.sf-record-toolbar,.sf-record-view-tabs) button { font-size: 12px; padding-inline: 9px }
+  .calc-arcade #flow-records .sf-record-toolbar label { font-size: 12px }
+  .calc-arcade #flow-records .comparison-head, .calc-arcade #flow-records .sf-record-compare > h4 { padding: 10px 12px; gap: 5px }
+  .calc-arcade #flow-records .comparison-head > h4 { flex-basis: 100%; margin-bottom: 5px }
+  .calc-arcade #flow-records .comparison-head > h4 > svg { width: 29px; height: 29px; padding: 5px }
+  .calc-arcade #flow-records .fixed-comparison { height: max(480px,calc(100dvh - 296px)) }
+  .calc-arcade #flow-records .fixed-comparison .comparison-controls { padding: 12px; gap: 10px }
+  .calc-arcade #flow-records .fixed-comparison .comparison-controls > label { min-width: 0 }
+  .calc-arcade #flow-records .fixed-comparison .comparison-controls > label:nth-child(3) { flex-basis: 50% }
+  .calc-arcade #flow-records .fixed-comparison .comparison-actions { font-size: 12px; gap: 6px; padding: 10px 8px }
+  .calc-arcade #flow-records .fixed-comparison .comparison-report { padding-inline: 10px }
+  .calc-arcade #flow-records .fixed-comparison :is(.comparison-head,.comparison-actions,.result-card,.comparison-controls) button:not(.zone-display-item,.arc-dismiss,.arc-btn,.info-tip-dot) { font-size: 12px; padding: 6px 10px }
+  .calc-arcade #flow-records .fixed-comparison .result-card { padding: 12px; gap: 7px }
+  .calc-arcade #flow-records .result-head { flex-wrap: wrap }
+  .calc-arcade #flow-records .flow-calculation-detail .arc-tabs { top: -12px }
+  .arc-scheme-library.history-modal-overlay, .arc-equip.equip-picker-overlay { padding: 6px }
+  .arc-scheme-library .history-modal.scheme-modal, .arc-equip .equip-picker-modal { width: 100%; height: 97dvh; max-height: 97dvh; padding: 0 12px 12px }
+  :is(.arc-scheme-library,.arc-equip) :is(.history-modal-header,.equip-picker-header) { margin-inline: -12px; padding: 10px 12px; flex-wrap: wrap; gap: 8px; margin-bottom: 10px }
+  .arc-scheme-library .history-modal-header .history-title-area { display: grid; grid-template-rows: auto 18px; min-width: 0; gap: 3px }
+  .arc-scheme-library .history-modal-header .history-title-area .history-modal-desc { font-size: 10px; margin: 0 }
+  .arc-scheme-library .scheme-lib-tabs { order: 3; flex-basis: 100%; justify-content: space-around }
+  .arc-scheme-library .scheme-lib-tab { flex: 1; font-size: 12px }
+  .arc-scheme-library .scheme-modal .scheme-toolbar .scheme-search { flex-basis: 100%; max-width: none }
+  .arc-scheme-library .scheme-modal .save-btn { padding: 6px 9px; font-size: 12px }
+  .arc-scheme-library .scheme-context-row .scheme-loaded-indicator { flex-basis: 100%; max-width: 100% }
+}
+@media (max-width: 540px) {
+  .arc-scheme-library .scheme-modal .scheme-toolbar .save-btn { padding-inline: 4px; text-align: center }
+  .arc-scheme-library .scheme-loaded-main :is(.loaded-label,.loaded-folder) { display: none }
+  .arc-scheme-library .scheme-loaded-indicator .loaded-clear { padding-inline: 7px; font-size: 12px }
+}
+@media (max-width: 380px) {
+  .calc-arcade #flow-records .arc-buffs .buff-tabs { gap: 4px }
+  .calc-arcade #flow-records .arc-buffs .buff-tabs button { font-size: 11px; padding-inline: 6px }
+  .arc-ranking > header h3 span { display: none }
+  .arc-ranking .arc-switch { max-width: 54vw }
+  .arc-analysis .arc-buff-open svg { display: none }
+  .arc-team .arc-switch button { font-size: 10px; padding-inline: 3px }
+  .arc-team .arc-row h3 { font-size: 12px }
+  .arc-ranking .arc-filter { gap: 3px }
+  .arc-breakdown .arc-composition > .arc-row:first-child { gap: 4px }
+  .arc-composition .arc-row .arc-switch button { font-size: 10px; padding-inline: 4px }
+  .arc-breakdown .merge-small { font-size: 11px; gap: 3px }
+  .arc-breakdown .arc-composition .arc-legend button { grid-template-columns: 6px minmax(0,1fr) auto 3.9em; gap: 2px; font-size: 10px }
+}
+
+.calc-arcade #flow-records .sf-rec-block-head, .calc-arcade #flow-records .sf-rec-empty {
+  margin: var(--arc-pad); padding: 16px 18px; background: var(--arc-head) !important; color: white !important; border: var(--arc-edge); border-radius: 18px;
+}
+.calc-arcade #flow-records .sf-rec-empty { margin-top: 0 }
+.calc-arcade #flow-records .sf-rec-block-head :is(.sf-stats-hint,h4) { color: white !important }
+.calc-arcade #flow-records .sf-rec-block-actions .mini-btn { color: #111214 !important; background: var(--arc-solid) !important; border-radius: 18px }
+.calc-arcade #flow-records .comparison-head h4:focus { outline: none; box-shadow: none }
+.calc-arcade #flow-records .arc-dismiss:focus-visible { outline-color: var(--arc-yellow) }
+
+.arc-layer-foot .arc-record-error { color: #a4271c }
+@media (max-width: 359px) {
+  .arc-rank-scroll .arc-rank-row, .arc-analysis .arc-rank-scroll button.arc-rank-row {
+    grid-template-columns: minmax(0,1fr) 21px 69px 37px 37px;
+    padding-inline: 5px; gap: 3px; font-size: 10px;
+  }
+}
+
+/* 选择器共用浏览器的键盘、定位和弹层行为。整枚流程胶囊都是点击区。 */
+.calc-arcade #flow-records .arc-flow-picker {
+  padding: 0; gap: 0; isolation: isolate;
+}
+.calc-arcade #flow-records .arc-flow-picker svg { position: absolute; z-index: 1; left: 12px }
+.calc-arcade #flow-records .arc-flow-picker svg:last-child { left: auto; right: 11px }
+.calc-arcade #flow-records .arc-flow-picker select {
+  align-self: stretch; min-width: 124px; max-width: min(18vw,245px); padding: 0 32px 0 38px;
+  background: transparent !important; border-radius: inherit; outline: none; box-shadow: none; font-weight: 850;
+}
+.calc-arcade #flow-records .arc-flow-picker:focus-within,
+.calc-arcade #flow-records .arc-flow-picker:has(select:open) {
+  border-color: var(--arc-yellow); box-shadow: 0 2px #080909,inset 0 0 0 1px #121314;
+}
+.calc-arcade #flow-records :is(.arc-layer,.sf-record-compare,.fixed-comparison) select:is(:hover,:focus-visible,:open) {
+  outline: none; box-shadow: 0 0 0 2px var(--arc-yellow),0 0 0 3px #18191b;
+}
+@supports (appearance: base-select) {
+  .calc-arcade #flow-records select {
+    align-items: center; white-space: nowrap; overflow: hidden; line-height: 1.4;
+  }
+  .calc-arcade #flow-records select::picker-icon { margin-left: 6px }
+  .calc-arcade #flow-records .arc-flow-picker select::picker-icon { display: none }
+}
+.calc-arcade #flow-records input[type="checkbox"], .arc-scheme-library .scheme-check {
+  appearance: none; flex: none; width: 15px; height: 15px; margin: 0 3px 0 0;
+  border: 2px solid #242629; border-radius: 5px; background: #fffefa; vertical-align: -2px;
+}
+.calc-arcade #flow-records input[type="checkbox"]:checked, .arc-scheme-library .scheme-check:checked {
+  background: #1a1b1e center/13px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 8l4 4 8-9' fill='none' stroke='%23ffe425' stroke-width='3'/%3E%3C/svg%3E");
+}
+@media (forced-colors: active) {
+  .calc-arcade #flow-records input[type="checkbox"], .arc-scheme-library .scheme-check { appearance: auto }
+}
+@media (max-width: 720px) {
+  .calc-arcade #flow-records .arc-flow-picker select { min-width: 0; width: 100%; max-width: 100%; padding: 0 6px; text-align: center }
+}
+
+/* 逐段明细：流程位置、状态、单次与合计分层显示。 */
+.arc-hit .arc-hit-meta { justify-content: flex-start; font-size: 12px; font-weight: 800 }
+.arc-hit-meta b {
+  margin-right: auto; padding: 4px 10px; border-radius: 9px; background: #202225;
+  color: var(--arc-yellow); font-size: 13px; font-weight: 900;
+}
+.arc-phase-tag { padding: 3px 8px; border-radius: 12px; background: #e3e4df; color: #36383a }
+.arc-phase-tag.stagger { color: #912908; background: #ffdfce }
+.arc-hit-math { font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums }
+.calc-arcade #flow-records .arc-hit-math strong { font: italic 20px/1.25 var(--arc-display); color: #121315 }
+.arc-hit-actions { border-top: 1px solid var(--arc-rule); padding-top: 9px; font-size: 12px; color: var(--arc-secondary); font-weight: 700 }
+.arc-hit-actions > span::before { content: ''; display: inline-block; width: 6px; height: 6px; background: #777c81; transform: skew(-14deg); margin: 0 6px 1px 1px }
+.arc-hit-actions .exception::before { background: #f3921e }
+.calc-arcade #flow-records .arc-hit-actions .arc-btn:hover { color: #141517; background: var(--arc-solid); filter: none }
+
+/* 次级面板统一深色轮廓，细线仅分隔面板内的数据行。 */
+.calc-arcade #flow-records :is(.arc-layer,.sf-record-compare,.fixed-comparison) { font-weight: 650 }
+.calc-arcade #flow-records :is(.sf-record-single-heading,.sf-record-single-average,.sf-record-count-summary dt,.sf-rec-total,.arc-table td,.sf-cross-scroll td,.sf-record-diff-scroll td,.result-numbers,.comparison-row,.comparison-actions) {
+  font-weight: 750; font-variant-numeric: tabular-nums;
+}
+.calc-arcade #flow-records :is(.sf-record-single-heading,.result-head,.arc-buffs,.sf-cross,.arc-trial-details,.flow-calculation-detail) :is(h4,h5) {
+  margin-block: 0 8px; font-size: 16px; font-weight: 900; font-style: italic;
+}
+.calc-arcade #flow-records :is(.arc-table,.sf-record-diff-scroll,.sf-cross-scroll) thead th {
+  background: var(--arc-head); color: white; font-weight: 850;
+}
+.calc-arcade #flow-records :is(.arc-table,.sf-record-diff-scroll table,.sf-cross-scroll table) tbody tr:nth-child(even):not(:hover,.arc-chosen) { background: #18191b06 }
+.calc-arcade #flow-records .sf-record-single-skill .sf-record-diff-scroll { border: 0; border-radius: 10px }
+.calc-arcade #flow-records .sf-record-single-heading > :first-child { font-weight: 900 }
+.calc-arcade #flow-records .sf-record-single-average { background: #f0eee4; border-radius: 9px; padding: 9px 12px }
+.calc-arcade #flow-records .sf-record-count-summary dd strong { font: italic 19px var(--arc-display) }
+.calc-arcade #flow-records .sf-rec-row .sf-rec-num { font: italic 13px var(--arc-display) }
+.calc-arcade #flow-records .sf-rec-row .sf-rec-total { font: 15px var(--arc-display) }
+.calc-arcade #flow-records .arc-layer .sf-rec-row.is-selected .sf-rec-current-badge { color: var(--arc-yellow) !important }
+.calc-arcade #flow-records .arc-layer .sf-rec-agent-chip { border: 1px solid #292b2d !important; background: #fffefa !important }
+.calc-arcade #flow-records .arc-layer .sf-rec-agent-chip:is(.is-active,:hover) { background: #1d1f21 !important; color: var(--arc-yellow) !important }
+.calc-arcade #flow-records :is(.arc-layer .arc-tabs,.fixed-comparison .comparison-actions,.sf-record-toolbar,.sf-record-view-tabs) button[aria-pressed="true"] { font-weight: 900 }
+.calc-arcade #flow-records .result-card.arc-baseline { background: linear-gradient(115deg,#fff8c2,#fffefa 75%); box-shadow: inset 5px 0 var(--arc-yellow),var(--arc-panel-shadow) }
+.calc-arcade #flow-records .arc-baseline .result-head span:last-child { background: #191a1c; color: var(--arc-yellow); font-weight: 850 }
+.calc-arcade #flow-records .comparison-row { background: #edece6; border-radius: 12px }
+.calc-arcade #flow-records .comparison-row strong { font-size: 14px }
+.calc-arcade #flow-records .arc-layer :is(.report-context,.report-breakdown,.event-list) { font-weight: 650 }
+.calc-arcade #flow-records .arc-layer :is(.report-context,.report-breakdown) > p { margin: 8px 0; line-height: 1.7 }
+.calc-arcade #flow-records .arc-layer :is(.report-context,.report-breakdown,.event-list) > ul,
+.calc-arcade #flow-records .arc-layer .event-list ul {
+  background: #fffefa; border: var(--arc-panel-edge); border-radius: 15px; padding: 0 12px;
+}
+.calc-arcade #flow-records .arc-layer .event-list > li > strong { font-size: 16px; font-weight: 900 }
+.calc-arcade #flow-records .arc-layer .event-list ul b { display: block; font-size: 14px }
+.calc-arcade #flow-records .arc-layer .event-list ul span { min-width: 0; font-size: 12px; color: var(--arc-secondary); overflow-wrap: anywhere }
+.calc-arcade #flow-records .arc-layer .event-list ul strong { color: var(--arc-ink); font-weight: 950 }
+.calc-arcade #flow-records .flow-calculation-detail .zone-display-item { text-align: left; white-space: normal; overflow-wrap: anywhere }
+.calc-arcade #flow-records .flow-calculation-detail :is(.zone-display-label,.pipeline-stage-kind,.formula-aligned-term-label,.calculation-multiplier dt) { font-weight: 750 }
+.calc-arcade #flow-records .flow-calculation-detail :is(.zone-display-val,.pipeline-stage-value,.calculation-multiplier dd) { font-weight: 900; font-variant-numeric: tabular-nums }
+.calc-arcade #flow-records .flow-calculation-detail .pipeline-stage-list { border: var(--arc-panel-edge); overflow: hidden; padding: 0 }
+.calc-arcade #flow-records .pipeline-stage { padding: 9px 12px; font-weight: 700 }
+.calc-arcade #flow-records .flow-calculation-detail .result-section-title { text-shadow: none; font-size: 17px; font-weight: 950; margin-block: 14px 9px }
+.calc-arcade #flow-records .flow-calculation-detail .formula-block { width: 100%; max-width: 100%; overflow-x: auto }
+.calc-arcade #flow-records .flow-calculation-detail :is(.result-subtotal,.result-total) {
+  background: #ffef90; color: #141517 !important; border: 0; padding: 8px 12px; margin-top: 8px; border-radius: 9px; font-weight: 900;
+}
+.calc-arcade #flow-records .flow-calculation-detail .stat-value { font-weight: 800 }
+.calc-arcade #flow-records .arc-layer[data-kind="confirm"] .arc-layer-content p { font-weight: 750; line-height: 1.7; overflow-wrap: anywhere; margin: 0 }
+.arc-scheme-library :is(.scheme-team-member,.scheme-time,.scheme-stats,.scheme-confirm-msg,.scheme-breadcrumb,.scheme-loaded-main),
+.arc-equip :is(.picker-footer,.item-name,.chip-group-label) { font-weight: 700 }
+.arc-scheme-library .scheme-confirm-title { font-weight: 950 }
+.arc-scheme-library .scheme-name { font-weight: 900 }
+.arc-equip .equip-picker-modal .item-cell.active { box-shadow: inset 0 -4px #ffc800 }
+.arc-equip .equip-picker-modal .item-cell:disabled { opacity: .58 }
+body:has(.calc-arcade [data-section="stat"]) :is(.stat-value-tip,.info-tip) :is(.tip-title,.tip-label,.info-tip-title) { font-weight: 850 }
+body:has(.calc-arcade [data-section="stat"]) :is(.stat-value-tip,.info-tip) :is(.tip-items li,.info-tip-text) { font-weight: 600 }
+
+/* 浅色主题也保持统计区内的控件边线、文字和按钮对比度。 */
+.calc-arcade #flow-records :is(.arc-layer,.sf-record-compare,.fixed-comparison) :is(select,input[type="number"],input[type="text"]),
+.arc-scheme-library .scheme-modal .field-input, .arc-equip .equip-picker-modal .search {
+  border-color: #242629 !important; color: #151618 !important; background: #fffefa !important;
+  font-weight: 750; caret-color: #191a1c;
+}
+.calc-arcade #flow-records .arc-layer .arc-layer-head select {
+  background: #111214 !important; color: var(--arc-yellow) !important; border-color: #686b70 !important;
+}
+.arc-equip .equip-picker-modal .equip-picker-header .close-btn,
+.arc-scheme-library .scheme-modal .history-modal-close {
+  color: #fff !important; background: #101113 !important; font-weight: 850;
+}
+.arc-equip .equip-picker-modal .equip-picker-header .close-btn:hover,
+.arc-scheme-library .scheme-modal .history-modal-close:hover {
+  background: var(--arc-yellow) !important; color: #121314 !important;
+}
+.arc-equip .equip-picker-modal .toolbar .chip:not(.active,:hover) {
+  background: #fffefa !important; color: #202124 !important; border: 1px solid #17181a !important;
+}
+.arc-scheme-library .scheme-modal .scheme-loaded-indicator .loaded-jump { color: #1d1f21 !important; font-weight: 850; text-decoration-color: #d1a900 }
+.calc-arcade #flow-records .arc-layer :is(.arc-layer-meta,.arc-layer-foot,.arc-explain,.arc-table small),
+.calc-arcade #flow-records .sf-record-hint { font-weight: 650 }
+.calc-arcade #flow-records .arc-layer .arc-table small { color: #50535a }
+@media (max-width: 720px) {
+  .calc-arcade #flow-records .arc-inspected .arc-hit { padding: 10px; gap: 10px }
+  .calc-arcade #flow-records .arc-hit-math strong { font-size: 17px }
+  .arc-hit-math { font-size: 12px }
+  .arc-hit-meta b { font-size: 12px; padding-inline: 7px }
+  .calc-arcade #flow-records .comparison-row label { min-width: 0; max-width: 100% }
+  .calc-arcade #flow-records .comparison-row label select { max-width: 34vw }
+}
+
+/* 影画和流程共用一个位置，取消勾选后其余影画不移位。 */
+.calc-arcade #flow-records .fixed-comparison .comparison-controls .arc-rank-choice select {
+  display: flex; width: 100%; min-width: 0; padding: 7px; border: 0; border-radius: 0;
+  font-size: 12px; justify-content: space-between; box-shadow: none; background: transparent !important;
+}
+.calc-arcade #flow-records .arc-rank-choice select:disabled { opacity: .45 }
+.calc-arcade #flow-records .arc-rank-choice:has(select.notice) { border-color: #b33317 }
+.calc-arcade #flow-records .arc-rank-choice:has(select:not(:disabled):hover, :focus-visible, select:open) { box-shadow: 0 0 0 2px #ffdb18,0 0 0 3px #17181b }
+.rank-selector h5 small { font: 650 12px "Microsoft YaHei",sans-serif; color: #62666b; margin-left: 6px }
+.calc-arcade #flow-records .arc-trial-setup { container: trial / inline-size }
+.calc-arcade #flow-records .comparison-controls > label { min-width: 0; white-space: nowrap }
+.calc-arcade #flow-records .comparison-affix-options { display: grid; grid-template-columns: 1fr auto; gap: 12px 8px; align-items: center }
+.calc-arcade #flow-records .comparison-affix-options label { white-space: nowrap }
+.calc-arcade #flow-records .comparison-affix-options > label:first-child { grid-area: 1/1; align-self: start }
+.calc-arcade #flow-records .comparison-affix-options .arc-solver-btn {
+  grid-area: 1/2; justify-self: end; display: flex; align-items: center; gap: 5px;
+}
+.calc-arcade #flow-records .comparison-affix-options .arc-solver-btn svg { color: inherit }
+.calc-arcade #flow-records .comparison-affix-options .arc-solver-btn:hover svg { color: #18191b }
+.comparison-affix-options .notice { grid-column: 1/-1 }
+.calc-arcade #flow-records .fixed-comparison .comparison-affix-options input[type="number"] { width: 78px; max-width: 78px; padding-inline: 8px }
+.calc-arcade #flow-records .comparison-affix-options .arc-layer { width: min(600px,96vw) }
+.comparison-affix-options .solver-preset { display: block; color: #55585d; font-weight: 750 }
+.comparison-affix-options .mode-guidance { margin-block: 14px; padding: 14px; border-radius: 14px; background: #fff2ae }
+.calc-arcade #flow-records .comparison-affix-options .report-breakdown { margin-bottom: 0; font-size: 13px; color: var(--arc-secondary) }
+@container trial (min-width: 805px) {
+  .arc-rank-options { grid-template-columns: repeat(7,minmax(0,1fr)) }
+}
+@container trial (max-width: 398px) {
+  .arc-rank-options { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px }
+  .rank-selector h5 small { display: none }
+  .calc-arcade #flow-records .comparison-affix-options label:not(:first-child) { flex-direction: column; align-items: stretch; gap: 4px }
+  .calc-arcade #flow-records .comparison-affix-options { grid-template-columns: 1fr 1fr }
+  .calc-arcade #flow-records .comparison-affix-options label { font-size: 12px }
+}
+@media (min-width: 721px) and (max-height: 928px) {
+  .calc-arcade #flow-records .fixed-comparison { margin-block: 12px 16px }
+  .calc-arcade #flow-records .fixed-comparison .comparison-head { padding-block: 7px }
+  .calc-arcade #flow-records .comparison-controls { padding: 12px 14px; gap: 9px }
+  .calc-arcade #flow-records .comparison-controls > label { flex-direction: row; align-items: center }
+  .calc-arcade #flow-records .comparison-controls > label select { flex: 1 }
+  .calc-arcade #flow-records .rank-selector { padding: 8px 0 2px; gap: 8px }
+  .calc-arcade #flow-records .rank-selector label { padding: 4px }
+  .calc-arcade #flow-records .comparison-affix-options { padding-block: 8px 0; gap: 7px }
+  .calc-arcade #flow-records .arc-trial-setup > .comparison-actions { padding: 8px 14px }
+}
+
+@container trial (min-width: 399px) {
+  .calc-arcade #flow-records .comparison-affix-options {
+    grid-template-columns: auto 1fr auto;
+  }
+  .comparison-affix-options label:nth-of-type(2) { grid-area: 2/1/3/3 }
+  .comparison-affix-options label:nth-of-type(3) { grid-area: 2/3 }
+  .calc-arcade #flow-records .comparison-affix-options .arc-solver-btn { grid-area: 1/3 }
+  .comparison-affix-options .notice { grid-area: 1/2; font-weight: 750; font-size: 12px }
+}
+.calc-arcade #flow-records .fixed-comparison .comparison-affix-options input[aria-invalid="true"] { border-color: #ae3a1d !important }
+@media (min-width: 721px) and (max-height: 760px) {
+  .calc-arcade #flow-records .comparison-controls { padding-block: 8px; gap: 6px }
+  .calc-arcade #flow-records .fixed-comparison .comparison-controls select { padding-block: 4px }
+  .calc-arcade #flow-records .fixed-comparison .comparison-controls .arc-rank-choice select { padding-block: 4px }
+  .calc-arcade #flow-records .comparison-affix-options { padding-top: 5px; gap: 5px }
+  .calc-arcade #flow-records .rank-selector { padding-block: 4px 0; gap: 6px }
+}
+@container trial (min-width: 335px) and (max-width: 398px) {
+  .arc-rank-options { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px }
+  .calc-arcade #flow-records .fixed-comparison .comparison-controls .arc-rank-choice select { padding-inline: 4px; font-size: 11px }
+}
+
+/* 音擎与影画共用卡片的标题、选中色和间距。 */
+.arc-engine-setup { display:flex; flex-wrap:wrap; width:100%; gap:12px; align-items:center; border-top:1px solid var(--arc-rule); padding-block:6px 3px }
+.calc-arcade #flow-records .arc-engine-setup h5 { margin:0 auto 0 0; font-size:16px; font-weight:950; font-style:italic }
+.arc-engine-setup h5 small { font:650 12px "Microsoft YaHei",sans-serif; color:#62666b; margin-left:6px }
+.arc-engine-grid,.arc-refine-grid { display:grid; width:100%; gap:10px; grid-template-columns:repeat(2,minmax(0,1fr)) }
+.arc-refine-grid { grid-template-columns:repeat(5,minmax(0,1fr)) }
+.arc-engine-card,.arc-refine-grid > div { border:2px solid #161719; box-shadow:0 2px #161719; border-radius:14px; overflow:hidden; background:#fffefa }
+.arc-engine-name { display:flex; gap:6px; align-items:center; min-width:0; font-weight:750; white-space:nowrap }
+.arc-engine-name strong { font-weight:950; overflow:hidden; text-overflow:ellipsis }
+.arc-engine-name img,.arc-engine-name .calculator-avatar { width:26px; height:26px; border-radius:50%; flex:none; background:#252629 }
+.arc-engine-card .arc-engine-name,.arc-refine-grid strong { background:var(--arc-solid); border-bottom:1px solid #191a1c; padding:6px 8px }
+.calc-arcade #flow-records .fixed-comparison .arc-engine-name button { margin-left:auto; padding:0; min-width:23px; width:23px; min-height:23px; height:23px; font-size:17px; box-shadow:none }
+.calc-arcade #flow-records .arc-engine-card label { display:flex; padding:2px 9px; white-space:nowrap; color:#505359; font-size:12px; font-weight:800 }
+.arc-engine-card label + label { border-top:1px solid var(--arc-rule) }
+.calc-arcade #flow-records .fixed-comparison .comparison-controls .arc-engine-card select { flex:1; min-width:0; display:flex; justify-content:space-between; border:0; box-shadow:none; background:transparent !important; padding:5px; font-size:12px; min-height:29px }
+.calc-arcade #flow-records .arc-engine-card:focus-within { outline:2px solid #ffcf00 }
+.arc-refine-grid > div { padding-bottom:6px; font-size:12px; color:#53555b; text-align:center; font-weight:750 }
+.arc-refine-grid strong { display:block; margin-bottom:6px; font-size:14px; font-weight:900; color:#161719 }
+.arc-refine-grid > div:first-child { background:#17181a; color:var(--arc-yellow) }
+@container trial (min-width: 730px) { .arc-engine-grid { grid-template-columns:repeat(3,minmax(0,1fr)) } }
+@container trial (max-width: 420px) {
+  .arc-engine-grid { grid-template-columns:100% }
+  .arc-refine-grid { gap:5px }
+  .arc-refine-grid strong { padding-inline:0 }
+}
+.calc-arcade #flow-records .comparison-affix-options .arc-layer:has(.arc-search-editor) { width:min(710px,96vw) }
+.arc-search-editor fieldset { min-width:0; padding:0; border:0; margin:0 }
+.calc-arcade #flow-records .fixed-comparison .comparison-controls .arc-search-editor .ag-disclose {
+  display:flex; justify-content:space-between; align-items:center; gap:6px;
+  width:100%; min-height:40px; margin:0 0 14px; padding:7px 12px;
+  background:#ffffffcf; border:1px solid #969ba2; border-radius:12px; box-shadow:none;
+  color:var(--arc-ink); font-size:14px; font-weight:850;
+  & span { margin-left:auto; font-size:13px }
+}
+.arc-search-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,162px),1fr)); gap:12px; margin-bottom:16px }
+.calc-arcade #flow-records .fixed-comparison .comparison-affix-options .arc-search-editor label { grid-area:auto; display:flex; flex-direction:column; align-items:stretch; gap:5px; min-width:0; font-weight:800; color:#191a1d }
+.calc-arcade #flow-records .fixed-comparison .arc-search-editor :is(input[type=number],select) {
+  width:100%; max-width:100%; min-width:0; height:37px; padding:6px 12px;
+  justify-content:space-between; font-size:14px; font-weight:750;
+  /* 覆盖流程弹窗的浅色主题，与配装面板的求解参数一致。 */
+  border:1px solid var(--arc-control-border) !important; border-radius:12px; box-shadow:none;
+  background:var(--arc-control) !important; color:var(--arc-ink) !important
+}
+.calc-arcade #flow-records .fixed-comparison .arc-search-editor .field-input-with-suffix:has(.field-suffix) input { padding-right:34px }
+.arc-search-editor .field-suffix { color:#44474a; right:13px; font-weight:900 }
+.arc-search-editor .modal-body { padding:0; overflow:visible }
+
+@media (max-height: 870px) {
+  @container trial (min-width: 455px) {
+    .arc-engine-setup { padding-block:4px 0; gap:6px }
+    .arc-engine-card { display:grid; grid-template-columns:40% minmax(0,1fr) }
+    .arc-engine-card .arc-engine-name { grid-column:1/-1; padding-block:3px }
+    .calc-arcade #flow-records .arc-engine-card label { padding:0 5px; gap:0; font-size:11px }
+    .arc-engine-card label + label { border-top:0; border-inline-start:1px solid var(--arc-rule) }
+    .arc-engine-card label:only-of-type { grid-column:1/-1 }
+    .calc-arcade #flow-records .fixed-comparison .comparison-controls .arc-engine-card select { padding:3px; min-height:27px }
+    .calc-arcade #flow-records .comparison-controls:has(.arc-engine-grid) { gap:6px; padding-block:7px }
+  }
+}
+
+/* 720 高度仍保留完整卡尾、五行图例和独立的排行滚动。 */
+@media (min-width: 1041px) and (max-height: 757px) {
+  .arc-analysis { padding-block: 8px 10px }
+  .arc-analysis .arc-summary { min-height: 144px; padding-block: 6px }
+  .arc-analysis .arc-columns { min-height: 310px; margin-top: 9px }
+  .arc-analysis .arc-team .arc-person { min-height: 29px; height: 29px }
+  .arc-analysis .arc-score > strong { margin-block: 1px 5px }
+}
+.calc-arcade #flow-records .arc-buffs :is(.buff-select,.buff-select-all,.buff-tabs button):not(:disabled)[aria-pressed="true"],
+.calc-arcade #flow-records .comparison-report > .comparison-actions button[aria-pressed="true"] {
+  color: var(--arc-ink); border: 1px solid var(--arc-selected-border);
+  background: var(--arc-selected); box-shadow: var(--arc-control-shadow);
+}
+.calc-arcade #flow-records .arc-buffs .buff-select::before {
+  content: '✓'; visibility: hidden; margin-right: -3px; font-weight: 950;
+}
+.calc-arcade #flow-records .arc-buffs .buff-select[aria-pressed="true"]::before { visibility: visible }
+.calc-arcade #flow-records .arc-buffs .buff-select { gap: 4px; padding-inline: 8px }
+.calc-arcade #flow-records .comparison-actions button[aria-pressed="false"],
+.calc-arcade #flow-records .comparison-head button:not(.primary) { box-shadow: var(--arc-control-shadow) }

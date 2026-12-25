@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
+import AdminWorkDialog from './AdminWorkDialog.vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   applyNanokaCandidates,
@@ -25,6 +27,7 @@ import {
   type NanokaSkillPendingReason,
   type NanokaSkillPayload,
   type NanokaSkillPlanManual,
+  type NanokaSkillElementReview,
 } from '@/api/nanokaBasics'
 import {
   createNanokaPendingSkillReview,
@@ -108,7 +111,9 @@ interface SkillGapRow {
   payload: NanokaSkillPayload | null
   reviewEntries: Array<NanokaSkillReviewEntry & { multiplierInfo: string }>
   pendingEntries: NanokaPendingSkillReviewEntry[]
+  unavailable: Array<{ name: string; reason: string }>
   protectedEntries: NanokaSkillPlanManual[]
+  elementReviews: NanokaSkillElementReview[]
 }
 
 const SKILL_PENDING_REASON_LABELS: Record<NanokaSkillPendingReason, string> = {
@@ -137,7 +142,7 @@ const STATUS_LABELS: Record<NanokaFieldStatus, string> = {
 /** 状态人话解释（界面上直接展示，避免只有 status 名看不出该不该勾） */
 const STATUS_HINTS: Record<NanokaFieldStatus, string> = {
   insert: '库里没有这个 id，可整条新增',
-  fill: '库里该字段为空（0 / 缺失），可补写，不会覆盖已有数值',
+  fill: '可补写空缺。角色次要属性的 0 是有效值，改动需手动勾选。',
   conflict: '库里该字段非空且与 nanoka 不同：默认不勾选，勾选即用 nanoka 值覆盖',
   equal: '与库现值一致，无需动作（不可勾选）',
   exists: '同 id 记录已存在，后端会跳过新增（不可勾选）',
@@ -163,8 +168,8 @@ const ACTION_GROUPS: { action: NanokaEntryAction; title: string; hint: string }[
   },
   {
     action: 'overwrite',
-    title: '需覆盖',
-    hint: '替换已有数值，默认不勾选。',
+    title: '字段差异',
+    hint: '默认勾选可补空缺的字段，已有数值需手动确认覆盖。',
   },
 ]
 
@@ -227,7 +232,7 @@ const scanRows = ref<ScanPickRow[]>([])
 const collectNote = ref('')
 /** 扫描失败的原因（网络 / 超时），就在采集区里显示，不跑到下面去 */
 const scanError = ref('')
-/** 被后端丢弃、写不进库的项（如 basePanel 没有的 impact） */
+/** 被后端丢弃、写不进库的项 */
 const unsupportedNotes = ref<string[]>([])
 /** 正在进行的详情请求，取消时 abort（不参与渲染，所以用普通变量） */
 let collectController: AbortController | null = null
@@ -297,7 +302,11 @@ const hiddenSelectedCount = computed(
 const activeScanning = computed(() => scanning.value || listingSkillGaps.value)
 const skillReviewRows = computed(() =>
   skillRows.value.filter((row) => row.payload
-    && (row.reviewEntries.length || row.pendingEntries.length || row.protectedEntries.length)),
+    && (row.reviewEntries.length || row.pendingEntries.length || row.unavailable.length || row.protectedEntries.length || row.elementReviews.length)),
+)
+const overlay = ref<'' | 'backup' | 'guide'>('')
+const hasReview = computed(() =>
+  collectionContent.value === 'panels' ? !!preview.value : skillReviewRows.value.length > 0,
 )
 
 function previewMultiplierInfo(mode: unknown, key: unknown, first: unknown, growth: unknown): string {
@@ -335,8 +344,47 @@ const selectedWriteCount = computed(() =>
     : selectedSkillEntries.value.length,
 )
 
+// 跳转只控制核对区的滚动，不缩小批量勾选或录入范围。
+const reviewBody = ref<HTMLElement>()
+const mobilePane = ref<'pick' | 'review'>('pick')
+const jumpTarget = ref('')
+const reviewTargets = computed(() => collectionContent.value === 'skills'
+  ? skillReviewRows.value.map(row => ({ key: row.key, name: row.name + (row.elementReviews.length ? ' · 元素待核对 ' + row.elementReviews.length : '') }))
+  : groupedEntries.value.flatMap(group => group.rows.map(row => ({
+      key: String(row.index), name: group.title + ' · ' + (row.entry.name || row.entry.id),
+    }))))
+
+function clearOffscreenTarget() {
+  const container = reviewBody.value
+  if (!jumpTarget.value || !container) return
+  const bounds = container.getBoundingClientRect()
+  const entry = container.querySelector('.located')?.getBoundingClientRect()
+  if (!entry || entry.bottom <= bounds.top || entry.top >= bounds.bottom) jumpTarget.value = ''
+}
+
+function collectionAction(event: Event) {
+  const menu = event.target as HTMLSelectElement
+  const action = menu.value
+  menu.value = ''
+  if (action === 'all' || action === 'none') setVisibleChecked(action === 'all')
+  if (action === 'clear') clearActiveResults()
+}
+
+function locateReview(target: string) {
+  const container = reviewBody.value
+  if (!container) return
+  jumpTarget.value = target
+  const item = Array.from(container.querySelectorAll<HTMLElement>('[data-review-key]'))
+    .find(node => node.dataset.reviewKey === target)
+  container.scrollTop = item
+    ? container.scrollTop + item.getBoundingClientRect().top - container.getBoundingClientRect().top - 8
+    : 0
+}
+
+watch([collectionContent, preview, applySummary], () => locateReview(''), { flush: 'post' })
 function changeContent(content: 'panels' | 'skills') {
   if (busy.value) return
+  mobilePane.value = 'pick'
   collectionContent.value = content
   searchText.value = ''
   message.value = ''
@@ -360,6 +408,7 @@ function setVisibleChecked(checked: boolean) {
 }
 
 function clearActiveResults() {
+  mobilePane.value = 'pick'
   if (collectionContent.value === 'panels') {
     clearScanRows()
     clearAll()
@@ -430,6 +479,10 @@ const groupedEntries = computed(() =>
     rows: allEntryRows.value.filter((row) => row.entry.action === group.action),
   })),
 )
+
+watch(reviewTargets, targets => {
+  if (jumpTarget.value && !targets.some(target => target.key === jumpTarget.value)) jumpTarget.value = ''
+})
 
 const statRows = computed(() => {
   const counts = preview.value?.counts
@@ -504,7 +557,7 @@ const pendingConflictCount = computed(() => {
 const confirmMessage = computed(() => {
   if (collectionContent.value === 'skills') {
     const creates = selectedSkillEntries.value.filter((entry) => entry.action === 'create').length
-    return `将新增 ${creates} 条招式，覆盖 ${selectedSkillEntries.value.length - creates} 条招式的倍率。只写入已勾选项。`
+    return `将新增 ${creates} 条招式，覆盖 ${selectedSkillEntries.value.length - creates} 条招式的参数。只写入已勾选项。`
   }
   const fieldPart = pendingFieldCount.value
     ? `，补写 / 覆盖 ${pendingFieldCount.value} 项字段（其中覆盖非空值 ${pendingConflictCount.value} 项）`
@@ -594,6 +647,10 @@ async function runPreview(doc: unknown, label: string, options: { silent?: boole
   try {
     const data = await previewNanokaCandidates(doc)
     preview.value = data
+    if (overlay.value === 'backup') {
+      overlay.value = ''
+      mobilePane.value = 'review'
+    }
     parsedDoc.value = doc
     docLabel.value = label
     selectDefaultChecks()
@@ -783,18 +840,19 @@ function readBuildTag(manifest: unknown): string {
 
 function buildScanRows(result: NanokaScanResult): ScanPickRow[] {
   const rows: ScanPickRow[] = []
-  for (const item of result.missingAgents) {
+  for (const item of [...result.missingAgents, ...(result.existingAgents ?? [])]) {
+    const existing = 'localId' in item
     const traits = [item.element, item.profession].filter(Boolean).join(' / ')
     rows.push({
       key: `agent:${item.nanokaId}`,
       kind: 'agent',
       nanokaId: item.nanokaId,
       label: item.zh || item.code || item.nanokaId,
-      meta: `${item.code || '（索引缺 code）'} · ${traits || '职业待定'}${
+      meta: `${existing ? '已有角色 · 核对次要属性' : '新增角色'} · ${item.code || '（索引缺 code）'} · ${traits || '职业待定'}${
         item.rarity ? ` · ${item.rarity}★` : ''
       }`,
       source: item,
-      checked: true,
+      checked: !existing,
       status: 'pending',
       error: '',
       entry: null,
@@ -881,13 +939,16 @@ async function runScan() {
 async function pushCollectedToPreview() {
   if (disposed) return
   const agents: Record<string, unknown>[] = []
+  const existingAgents: Record<string, unknown>[] = []
   const wengines: Record<string, unknown>[] = []
   for (const row of scanRows.value) {
-    if (row.status !== 'done' || !row.entry) continue
-    if (row.kind === 'agent') agents.push(row.entry)
+    if (!row.checked || row.status !== 'done' || !row.entry) continue
+    if (row.kind === 'agent' && 'localId' in row.source) {
+      existingAgents.push({ localId: row.source.localId, basePanel: row.entry.basePanel })
+    } else if (row.kind === 'agent') agents.push(row.entry)
     else wengines.push(row.entry)
   }
-  if (!agents.length && !wengines.length) {
+  if (!agents.length && !existingAgents.length && !wengines.length) {
     messageKind.value = 'err'
     message.value = collectFailedCount.value
       ? `没有采到任何条目（失败 ${collectFailedCount.value} 个，可点行内「重试」）`
@@ -899,15 +960,16 @@ async function pushCollectedToPreview() {
     generatedAt: new Date().toISOString(),
     source: '浏览器直采 static.nanoka.cc',
     newAgents: agents,
+    existingAgents,
     newWengines: wengines,
   }
   await runPreview(
     doc,
-    `浏览器采集 build ${scanTag.value}（角色 ${agents.length} / 音擎 ${wengines.length}）`,
+    `浏览器采集 build ${scanTag.value}（新增角色 ${agents.length} / 核对角色 ${existingAgents.length} / 音擎 ${wengines.length}）`,
   )
   if (collectFailedCount.value) {
     messageKind.value = 'err'
-    message.value = `采集完成但有 ${collectFailedCount.value} 个失败（可点行内「重试」）；已把采到的 ${agents.length + wengines.length} 条送进预览。`
+    message.value = `采集完成但有 ${collectFailedCount.value} 个失败（可点行内「重试」）；已把采到的 ${agents.length + existingAgents.length + wengines.length} 条送进预览。`
   }
 }
 
@@ -1139,7 +1201,9 @@ async function runListSkillGaps() {
       payload: null,
       reviewEntries: [],
       pendingEntries: [],
+      unavailable: [],
       protectedEntries: [],
+      elementReviews: [],
     }))
     skillGapsLoaded.value = true
     messageKind.value = 'ok'
@@ -1186,7 +1250,9 @@ async function collectSkillRow(row: SkillGapRow, signal: AbortSignal) {
   row.payload = null
   row.reviewEntries = []
   row.pendingEntries = []
+  row.unavailable = []
   row.protectedEntries = []
+  row.elementReviews = []
   updateSkillNote(row)
   try {
     if (!skillIndexReady.value) await ensureSkillIndex(signal)
@@ -1213,14 +1279,24 @@ async function collectSkillRow(row: SkillGapRow, signal: AbortSignal) {
       if (!incoming) return { ...entry, multiplierInfo: '' }
       const after = previewMultiplierInfo(incoming.multiplierMode, incoming.multiplierTalentLevelKey,
         incoming.damagePercentage, incoming.damagePercentageGrowth)
-      if (!overwrite) return { ...entry, multiplierInfo: after }
+      const params = incoming.skillParameters as import('@/types/calculator').SkillParameters | undefined
+      const suffix = params ? ' · ' + (params.status === 'multiple' ? '多组参数，原值不变' :
+        [
+          ['失衡', params.stunRatio, params.stunRatioGrowth],
+          ['SP', params.spRecovery, params.spRecoveryGrowth],
+          ['RP', params.rpRecovery, params.rpRecoveryGrowth],
+        ].map(([label, base, growth]) => label + ' ' + (base ?? '未知') + ' / ' + (growth ?? '未知')).join(' · ') + (params.status === 'missing' ? ' · 参数不全' : '')) : ''
+      if (!overwrite) return { ...entry, multiplierInfo: after + suffix + (incoming.element ? ' · 元素 ' + incoming.element : '') }
       const before = previewMultiplierInfo(overwrite.previousMultiplierMode, overwrite.previousMultiplierTalentLevelKey,
         overwrite.expect.damagePercentage, overwrite.expect.damagePercentageGrowth)
-      return { ...entry, multiplierInfo: before + ' → ' + after }
+      return { ...entry, multiplierInfo: before + ' → ' + after + suffix }
     })
     row.pendingEntries = createNanokaPendingSkillReview(result.plan)
+    row.unavailable = result.plan.unavailable ?? []
     row.protectedEntries = result.plan.existingManual
-    row.result = `新增 ${result.plan.create.length} / 倍率变化 ${result.plan.overwrite.length} / 已一致 ${result.plan.skipSame.length} / 受保护 ${row.protectedEntries.length}`
+    row.elementReviews = result.plan.elementReviews ?? []
+    row.result = `新增 ${result.plan.create.length} / 参数变化 ${result.plan.overwrite.length} / 已一致 ${result.plan.skipSame.length} / 受保护 ${row.protectedEntries.length}`
+    if (row.elementReviews.length) row.result += ` / 元素待核对 ${row.elementReviews.length}`
     if (row.pendingEntries.length) row.result += ` / 待确认 ${row.pendingEntries.length}`
     row.status = 'done'
   } catch (err) {
@@ -1267,7 +1343,9 @@ async function startSkillCollect() {
     row.payload = null
     row.reviewEntries = []
     row.pendingEntries = []
+    row.unavailable = []
     row.protectedEntries = []
+    row.elementReviews = []
   }
   collectingSkills.value = true
   skillCancelled.value = false
@@ -1388,504 +1466,523 @@ async function retrySkillRow(row: SkillGapRow) {
 
 <template>
   <section class="editor-panel nanoka-panel">
-    <header class="panel-header">
-      <h2 class="panel-title">nanoka 采集（基础数据）</h2>
-      <p class="panel-desc">选择采集内容，预览并勾选后统一录入。</p>
+    <header class="admin-heading">
+      <h1><i><ArcadeIcon name="history" :size="22" /></i>Nanoka 采集</h1>
+      <div class="content-tabs admin-sections" role="group" aria-label="采集内容">
+        <button
+          type="button"
+          :aria-pressed="collectionContent === 'panels'"
+          :disabled="busy"
+          @click="changeContent('panels')"
+        >
+          面板数据
+        </button>
+        <button
+          type="button"
+          :aria-pressed="collectionContent === 'skills'"
+          :disabled="busy"
+          @click="changeContent('skills')"
+        >
+          招式倍率
+        </button>
+      </div>
+      <div class="admin-actions">
+        <button type="button" class="secondary-btn" :disabled="busy" @click="overlay = 'backup'">候选 JSON</button>
+        <button type="button" class="secondary-btn" @click="overlay = 'guide'">采集说明</button>
+      </div>
     </header>
-
-    <section class="io-card collect-card">
-      <div class="collection-heading">
-        <div class="content-tabs" role="group" aria-label="采集内容">
-          <button
-            type="button"
-            :aria-pressed="collectionContent === 'panels'"
-            :disabled="busy"
-            @click="changeContent('panels')"
-          >
-            面板数据
-          </button>
-          <button
-            type="button"
-            :aria-pressed="collectionContent === 'skills'"
-            :disabled="busy"
-            @click="changeContent('skills')"
-          >
-            招式倍率
-          </button>
-        </div>
-        <span class="workflow-hint">扫描 → 采集并预览 → 勾选录入</span>
-      </div>
-      <div class="io-actions">
-        <button type="button" class="primary-btn" :disabled="busy" @click="scanActiveContent">
-          {{ activeScanning ? '扫描中…' : '扫描' }}
-        </button>
-        <button
-          type="button"
-          class="secondary-btn"
-          :disabled="busy || !activeSelectedCount"
-          @click="collectActiveContent"
-        >
-          {{ activeCollecting ? '采集中…' : '采集并预览（' + activeSelectedCount + '）' }}
-        </button>
-        <button
-          v-if="activeCollecting"
-          type="button"
-          class="secondary-btn"
-          @click="cancelActiveCollection"
-        >
-          取消采集
-        </button>
-        <span class="toolbar-spacer"></span>
-        <button
-          type="button"
-          class="secondary-btn compact"
-          :disabled="busy || !activeRows.length"
-          @click="setVisibleChecked(true)"
-        >
-          全选当前列表
-        </button>
-        <button
-          type="button"
-          class="secondary-btn compact"
-          :disabled="busy || !activeRows.length"
-          @click="setVisibleChecked(false)"
-        >
-          全不选
-        </button>
-        <button
-          type="button"
-          class="secondary-btn compact"
-          :disabled="busy"
-          @click="clearActiveResults"
-        >
-          清空结果
-        </button>
-      </div>
-      <div class="list-heading">
-        <span class="io-hint">{{
-          collectionContent === 'panels'
-            ? '扫描尚未收录的角色、音擎'
-            : '列出本地角色，检查招式新增与倍率变化'
-        }}</span>
-        <input
-          v-model="searchText"
-          class="collection-search"
-          type="search"
-          aria-label="搜索采集对象"
-          placeholder="搜索名称或 ID"
-          :disabled="busy"
-        />
-      </div>
-
-      <p v-if="hiddenSelectedCount" class="hint-line">
-        另有 {{ hiddenSelectedCount }} 个已选对象被筛选隐藏，采集时会一起处理。
-      </p>
-      <template v-if="collectionContent === 'panels'">
-        <p v-if="scanError" class="io-message err">{{ scanError }}</p>
-        <p v-if="collectNote" class="hint-line" role="status">{{ collectNote }}</p>
-        <p v-if="scanning" class="hint-line" role="status">正在扫描角色、音擎索引…</p>
-        <p v-if="scanResult" class="io-hint">
-          待采集：角色 {{ scanResult.counts.missingAgents }} / 音擎
-          {{ scanResult.counts.missingWengines }} · build {{ scanTag }} ·
-          {{ (scanElapsed / 1000).toFixed(1) }} 秒
-        </p>
-        <ul v-if="visibleScanRows.length" class="collect-list">
-          <li
-            v-for="row in visibleScanRows"
-            :key="row.key"
-            class="collect-row"
-            :class="'collect-' + row.status"
-          >
-            <label class="collect-head">
-              <input
-                type="checkbox"
-                :checked="row.checked"
-                :disabled="busy"
-                :aria-label="row.label"
-                @change="toggleScanRow(row)"
-              />
-              <span class="collect-title">{{ row.label }}</span>
-              <span class="entry-tag">{{ kindLabel(row.kind) }}</span>
-              <span class="collect-meta">{{ row.meta }}</span>
-            </label>
-            <span class="collect-status">{{
-              row.status === 'done'
-                ? '已预览 ✓'
-                : row.status === 'fetching'
-                  ? '抓取中…'
-                  : row.status === 'failed'
-                    ? '失败'
-                    : row.status === 'cancelled'
-                      ? '已取消'
-                      : '待采集'
-            }}</span>
-            <button
-              v-if="row.status === 'failed' || row.status === 'cancelled'"
-              type="button"
-              class="secondary-btn compact"
-              :disabled="busy"
-              @click="retryRow(row)"
-            >
-              重试
-            </button>
-            <span v-if="row.error" class="collect-error">{{ row.error }}</span>
-          </li>
-        </ul>
-        <p v-else class="empty-hint">
-          {{
-            scanRows.length
-              ? '没有匹配的对象'
-              : scanResult
-                ? '未发现尚未收录的角色或音擎。'
-                : '点击「扫描」查找待采集的对象。'
-          }}
-        </p>
-        <div v-if="scanResult?.extraLocalWengines.length" class="collect-extra">
-          <p class="io-hint">本地多出音擎（{{ scanResult.extraLocalWengines.length }}）</p>
-          <ul class="legend">
-            <li v-for="item in scanResult.extraLocalWengines" :key="item.id">{{ item.name }}</li>
-          </ul>
-        </div>
-        <details
-          v-if="scanLocalExtraAgents.length || unsupportedNotes.length"
-          class="collection-details"
-        >
-          <summary>采集提示（{{ scanLocalExtraAgents.length + unsupportedNotes.length }}）</summary>
-          <ul class="legend">
-            <li v-for="item in scanLocalExtraAgents" :key="item.id">
-              {{ item.name }}（角色）：nanoka 索引未收录，保留本地数据。
-            </li>
-            <li v-for="note in unsupportedNotes" :key="note">{{ note }}</li>
-          </ul>
-        </details>
-      </template>
-      <template v-else>
-        <div v-if="skillGapsLoaded" class="empty-skill-filter">
-          <span class="empty-skill-summary"
-            ><span v-if="emptySkillAgentCount" class="empty-skill-dot" aria-hidden="true"></span
-            >本地 0 招式 <strong>{{ emptySkillAgentCount }}</strong> 个角色</span
-          >
-          <label class="skill-toggle"
-            ><input v-model="onlyEmptySkillAgents" type="checkbox" :disabled="busy" />仅显示本地 0
-            招式角色</label
-          >
-        </div>
-        <p v-if="skillError" class="io-message err">{{ skillError }}</p>
-        <p v-if="skillNote" class="hint-line" role="status">{{ skillNote }}</p>
-        <p v-if="listingSkillGaps" class="hint-line" role="status">
-          正在查询本地角色并匹配采集来源…
-        </p>
-        <p v-if="skillSummary" class="skill-summary" role="status">{{ skillSummary }}</p>
-        <ul v-if="visibleSkillRows.length" class="collect-list">
-          <li
-            v-for="row in visibleSkillRows"
-            :key="row.key"
-            class="collect-row"
-            :class="['collect-' + row.status, { 'empty-skill-agent': row.skillCount === 0 }]"
-          >
-            <label class="collect-head">
-              <input
-                type="checkbox"
-                :checked="row.checked"
-                :disabled="busy"
-                :aria-label="row.name"
-                @change="toggleSkillRow(row)"
-              />
-              <span class="collect-title">{{ row.name }}</span>
-              <span v-if="row.skillCount === 0" class="empty-skill-badge">优先采集</span>
-              <span class="collect-meta">本地共 {{ row.skillCount }} 条招式（扫描时）</span>
-            </label>
-            <span class="collect-status">{{ skillStatusText(row) }}</span>
-            <button
-              v-if="row.status === 'failed' || row.status === 'cancelled'"
-              type="button"
-              class="secondary-btn compact"
-              :disabled="busy"
-              @click="retrySkillRow(row)"
-            >
-              重试
-            </button>
-            <span v-if="row.result" class="skill-result">{{ row.result }}</span>
-            <span v-if="row.error" class="collect-error">{{ row.error }}</span>
-          </li>
-        </ul>
-        <p v-else class="empty-hint">
-          {{
-            skillRows.length
-              ? searchText.trim()
-                ? '没有匹配的对象'
-                : onlyEmptySkillAgents
-                  ? '没有本地 0 招式角色，可取消筛选查看全部角色。'
-                  : '没有匹配的对象'
-              : skillGapsLoaded
-                ? '还没有本地角色，请先采集面板数据。'
-                : '点击「扫描」列出可采集招式的本地角色。'
-          }}
-        </p>
-      </template>
-    </section>
-
-    <p v-if="message" class="io-message" :class="messageKind" role="status">{{ message }}</p>
-    <section v-if="collectionContent === 'panels' && preview" class="io-card">
-      <h3>核对面板数据 <span class="entry-tag">未写入</span></h3>
-      <p class="io-hint">
-        build {{ preview.buildTag || '未知' }} · 生成于 {{ preview.generatedAt || '未知' }} · 共
-        {{ preview.entries.length }} 条候选。字段行显示「库现值 → nanoka 值」。
-      </p>
-
-      <div class="stat-grid">
-        <div v-for="row in statRows" :key="row.status" class="stat-card">
-          <p class="stat-label">{{ row.label }}</p>
-          <p class="stat-value">{{ row.value }}</p>
-        </div>
-      </div>
-
-      <div class="picker-toolbar">
-        <button
-          type="button"
-          class="secondary-btn compact"
-          :disabled="busy"
-          @click="selectDefaultChecks"
-        >
-          全选新增 / 补空缺
-        </button>
-        <button type="button" class="secondary-btn compact" :disabled="busy" @click="clearChecks">
-          清空勾选
-        </button>
-        <span class="current-note">
-          已勾选新增 {{ pendingInsertCount }} 条 / 更新 {{ pendingFieldCount }} 项字段
-        </span>
-      </div>
-
-      <div
-        v-for="group in groupedEntries.filter((item) => item.rows.length)"
-        :key="group.action"
-        class="entry-group"
-      >
-        <div class="group-header">
-          <h4>
-            {{ group.title }}
-            <span class="group-count">{{ group.rows.length }}</span>
-          </h4>
-          <p class="group-hint">{{ group.hint }}</p>
-        </div>
-        <p v-if="!group.rows.length" class="empty-hint">没有这一类的条目</p>
-
-        <div
-          v-for="row in group.rows"
-          :key="`${row.entry.kind}-${row.index}-${row.entry.id}`"
-          class="entry-row"
-        >
-          <label class="entry-head">
-            <input
-              type="checkbox"
-              :checked="isEntryChecked(row)"
-              :disabled="busy || !row.writableKeys.length"
-              @change="toggleEntry(row)"
-            />
-            <span class="entry-title"
-              >{{ row.entry.name || '（无名字）' }}({{ row.entry.id }})</span
-            >
-            <span class="entry-tag">{{ kindLabel(row.entry.kind) }}</span>
-            <span v-if="row.entry.action === 'insert'" class="entry-tag">整条新增</span>
-            <span v-if="row.entry.nanokaId" class="entry-tag"
-              >nanoka #{{ row.entry.nanokaId }}</span
-            >
-            <span v-if="row.entry.element || row.entry.profession" class="entry-tag">
-              {{ [row.entry.element, row.entry.profession].filter(Boolean).join(' · ') }}
-            </span>
-            <span v-if="row.entry.action === 'insert' && row.entry.exists" class="entry-warn">
-              同 id 已存在，后端会跳过新增
-            </span>
-            <span v-else-if="!row.writableKeys.length" class="entry-warn">没有可写入的字段</span>
-          </label>
-
-          <ul class="field-list">
-            <li
-              v-for="item in row.fields"
-              :key="item.key"
-              class="field-row"
-              :class="[
-                `status-${item.field.status}`,
-                { 'whole-entry-field': row.entry.action === 'insert' },
-              ]"
-            >
-              <input
-                v-if="row.entry.action !== 'insert'"
-                type="checkbox"
-                :checked="isChecked(item.key)"
-                :disabled="busy || !item.checkable"
-                :aria-label="`${item.field.label}（${item.field.key}）`"
-                @change="toggleField(item.key)"
-              />
-              <span class="field-label">
-                {{ item.field.label }}
-                <span class="field-code">{{ item.field.key }}</span>
-              </span>
-              <span class="field-values">
-                <span class="value-current">{{ formatValue(item.field.current) }}</span>
-                →
-                <span class="value-nanoka">{{ formatValue(item.field.nanoka) }}</span>
-              </span>
-              <span class="field-status" :class="`status-${item.field.status}`">
-                {{ STATUS_LABELS[item.field.status] }}
-              </span>
-            </li>
-          </ul>
-        </div>
-      </div>
-    </section>
-
-    <section v-if="collectionContent === 'skills' && skillReviewRows.length" class="io-card">
-      <h3>核对招式倍率</h3>
-      <div class="picker-toolbar">
-        <button
-          type="button"
-          class="secondary-btn compact"
-          :disabled="busy"
-          @click="selectSkillDefaults"
-        >
-          勾选全部新增
-        </button>
-        <button
-          type="button"
-          class="secondary-btn compact"
-          :disabled="busy"
-          @click="clearSkillChecks"
-        >
-          清空勾选
-        </button>
-        <span class="current-note"
-          >已勾选 {{ selectedSkillEntries.length }} 条；倍率变化需逐条勾选</span
-        >
-      </div>
-      <div v-for="row in skillReviewRows" :key="row.key" class="skill-review-group">
-        <h4>{{ row.name }}</h4>
-        <ul class="skill-review-list">
-          <li
-            v-for="entry in row.reviewEntries"
-            :key="entry.id"
-            class="skill-review-row"
-            :class="{ 'review-written': entry.written }"
-          >
-            <label>
-              <input
-                v-model="entry.checked"
-                type="checkbox"
-                :disabled="busy || entry.written"
-                :aria-label="row.name + ' · ' + entry.name"
-              />
-              <span>{{ entry.name }}</span>
-            </label>
-            <span
-              class="field-status"
-              :class="entry.action === 'overwrite' ? 'status-conflict' : 'status-insert'"
-              >{{ entry.written ? '已处理' : entry.action === 'create' ? '新增' : '需覆盖' }}</span
-            >
-            <span class="skill-multiplier"
-              >{{ entry.current === null ? '空' : entry.current + '%' }} →
-              {{ entry.incoming }}%</span
-            >
-            <span v-if="entry.multiplierInfo" class="skill-review-definition">{{ entry.multiplierInfo }}</span>
-          </li>
-        </ul>
-        <ul v-if="row.pendingEntries.length" class="skill-review-list">
-          <li
-            v-for="entry in row.pendingEntries"
-            :key="entry.key"
-            class="skill-pending-row"
-            :class="{ 'review-written': entry.written }"
-          >
-            <div class="skill-pending-summary">
-              <strong>{{ entry.name }}</strong>
-              <span class="field-status status-conflict">{{ entry.written ? '已处理' : '待确认' }}</span>
-              <span class="current-note">{{ SKILL_PENDING_REASON_LABELS[entry.reason] }} · 采集值 {{ entry.segment.baseMult }}%</span>
-            </div>
-            <div class="skill-pending-controls">
-              <label v-if="entry.candidates.length">
-                目标招式
-                <select v-model="entry.selectedId" :disabled="busy || entry.written" @change="entry.checked = false">
-                  <option value="">请选择招式</option>
-                  <option
-                    v-for="candidate in entry.candidates"
-                    :key="candidate.id"
-                    :value="candidate.id"
-                    :disabled="!isSelectableNanokaSkillCandidate(entry, candidate, row.agentId)"
-                  >
-                    {{ candidate.name }} · {{ candidate.id }}{{ candidate.baseMult === null ? '' : ' · ' + candidate.baseMult + '%' }}{{ isSelectableNanokaSkillCandidate(entry, candidate, row.agentId) ? '' : ' · 无法覆写' }}
-                  </option>
-                </select>
-              </label>
-              <span v-else class="current-note">当前角色没有可选目标</span>
-              <label v-if="entry.candidates.length" class="skill-pending-approval">
-                <input v-model="entry.checked" type="checkbox" :disabled="busy || entry.written || !entry.selectedId" />
-                勾选覆写
-              </label>
-            </div>
-            <span v-if="entry.selectedId" class="skill-review-definition">{{ pendingMultiplierInfo(entry) }}</span>
-          </li>
-        </ul>
-        <ul v-if="row.protectedEntries.length" class="skill-review-list">
-          <li v-for="item in row.protectedEntries" :key="item.id + ':' + item.importedBaseMult" class="skill-protected-row">
-            <strong>{{ item.name }}</strong>
-            <span>{{ item.reason }}</span>
-          </li>
-        </ul>
-      </div>
-    </section>
-
-    <div
-      v-if="collectionContent === 'panels' ? !!preview : skillReviewRows.length > 0"
-      class="apply-toolbar io-card"
-    >
-      <span class="io-hint">新增默认勾选，覆盖需手动确认。</span>
+    <div class="admin-tools io-actions">
+      <button type="button" class="primary-btn" :disabled="busy" @click="scanActiveContent">
+        {{ activeScanning ? '扫描中…' : '扫描' }}
+      </button>
       <button
         type="button"
-        class="primary-btn"
-        :disabled="busy || !selectedWriteCount"
-        @click="askApply"
+        class="secondary-btn"
+        :disabled="busy || !activeSelectedCount"
+        @click="collectActiveContent"
       >
-        {{ applying ? '录入中…' : '录入勾选内容（' + selectedWriteCount + ' 条）' }}
+        {{ activeCollecting ? '采集中…' : '采集并预览（' + activeSelectedCount + '）' }}
       </button>
+      <button
+        :disabled="!activeCollecting"
+        :class="{ 'active-cancel': activeCollecting }"
+        type="button"
+        class="secondary-btn"
+        @click="cancelActiveCollection"
+      >
+        取消采集
+      </button>
+      <span class="toolbar-spacer"></span>
+      <button
+        type="button"
+        class="secondary-btn compact"
+        :disabled="busy || !activeRows.length"
+        @click="setVisibleChecked(true)"
+      >
+        全选当前列表
+      </button>
+      <button
+        type="button"
+        class="secondary-btn compact"
+        :disabled="busy || !activeRows.length"
+        @click="setVisibleChecked(false)"
+      >
+        全不选
+      </button>
+      <button
+        type="button"
+        class="secondary-btn compact"
+        :disabled="busy"
+        @click="clearActiveResults"
+      >
+        清空结果
+      </button>
+      <select class="field-input collection-more" :disabled="busy" aria-label="更多采集操作" @change="collectionAction">
+        <option value="" disabled selected>更多</option>
+        <option value="all" :disabled="!activeRows.length">全选当前列表</option>
+        <option value="none" :disabled="!activeRows.length">全不选</option>
+        <option value="clear">清空结果</option>
+      </select>
     </div>
-    <section v-if="collectionContent === 'panels' && applySummary" class="io-card">
-      <h3>录入结果</h3>
-      <p class="apply-message" :class="applySummary.failed ? 'err' : 'ok'">{{ applyMessage }}</p>
-      <p class="summary-row">
-        <span>新增 {{ applySummary.created }}</span>
-        <span>更新 {{ applySummary.updated }}</span>
-        <span>跳过 {{ applySummary.skipped }}</span>
-        <span>失败 {{ applySummary.failed }}</span>
-      </p>
-      <ul v-if="applySummary.details.length" class="detail-list">
-        <li
-          v-for="(item, idx) in applySummary.details"
-          :key="`${item.kind}-${item.id}-${item.action}-${idx}`"
-          class="detail-item"
-          :class="item.ok ? 'ok' : 'bad'"
-        >
-          <span class="detail-head">
-            {{ item.name || item.id }}（{{ item.id }} · {{ kindLabel(item.kind) }} ·
-            {{ actionLabel(item.action) }}）
-          </span>
-          <span class="detail-tag">{{ item.ok ? '已写入' : '跳过 / 失败' }}</span>
-          <span v-if="item.reason" class="detail-reason">{{ item.reason }}</span>
-          <ul v-if="item.applied?.length" class="applied-list">
-            <li v-for="applied in item.applied" :key="applied.key">
-              {{ applied.key }}：{{
-                applied.ok
-                  ? `${formatValue(applied.from)} → ${formatValue(applied.to)}`
-                  : applied.reason
+    <nav class="pair-switch" aria-label="采集与核对">
+      <button type="button" :aria-pressed="mobilePane === 'pick'" @click="mobilePane = 'pick'">对象 · {{ activeSelectedCount }}</button>
+      <button type="button" :aria-pressed="mobilePane === 'review'" @click="mobilePane = 'review'">核对 · {{ reviewTargets.length }}</button>
+    </nav>
+    <div class="admin-page-body data-split collection-body" :class="{ 'second-pane': mobilePane === 'review' }">
+      <section class="admin-sheet collect-card">
+        <header class="admin-card-title"><ArcadeIcon name="list" /><h2>采集对象</h2>
+          <small>可见 {{ activeRows.length }} · 全批已选 {{ activeSelectedCount }}</small>
+        </header>
+        <div class="list-heading">
+          <input
+            v-model="searchText"
+            class="collection-search search-input"
+            type="search"
+            aria-label="搜索采集对象"
+            placeholder="搜索名称或 ID"
+            :disabled="busy"
+          />
+        </div>
+        <div class="collect-body" :key="collectionContent">
+          <p class="io-hint">{{
+            collectionContent === 'panels'
+              ? '核对已有角色，补录缺失角色和音擎'
+              : '列出本地角色，检查招式新增与参数变化'
+          }}</p>
+          <p v-if="hiddenSelectedCount" class="hint-line">
+            另有 {{ hiddenSelectedCount }} 个已选对象被筛选隐藏，采集时会一起处理。
+          </p>
+          <template v-if="collectionContent === 'panels'">
+            <p v-if="scanError" class="io-message err">{{ scanError }}</p>
+            <p v-if="collectNote" class="hint-line" role="status">{{ collectNote }}</p>
+            <p v-if="scanning" class="hint-line" role="status">正在扫描角色、音擎索引…</p>
+            <p v-if="scanResult" class="io-hint">
+              已有角色 {{ scanResult.existingAgents?.length ?? 0 }}（勾选后核对冲击力、异常掌控、SP、RP、EP 回复） · 缺失角色 {{ scanResult.counts.missingAgents }} / 缺失音擎
+              {{ scanResult.counts.missingWengines }} · build {{ scanTag }} ·
+              {{ (scanElapsed / 1000).toFixed(1) }} 秒
+            </p>
+            <ul v-if="visibleScanRows.length" class="collect-list">
+              <li
+                v-for="row in visibleScanRows"
+                :key="row.key"
+                class="collect-row"
+                :class="'collect-' + row.status"
+              >
+                <label class="collect-head">
+                  <input
+                    type="checkbox"
+                    :checked="row.checked"
+                    :disabled="busy"
+                    :aria-label="row.label"
+                    @change="toggleScanRow(row)"
+                  />
+                  <span class="collect-title">{{ row.label }}</span>
+                  <span class="entry-tag">{{ kindLabel(row.kind) }}</span>
+                  <span class="collect-meta">{{ row.meta }}</span>
+                </label>
+                <span class="collect-status">{{
+                  row.status === 'done'
+                    ? '已预览 ✓'
+                    : row.status === 'fetching'
+                      ? '抓取中…'
+                      : row.status === 'failed'
+                        ? '失败'
+                        : row.status === 'cancelled'
+                          ? '已取消'
+                          : '待采集'
+                }}</span>
+                <button
+                  v-if="row.status === 'failed' || row.status === 'cancelled'"
+                  type="button"
+                  class="secondary-btn compact"
+                  :disabled="busy"
+                  @click="retryRow(row)"
+                >
+                  重试
+                </button>
+                <span v-if="row.error" class="collect-error">{{ row.error }}</span>
+              </li>
+            </ul>
+            <p v-else class="empty-hint">
+              {{
+                scanRows.length
+                  ? '没有匹配的对象'
+                  : scanResult
+                    ? '未发现尚未收录的角色或音擎。'
+                    : '点击「扫描」查找待采集的对象。'
               }}
-            </li>
-          </ul>
-        </li>
-      </ul>
-      <p v-else class="empty-hint">后端没有返回逐条明细</p>
-    </section>
+            </p>
+            <div v-if="scanResult?.extraLocalWengines.length" class="collect-extra">
+              <p class="io-hint">本地多出音擎（{{ scanResult.extraLocalWengines.length }}）</p>
+              <ul class="legend">
+                <li v-for="item in scanResult.extraLocalWengines" :key="item.id">{{ item.name }}</li>
+              </ul>
+            </div>
+            <details
+              v-if="scanLocalExtraAgents.length || unsupportedNotes.length"
+              class="collection-details"
+            >
+              <summary>采集提示（{{ scanLocalExtraAgents.length + unsupportedNotes.length }}）</summary>
+              <ul class="legend">
+                <li v-for="item in scanLocalExtraAgents" :key="item.id">
+                  {{ item.name }}（角色）：nanoka 索引未收录，保留本地数据。
+                </li>
+                <li v-for="note in unsupportedNotes" :key="note">{{ note }}</li>
+              </ul>
+            </details>
+          </template>
+          <template v-else>
+            <div v-if="skillGapsLoaded" class="empty-skill-filter">
+              <span class="empty-skill-summary"
+                ><span v-if="emptySkillAgentCount" class="empty-skill-dot" aria-hidden="true"></span
+                >本地 0 招式 <strong>{{ emptySkillAgentCount }}</strong> 个角色</span
+              >
+              <label class="skill-toggle"
+                ><input v-model="onlyEmptySkillAgents" type="checkbox" :disabled="busy" />仅显示本地 0
+                招式角色</label
+              >
+            </div>
+            <p v-if="skillError" class="io-message err">{{ skillError }}</p>
+            <p v-if="skillNote" class="hint-line" role="status">{{ skillNote }}</p>
+            <p v-if="listingSkillGaps" class="hint-line" role="status">
+              正在查询本地角色并匹配采集来源…
+            </p>
+            <p v-if="skillSummary" class="skill-summary" role="status">{{ skillSummary }}</p>
+            <ul v-if="visibleSkillRows.length" class="collect-list">
+              <li
+                v-for="row in visibleSkillRows"
+                :key="row.key"
+                class="collect-row"
+                :class="['collect-' + row.status, { 'empty-skill-agent': row.skillCount === 0 }]"
+              >
+                <label class="collect-head">
+                  <input
+                    type="checkbox"
+                    :checked="row.checked"
+                    :disabled="busy"
+                    :aria-label="row.name"
+                    @change="toggleSkillRow(row)"
+                  />
+                  <span class="collect-title">{{ row.name }}</span>
+                  <span v-if="row.skillCount === 0" class="empty-skill-badge">优先采集</span>
+                  <span class="collect-meta">本地共 {{ row.skillCount }} 条招式（扫描时）</span>
+                </label>
+                <span class="collect-status">{{ skillStatusText(row) }}</span>
+                <button
+                  v-if="row.status === 'failed' || row.status === 'cancelled'"
+                  type="button"
+                  class="secondary-btn compact"
+                  :disabled="busy"
+                  @click="retrySkillRow(row)"
+                >
+                  重试
+                </button>
+                <span v-if="row.result" class="skill-result">{{ row.result }}</span>
+                <span v-if="row.error" class="collect-error">{{ row.error }}</span>
+              </li>
+            </ul>
+            <p v-else class="empty-hint">
+              {{
+                skillRows.length
+                  ? searchText.trim()
+                    ? '没有匹配的对象'
+                    : onlyEmptySkillAgents
+                      ? '没有本地 0 招式角色，可取消筛选查看全部角色。'
+                      : '没有匹配的对象'
+                  : skillGapsLoaded
+                    ? '还没有本地角色，请先采集面板数据。'
+                    : '点击「扫描」列出可采集招式的本地角色。'
+              }}
+            </p>
+          </template>
+        </div>
+      </section>
 
-    <details class="io-card collection-details">
-      <summary>备用方式：导入面板候选 JSON</summary>
+      <section class="admin-sheet review-column">
+        <header class="admin-card-title"><ArcadeIcon name="book" />
+          <h2>{{ collectionContent === 'panels' ? '核对面板数据' : '核对招式倍率' }}</h2>
+          <small>{{ hasReview ? '候选 ' + reviewTargets.length : '等待采集' }}</small>
+        </header>
+        <div class="review-tools">
+          <select class="field-input" aria-label="定位核对对象" :value="jumpTarget" :disabled="!reviewTargets.length"
+            @change="locateReview(($event.target as HTMLSelectElement).value)">
+            <option value="">{{ jumpTarget ? '返回概览' : '定位核对对象' }}</option>
+            <option v-for="target in reviewTargets" :key="target.key" :value="target.key">{{ target.name }}</option>
+          </select>
+          <button type="button" class="secondary-btn" :disabled="busy || !hasReview"
+            @click="collectionContent === 'panels' ? selectDefaultChecks() : selectSkillDefaults()">
+            {{ collectionContent === 'panels' ? '全选新增 / 补空缺' : '勾选全部新增' }}
+          </button>
+          <button type="button" class="secondary-btn" :disabled="busy || !hasReview"
+            @click="collectionContent === 'panels' ? clearChecks() : clearSkillChecks()">清空勾选</button>
+        </div>
+        <div ref="reviewBody" :key="collectionContent" class="review-body" @scroll="clearOffscreenTarget">
+          <div v-if="!hasReview && !(collectionContent === 'panels' && applySummary)" class="data-empty">
+            <ArcadeIcon name="list" :size="34" />
+            <strong>{{ activeCollecting ? '正在采集…' : activeScanning ? '正在扫描…' : '等待核对' }}</strong>
+            <p>{{ collectionContent === 'panels'
+              ? '扫描角色和音擎，勾选后采集。这里会列出新增记录与需要补全的字段。'
+              : '扫描本地角色，勾选后采集。这里会列出新增招式与参数变化。' }}</p>
+          </div>
+          <section v-if="collectionContent === 'panels' && applySummary" class="io-card">
+            <h3>录入结果</h3>
+            <p class="apply-message" :class="applySummary.failed ? 'err' : 'ok'">{{ applyMessage }}</p>
+            <p class="summary-row">
+              <span>新增 {{ applySummary.created }}</span>
+              <span>更新 {{ applySummary.updated }}</span>
+              <span>跳过 {{ applySummary.skipped }}</span>
+              <span>失败 {{ applySummary.failed }}</span>
+            </p>
+            <ul v-if="applySummary.details.length" class="detail-list">
+              <li
+                v-for="(item, idx) in applySummary.details"
+                :key="`${item.kind}-${item.id}-${item.action}-${idx}`"
+                class="detail-item"
+                :class="item.ok ? 'ok' : 'bad'"
+              >
+                <span class="detail-head">
+                  {{ item.name || item.id }}（{{ item.id }} · {{ kindLabel(item.kind) }} ·
+                  {{ actionLabel(item.action) }}）
+                </span>
+                <span class="detail-tag">{{ item.ok ? '已写入' : '跳过 / 失败' }}</span>
+                <span v-if="item.reason" class="detail-reason">{{ item.reason }}</span>
+                <ul v-if="item.applied?.length" class="applied-list">
+                  <li v-for="applied in item.applied" :key="applied.key">
+                    {{ applied.key }}：{{
+                      applied.ok
+                        ? `${formatValue(applied.from)} → ${formatValue(applied.to)}`
+                        : applied.reason
+                    }}
+                  </li>
+                </ul>
+              </li>
+            </ul>
+            <p v-else class="empty-hint">后端没有返回逐条明细</p>
+          </section>
+          <section v-if="collectionContent === 'panels' && preview" class="io-card">
+
+            <p class="io-hint">
+              build {{ preview.buildTag || '未知' }} · 生成于 {{ preview.generatedAt || '未知' }} · 共
+              {{ preview.entries.length }} 条候选。字段行显示「库现值 → nanoka 值」。
+            </p>
+
+            <div class="stat-grid">
+              <div v-for="row in statRows" :key="row.status" class="stat-card">
+                <p class="stat-label">{{ row.label }}</p>
+                <p class="stat-value">{{ row.value }}</p>
+              </div>
+            </div>
+
+
+            <div
+              v-for="group in groupedEntries.filter((item) => item.rows.length)"
+              :key="group.action"
+              class="entry-group"
+            >
+              <div class="group-header">
+                <h4>
+                  {{ group.title }}
+                  <span class="group-count">{{ group.rows.length }}</span>
+                </h4>
+                <p class="group-hint">{{ group.hint }}</p>
+              </div>
+              <p v-if="!group.rows.length" class="empty-hint">没有这一类的条目</p>
+
+              <div
+                v-for="row in group.rows"
+                :key="`${row.entry.kind}-${row.index}-${row.entry.id}`"
+                class="entry-row"
+                :data-review-key="String(row.index)" :class="{ located: jumpTarget === String(row.index) }"
+              >
+                <label class="entry-head">
+                  <input
+                    type="checkbox"
+                    :checked="isEntryChecked(row)"
+                    :disabled="busy || !row.writableKeys.length"
+                    @change="toggleEntry(row)"
+                  />
+                  <span class="entry-title"
+                    >{{ row.entry.name || '（无名字）' }}({{ row.entry.id }})</span
+                  >
+                  <span class="entry-tag">{{ kindLabel(row.entry.kind) }}</span>
+                  <span v-if="row.entry.action === 'insert'" class="entry-tag">整条新增</span>
+                  <span v-if="row.entry.nanokaId" class="entry-tag"
+                    >nanoka #{{ row.entry.nanokaId }}</span
+                  >
+                  <span v-if="row.entry.element || row.entry.profession" class="entry-tag">
+                    {{ [row.entry.element, row.entry.profession].filter(Boolean).join(' · ') }}
+                  </span>
+                  <span v-if="row.entry.action === 'insert' && row.entry.exists" class="entry-warn">
+                    同 id 已存在，后端会跳过新增
+                  </span>
+                  <span v-else-if="!row.writableKeys.length" class="entry-warn">没有可写入的字段</span>
+                </label>
+
+                <ul class="field-list">
+                  <li
+                    v-for="item in row.fields"
+                    :key="item.key"
+                    class="field-row"
+                    :class="[
+                      `status-${item.field.status}`,
+                      { 'whole-entry-field': row.entry.action === 'insert' },
+                    ]"
+                  >
+                    <input
+                      v-if="row.entry.action !== 'insert'"
+                      type="checkbox"
+                      :checked="isChecked(item.key)"
+                      :disabled="busy || !item.checkable"
+                      :aria-label="`${item.field.label}（${item.field.key}）`"
+                      @change="toggleField(item.key)"
+                    />
+                    <span class="field-label">
+                      {{ item.field.label }}
+                      <span class="field-code">{{ item.field.key }}</span>
+                    </span>
+                    <span class="field-values">
+                      <span class="value-current">{{ formatValue(item.field.current) }}</span>
+                      →
+                      <span class="value-nanoka">{{ formatValue(item.field.nanoka) }}</span>
+                    </span>
+                    <span class="field-status" :class="`status-${item.field.status}`">
+                      {{ STATUS_LABELS[item.field.status] }}
+                    </span>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </section>
+
+          <section v-if="collectionContent === 'skills' && skillReviewRows.length" class="io-card">
+
+            <p class="io-hint">失衡、SP、RP 按一级值 / 每级增量显示，均为原始值。</p>
+            <div v-for="row in skillReviewRows" :key="row.key" class="skill-review-group"
+              :data-review-key="row.key" :class="{ located: jumpTarget === row.key }">
+              <h4>{{ row.name }}</h4>
+              <details v-if="row.elementReviews.length" class="io-hint review-warning">
+                <summary>元素待核对 {{ row.elementReviews.length }} 段 · 新建暂用角色属性，已有招式保留库值</summary>
+                <p v-for="item in row.elementReviews" :key="item.name">
+                  {{ item.name }} · {{ item.reason }} · 说明 {{ item.described.join(' / ') }}
+                  · 索引 {{ item.indexed.join(' / ') || '缺失' }}{{ item.existing ? ' · 库值 ' + item.existing : '' }}
+                </p>
+              </details>
+              <p v-for="item in row.unavailable" :key="item.name" class="io-hint">
+                {{ item.name }} · {{ item.reason === 'multiple' ? '多组参数' : '缺少倍率' }}，无法采集。已有招式保留原值，新招式需人工建立。
+              </p>
+              <ul class="skill-review-list">
+                <li
+                  v-for="entry in row.reviewEntries"
+                  :key="entry.id"
+                  class="skill-review-row"
+                  :class="{ 'review-written': entry.written }"
+                >
+                  <label>
+                    <input
+                      v-model="entry.checked"
+                      type="checkbox"
+                      :disabled="busy || entry.written"
+                      :aria-label="row.name + ' · ' + entry.name"
+                    />
+                    <span>{{ entry.name }}</span>
+                  </label>
+                  <span
+                    class="field-status"
+                    :class="entry.action === 'overwrite' ? 'status-conflict' : 'status-insert'"
+                    >{{ entry.written ? '已处理' : entry.action === 'create' ? '新增' : '需覆盖' }}</span
+                  >
+                  <span class="skill-multiplier"
+                    >{{ entry.current === null ? '空' : entry.current + '%' }} →
+                    {{ entry.incoming }}%</span
+                  >
+                  <span v-if="entry.multiplierInfo" class="skill-review-definition">{{ entry.multiplierInfo }}</span>
+                </li>
+              </ul>
+              <ul v-if="row.pendingEntries.length" class="skill-review-list">
+                <li
+                  v-for="entry in row.pendingEntries"
+                  :key="entry.key"
+                  class="skill-pending-row"
+                  :class="{ 'review-written': entry.written }"
+                >
+                  <div class="skill-pending-summary">
+                    <strong>{{ entry.name }}</strong>
+                    <span class="field-status status-conflict">{{ entry.written ? '已处理' : '待确认' }}</span>
+                    <span class="current-note">{{ SKILL_PENDING_REASON_LABELS[entry.reason] }} · 采集值 {{ entry.segment.baseMult }}%</span>
+                  </div>
+                  <div class="skill-pending-controls">
+                    <label v-if="entry.candidates.length">
+                      目标招式
+                      <select v-model="entry.selectedId" :disabled="busy || entry.written" @change="entry.checked = false">
+                        <option value="">请选择招式</option>
+                        <option
+                          v-for="candidate in entry.candidates"
+                          :key="candidate.id"
+                          :value="candidate.id"
+                          :disabled="!isSelectableNanokaSkillCandidate(entry, candidate, row.agentId)"
+                        >
+                          {{ candidate.name }} · {{ candidate.id }}{{ candidate.baseMult === null ? '' : ' · ' + candidate.baseMult + '%' }}{{ isSelectableNanokaSkillCandidate(entry, candidate, row.agentId) ? '' : ' · 无法覆写' }}
+                        </option>
+                      </select>
+                    </label>
+                    <span v-else class="current-note">当前角色没有可选目标</span>
+                    <label v-if="entry.candidates.length" class="skill-pending-approval">
+                      <input v-model="entry.checked" type="checkbox" :disabled="busy || entry.written || !entry.selectedId" />
+                      勾选覆写
+                    </label>
+                  </div>
+                  <span v-if="entry.selectedId" class="skill-review-definition">{{ pendingMultiplierInfo(entry) }}</span>
+                </li>
+              </ul>
+              <ul v-if="row.protectedEntries.length" class="skill-review-list">
+                <li v-for="item in row.protectedEntries" :key="item.id + ':' + item.importedBaseMult" class="skill-protected-row">
+                  <strong>{{ item.name }}</strong>
+                  <span>{{ item.reason }}</span>
+                </li>
+              </ul>
+            </div>
+          </section>
+        </div>
+        <div class="apply-toolbar">
+          <span class="io-hint" v-if="collectionContent === 'panels'">全批已选 · 新增 {{ pendingInsertCount }} 条 · 更新 {{ pendingFieldCount }} 项</span>
+          <span class="io-hint" v-else>全批已选 {{ selectedSkillEntries.length }} 条 · 参数变化需逐条勾选</span>
+          <button
+            type="button"
+            class="primary-btn"
+            :disabled="busy || !hasReview || !selectedWriteCount"
+            @click="askApply"
+          >
+            {{ applying ? '录入中…' : '录入勾选内容（' + selectedWriteCount + ' 条）' }}
+          </button>
+        </div>
+      </section>
+    </div>
+    <footer class="admin-feedback" :class="{ failed: message && messageKind === 'err' }" role="status">
+      <span>{{ message || '扫描和采集只生成预览，确认录入后才会写入数据库。' }}</span>
+    </footer>
+
+    <AdminWorkDialog v-if="overlay === 'backup' && !authDialogVisible" title="导入面板候选 JSON"
+      :busy="busy" class="collection-details" @close="overlay = ''">
       <p class="io-hint">网络采集不可用时，选择文件或粘贴候选 JSON，同样先预览再录入。</p>
       <input
         ref="fileInputRef"
@@ -1900,7 +1997,7 @@ async function retrySkillRow(row: SkillGapRow) {
         </button>
         <button
           type="button"
-          class="secondary-btn"
+          class="primary-btn"
           :disabled="busy || !docText.trim()"
           @click="onParsePasted"
         >
@@ -1916,21 +2013,20 @@ async function retrySkillRow(row: SkillGapRow) {
         :disabled="busy"
       ></textarea>
       <p v-if="docLabel" class="io-hint">当前预览：{{ docLabel }}</p>
-    </details>
-
-    <details class="io-card collection-details help-details">
-      <summary>采集说明与状态含义</summary>
+      <p v-if="message && messageKind === 'err'" class="form-error">{{ message }}</p>
+    </AdminWorkDialog>
+    <AdminWorkDialog v-if="overlay === 'guide'" title="采集说明与状态含义" class="help-details" @close="overlay = ''">
       <ul class="legend">
         <li>
           扫描和采集只生成预览，确认「录入勾选内容」后才写入数据库。取消采集会保留已完成的结果，失败项可单独重试。
         </li>
         <li>
-          面板扫描只查尚未收录的角色、音擎；新增为整条记录，已有记录的空值与变化可通过候选 JSON
+          面板扫描可核对已有角色，查找缺失的角色和音擎。新增为整条记录，已有记录的空值与变化可通过候选 JSON
           复核。
         </li>
         <li>
           招式按 12
-          级倍率采集。已有招式条数仅作参考；勾选角色重新采集，可检查新增与倍率变化。覆盖只改倍率，保留人工维护的其它字段。
+          级倍率采集。已有招式条数仅作参考；勾选角色重新采集，可检查伤害倍率、失衡和能量回复参数。多组参数不自动取值。
         </li>
         <li>
           浏览器需要能访问 static.nanoka.cc；网络失败时请检查网络或代理。JSON
@@ -1941,7 +2037,7 @@ async function retrySkillRow(row: SkillGapRow) {
           >：{{ STATUS_HINTS[status] }}
         </li>
       </ul>
-    </details>
+    </AdminWorkDialog>
     <AdminConfirmDialog
       :visible="confirmVisible"
       title="确认录入 nanoka 候选"
@@ -1965,15 +2061,6 @@ async function retrySkillRow(row: SkillGapRow) {
 </template>
 
 <style scoped>
-.nanoka-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.nanoka-panel .panel-header {
-  margin-bottom: 0.25rem;
-}
 .io-card {
   padding: 1rem;
   border: 1px solid var(--color-border);
@@ -2034,7 +2121,6 @@ section.io-card {
   background: #e85d4c0d;
   border-color: #e85d4c55;
 }
-.collection-heading,
 .list-heading,
 .apply-toolbar {
   display: flex;
@@ -2042,38 +2128,6 @@ section.io-card {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.65rem;
-}
-.content-tabs {
-  display: flex;
-  padding: 0.2rem;
-  gap: 0.2rem;
-  border-radius: 10px;
-  background: var(--color-background-mute);
-}
-.content-tabs button {
-  border: 1px solid transparent;
-  border-radius: 8px;
-  padding: 0.45rem 0.9rem;
-  background: transparent;
-  color: var(--color-text);
-  font: inherit;
-  font-size: 0.9rem;
-  cursor: pointer;
-}
-.content-tabs button[aria-pressed='true'] {
-  background: hsla(160, 100%, 37%, 0.12);
-  border-color: hsla(160, 100%, 37%, 0.5);
-  color: var(--color-heading);
-  font-weight: 600;
-}
-.content-tabs button:disabled {
-  cursor: default;
-  opacity: 0.65;
-}
-.workflow-hint {
-  font-size: 0.78rem;
-  color: var(--color-text);
-  opacity: 0.65;
 }
 .toolbar-spacer {
   flex: 1;
@@ -2190,12 +2244,6 @@ section.io-card {
 }
 .review-written {
   opacity: 0.5;
-}
-.apply-toolbar {
-  position: sticky;
-  bottom: 0.5rem;
-  z-index: 2;
-  box-shadow: 0 3px 14px #00000012;
 }
 
 .panel-warn {
@@ -2400,7 +2448,6 @@ section.io-card {
 .field-values {
   font-size: 0.8rem;
   color: var(--color-text);
-  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2509,10 +2556,6 @@ section.io-card {
 }
 
 /* ---- 浏览器直采 ---- */
-
-.collect-card {
-  border-color: color-mix(in srgb, #e8a838 34%, var(--color-border));
-}
 
 .collect-list {
   margin: 0;
@@ -2735,24 +2778,9 @@ section.io-card {
   .toolbar-spacer {
     display: none;
   }
-  .skill-review-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .skill-multiplier {
-    grid-column: 1 / -1;
-  }
   .collection-search {
     width: 100%;
   }
-  .field-row {
-    grid-template-columns: 1.5rem minmax(0, 1fr);
-    row-gap: 0.15rem;
-  }
-
-  .field-row.whole-entry-field {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .collect-row {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 0.2rem;

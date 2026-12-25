@@ -22,12 +22,6 @@ export type DamageCalcEnemyInputSnapshot = DamageEnemyInput & {
   resistanceType?: EnemyResistanceType
 }
 
-/** 转模增益角色局外面板（按 agentId 存部分属性） */
-export type DamageCalcConvertSlotPanels = Record<
-  string,
-  Partial<Record<CharacterAttrKey, number>>
->
-
 /** 局外面板的两种来源：面板导入 / 词条导入 */
 export type AgentPanelSourceKind = 'imported' | 'affixDerived'
 
@@ -76,6 +70,7 @@ export interface DamageCalcTeamSlotSnapshot {
   rank: number
   wengineId: string
   wengineRefine: number
+  discBuild?: import('@/utils/driveDiscBuild').DiscBuild
   twoPieceDriveDiscId: string
   fourPieceDriveDiscId: string
   /** @deprecated 已迁入 `slotPanels[agentId].affixDriveDiscMainStats`（v4 迁移时清除） */
@@ -85,7 +80,6 @@ export interface DamageCalcTeamSlotSnapshot {
 }
 
 export interface DamageCalcPanelSnapshot {
-  baseDamageSource: 'atk' | 'pierce' | 'def'
   externalPanel: PanelStats
   /**
    * 每人一份五大类技能等级（面板导入配置；缺省全 12）。
@@ -109,13 +103,10 @@ export interface DamageCalcPanelSnapshot {
 
 /**
  * 命名方案 / 导出包允许持有的面板快照。
- * `baseDamageSource` 属于计算器内部公式开关，不跟方案走；旧包即便带了也会被忽略。
+ * 旧包里的 baseDamageSource 已在读取清洗（sanitizeSchemePanelState）中剥离并忽略，
+ * 不再出现在类型、导出或运行时上下文中。
  */
-export type DamageCalcSchemePanelSnapshot = Omit<DamageCalcPanelSnapshot, 'baseDamageSource'> & {
-  /** @deprecated 兼容旧包读取；运行时忽略，不再导出 */
-  baseDamageSource?: DamageCalcPanelSnapshot['baseDamageSource']
-}
-
+export type DamageCalcSchemePanelSnapshot = DamageCalcPanelSnapshot
 // ===================== 准备阶段 / 流程（新架构，跟方案走） =====================
 
 /**
@@ -136,101 +127,66 @@ export interface PreparedSkillExtraMods {
 }
 
 /**
- * 准备阶段技能组内某一段的双代理人（与普通准备招式同语义）。
- * memberKey = `${order}:${skillId}`，与流程细调对齐。
- */
-export interface PreparedGroupMemberAgents {
-  memberKey: string
-  skillId: string
-  anomalyPowerAgentId?: string | null
-  triggerAgentId?: string | null
-}
-
-/**
  * 准备阶段的一条记录（用户仍称之为「招式」，此名仅存盘用）。
- * 普通招式绑 `skillId`；技能组绑 `skillGroupId`（二者互斥）。
+ * 普通招式绑 `skillId`。旧组资料仅供追溯，不能用于新增出招。
  */
 export interface PreparedSkill {
   /** 本方案内实例 id；流程引用它，而非直接引用招式库 */
   id: string
   /** 普通招式 id；与 skillGroupId 互斥 */
   skillId?: string | null
-  /** 技能组 id；与 skillId 互斥 */
+  /** 旧组编号。实际使用此准备项的流程需隔离。 */
   skillGroupId?: string | null
+  /** 来件缺少定义时保留原因。仅用户重选合法招式后解除。 */
+  unboundReason?: string
   skillSource: SkillSource
-  /** 本方案内的显示名称覆盖；留空用招式/技能组原名（允许同名招式重复加入准备） */
+  /** 本方案内的显示名称覆盖，留空用招式原名。 */
   alias?: string | null
-  /** 异常强度提供者（agentId）。普通招式用；技能组优先看 memberAgents */
+  /** 当前准备实例的默认异常强度提供者（agentId） */
   anomalyPowerAgentId?: string | null
-  /** 异常类触发者（agentId）。普通招式用；技能组优先看 memberAgents */
+  /** 当前准备实例的默认异常类触发者（agentId） */
   triggerAgentId?: string | null
-  /** 技能组：按段配置双代理人；缺省段在结算时回落 defaultAnomalyAgents */
-  memberAgents?: PreparedGroupMemberAgents[] | null
+  /** 旧组的成员设置，仅供追溯 */
+  memberAgents?: unknown
   extraMods?: PreparedSkillExtraMods | null
 }
 
 /** 一条流程行的 buff 例外（只存"与全局不同"的禁用项；缺省/空 = 全部继承全局） */
 export interface FlowBuffOverride {
-  /** 按效果块禁用 */
-  disabledBlockIds?: string[] | null
   /** 按单条效果禁用（下钻） */
   disabledEffectIds?: string[] | null
   /**
    * 按效果覆盖叠层数（缺省/无该键 = 继承全局层数；2026-10-08 对齐局内增益）
    */
   stacksByEffectId?: Record<string, number> | null
-  /**
-   * 按效果覆盖转模手填输入（缺省/无该键 = 继承全局输入；仅 manual 转模有意义）
-   */
-  convertInputsByEffectId?: Record<string, number> | null
 }
 
-/**
- * 流程组行上的成员覆盖（仅该方案实例；缺省 = 继承整组 FlowEntry + 组定义）。
- */
-export interface FlowGroupMemberOverride {
-  elementOverride?: AgentElement | null
-  /** 稳定键：`${order}:${skillId}` */
-  memberKey: string
-  skillId: string
-  /** 若填：替代成员定义 count，再 × FlowEntry.count */
-  count?: number | null
-  staggerPhase?: StaggerPhase | null
-  critMode?: DamageEventCritMode | null
-  /** 该成员的 buff 例外（缺省 = 继承整行 FlowEntry.buffOverrides） */
-  buffOverrides?: FlowBuffOverride | null
-  /** 本行这一段的强度提供者 / 触发者（缺省 = 继承准备条目成员配置） */
-  anomalyPowerAgentId?: string | null
-  triggerAgentId?: string | null
-}
-
-/** 流程里的一条编排（普通招式或整组各占一行） */
+/** 流程中一次普通招式编排。 */
 export interface FlowEntry {
   elementOverride?: AgentElement | null
   id: string
+  /** 仅在本流程、本槽位内标识编排分组。成员次数必须为 1。 */
+  editorGroupId?: string
   /** 该流程所属角色；为将来三条流程合并显示预留 */
   ownerAgentId: string
   /** 指向准备阶段的某条 */
   preparedId: string
-  /** 普通招式 = 次数；技能组 = 整组乘数（× 成员 count） */
+  /** 本行次数 */
   count: number
-  /** 整组默认失衡；成员可 override */
   staggerPhase: StaggerPhase
-  /** 整组默认暴击；成员可 override */
   critMode: DamageEventCritMode
-  /** 仅准备为技能组时有意义 */
-  memberOverrides?: FlowGroupMemberOverride[] | null
+  /** 非空表示退役的旧组覆盖，整套流程仅供追溯 */
+  memberOverrides?: unknown
   /**
    * 本行的 buff 例外（仅该方案实例；缺省/空 = 全部继承全局勾选）。
    * 只允许"禁用"（减法语义）：与全局一致的一律不写，老数据读到即继承。
-   * 技能组行：整组用本字段；逐成员用 memberOverrides[].buffOverrides。
    */
   buffOverrides?: FlowBuffOverride | null
   /**
    * **行级**异常强度提供者 / 触发者（缺省 = 继承准备条目上那一份）。
    *
    * 准备条目与流程行因此解耦：同一条准备招式被两行引用时，两行可以各配各的
-   * （用户口径 2026-10-06）。技能组行逐成员仍走 `memberOverrides[]`。
+   * （用户口径 2026-10-06）。
    */
   anomalyPowerAgentId?: string | null
   triggerAgentId?: string | null
@@ -245,10 +201,36 @@ export interface SchemeSlot {
   flow: FlowEntry[]
 }
 
+/** 仅供编排界面使用。after 为本槽位前方的招式数，同一间隔可连续放多行。 */
+export interface FlowBlankRow {
+  id: string
+  slotIndex: number
+  after: number
+  note: string
+}
+
+/** 健康流程的编排；损坏条目的原始 JSON 不参与编辑、计算或引用改写。 */
+export type SkillFlowVariant =
+  | { id: string; name: string; kind: 'editable'; slots: SchemeSlot[]; blankRows?: FlowBlankRow[] }
+  | { id: string; name: string; kind: 'isolated'; reason: string; rawJson: string }
+
+export interface SkillFlowVariantArchive {
+  activeId: string | null
+  variants: SkillFlowVariant[]
+}
+
+export interface SchemeFlowStorage {
+  /** 仅老存档使用；新存档以 flowVariants 为唯一来源。 */
+  slots?: SchemeSlot[]
+  flowVariants?: SkillFlowVariantArchive
+}
+
 /** 计算页当前工作草稿（刷新后恢复；不是方案库里的命名方案） */
-export interface DamageCalcWorkingDraft {
+export interface DamageCalcWorkingDraft extends SchemeFlowStorage {
   savedAt: number
   loadedSchemeId: string
+  /** 打开来源正文时的版本；旧草稿缺省时保持未知。 */
+  loadedSchemeRevision?: number
   teamSlots: DamageCalcTeamSlotSnapshot[]
   activeSlot: number
   selectedBangbooId: string
@@ -259,13 +241,11 @@ export interface DamageCalcWorkingDraft {
    * **可缺省**：取不到子组件快照时落盘不写这个键；写 `null` 会在恢复端被静默跳过，
    * 导致这两块被默认值覆盖（见 dev-docs/storage/damage-calc-state-storage.md）。
    */
-  panelState?: DamageCalcPanelSnapshot | null
+  panelState?: DamageCalcSchemePanelSnapshot | null
   /** @deprecated v4 起改用 `slotPanels`（迁移时读取，写完即清） */
   anomalySlotPanels?: Record<string, PanelStats>
   /** 每个角色的两份局外面板（面板导入 / 词条导入）与当前激活那份 */
   slotPanels?: Record<string, AgentPanelSources>
-  convertSlotPanels?: DamageCalcConvertSlotPanels
-  slots?: SchemeSlot[]
   staggerPhase?: StaggerPhase
   multiSlotBuffSelection?: MultiSlotBuffSelection
   /** 危局/防卫/临界场地 Buff 筛选（跟草稿走，避免返回页面后重置并反写怪物） */
@@ -274,10 +254,38 @@ export interface DamageCalcWorkingDraft {
   envBuffPhaseId?: string
   envBuffFrontierId?: string
   envBuffNodeId?: string
+  /** 从预设原子生成草稿时保留环境勾选快照，页面恢复可按名称重建。 */
+  envBuffChecks?: DamageCalcHistoryEntry['envBuffChecks']
 }
 
-export interface DamageCalcHistoryEntry {
-  /** 路径式 ID，等于 `${folder}/${name}`（根目录下为 `/name`） */
+/** 命名方案进入编辑会话的可持久快照，不带方案路径、来源和展示信息。 */
+export function draftFromScheme(entry: DamageCalcHistoryEntry, revision?: number): DamageCalcWorkingDraft {
+  return {
+    loadedSchemeId: entry.id,
+    ...(revision !== undefined ? { loadedSchemeRevision: revision } : {}),
+    savedAt: Date.now(),
+    teamSlots: entry.teamSlots,
+    activeSlot: entry.activeSlot,
+    selectedBangbooId: entry.selectedBangbooId,
+    bangbooRefine: entry.bangbooRefine,
+    panelCalcMode: entry.panelCalcMode,
+    panelState: entry.panelState,
+    slotPanels: entry.slotPanels,
+    anomalySlotPanels: entry.anomalySlotPanels,
+    ...(entry.flowVariants !== undefined ? { flowVariants: entry.flowVariants } : { slots: entry.slots }),
+    staggerPhase: entry.staggerPhase,
+    multiSlotBuffSelection: entry.multiSlotBuffSelection,
+    envBuffMode: entry.envBuffMode,
+    envBuffVersion: entry.envBuffVersion,
+    envBuffPhaseId: entry.envBuffPhaseId,
+    envBuffFrontierId: entry.envBuffFrontierId,
+    envBuffNodeId: entry.envBuffNodeId,
+    envBuffChecks: entry.envBuffChecks,
+  }
+}
+
+export interface DamageCalcHistoryEntry extends SchemeFlowStorage {
+  /** 本机使用稳定 UUID，交换包使用路径键 */
   id: string
   name: string
   savedAt: number
@@ -291,10 +299,6 @@ export interface DamageCalcHistoryEntry {
   anomalySlotPanels?: Record<string, PanelStats>
   /** 每个角色的两份局外面板（面板导入 / 词条导入）与当前激活那份 */
   slotPanels?: Record<string, AgentPanelSources>
-  /** 转模增益角色局外面板（按 agentId） */
-  convertSlotPanels?: DamageCalcConvertSlotPanels
-  /** 准备阶段 + 流程，按下标对齐 teamSlots */
-  slots?: SchemeSlot[]
   /** @deprecated 3.1.6.4 未上线遗留；v3 迁移时清除 */
   directEvents?: DamageEvent[]
   /** @deprecated 3.1.6.4 未上线遗留；v3 迁移时清除 */
@@ -318,7 +322,7 @@ export interface DamageCalcHistoryEntry {
   envBuffPhaseId?: string
   envBuffFrontierId?: string
   envBuffNodeId?: string
-  /** 环境 Buff 勾选快照：期数或效果 id 失效时按名称 + 数值重建 */
+  /** 环境 Buff 勾选快照，仅按当前目录中相同来源、效果身份和作用范围恢复 */
   envBuffChecks?: import('@/utils/schemeEnvironmentBuff').SchemeEnvironmentBuffChecks
   /** 方案库目录分组（路径，根目录为空串） */
   folder: string
@@ -345,6 +349,7 @@ export interface SchemeFolderMeta {
 
 /** 方案库存储结构（对齐 zzz-dev 路径树） */
 export const SCHEME_STORE_VERSION = 4
+export { SCHEME_PACK_VERSION } from '@shared/schemeValidation.js'
 
 export interface SchemeStore {
   version: number
@@ -362,9 +367,9 @@ export interface DamageCalcHistoryExport {
   currentId?: string | null
   /** 浏览器自建招式库全文。与方案里的 skillId 成套，导入时整包覆盖。 */
   customSkills?: import('@/types/calculator').Skill[]
-  /** 自建组全文 ∪ 方案引用到的组文档（含预设组抄本） */
+  /** 自建组库备份，独立于流程编排 */
   skillGroups?: import('@/types/calculator').SkillGroup[]
-  /** 导出时方案引用了但本机找不到的招式/组 */
+  /** 导出时的缺失招式及重名提醒 */
   warnings?: string[]
 }
 
@@ -375,6 +380,8 @@ export interface DamageCalcHistoryImportResult {
   added: number
   skipped: number
   quarantinedCount?: number
+  /** 方案内隔离流程的位置及原因，与整条方案隔离分开提示 */
+  isolatedFlowWarnings?: string[]
   errors: string[]
   customSkillCount: number
   customGroupCount: number
@@ -382,10 +389,8 @@ export interface DamageCalcHistoryImportResult {
   remappedSkills: number
   remappedGroups: number
   missingSkillCount: number
-  missingGroupCount: number
   pendingSkillTargetCount?: number
   mode: SchemePackImportMode
   /** 旧导出包没有自建招式字段，覆盖后流程可能变成「招式已删除」 */
-  legacyPack: boolean
   loadedId: string
 }

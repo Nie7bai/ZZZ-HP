@@ -101,9 +101,14 @@ console.log('\n[4] 组件接线')
   )
   check('页面注入按槽位的 Buff 勾选', () =>
     assert.match(page, /provide\(MULTI_SLOT_BUFF_SELECTION_KEY, multiSlotBuffSelection\)/))
-  check('弹窗用 inject 取同一份勾选（没有就隐藏入口）', () => {
+  check('弹窗注入同一份勾选，缺少勾选或可用增益时经典版隐藏、1E 禁用', () => {
     assert.match(picker, /inject<MultiSlotBuffSelection \| null>\(\s*MULTI_SLOT_BUFF_SELECTION_KEY,/)
-    assert.match(picker, /v-if="multiSlotBuffSelection && advancedBuffEffects\.length"/)
+    const button = picker.match(/<button\b[^>]*class="advanced-buff-btn"[^>]*>/)?.[0]
+    assert.ok(button, '高级设置入口必须存在')
+    assert.match(button, /v-if="arcade \|\| \(multiSlotBuffSelection && advancedBuffEffects\.length\)"/)
+    assert.match(button, /:disabled="!multiSlotBuffSelection \|\| !advancedBuffEffects\.length"/)
+    assert.match(button, /@click="openBuffAdvanced"/)
+    assert.match(picker, /function openBuffAdvanced\(\) \{\s*if \(!multiSlotBuffSelection \|\| !advancedBuffEffects\.value\.length\) return/)
   })
   check('列表按当前页签过滤', () =>
     assert.match(picker, /filterPresetBuffEffects\(draftSelfBuffEffects\.value, activeTab\.value\)/))
