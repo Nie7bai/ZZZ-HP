@@ -27,6 +27,7 @@ const scan = preview([
 ])
 assert.deepEqual(scan.errors, [])
 assert.equal(scan.added.length, 3)
+assert.ok(scan.added.every((entry) => entry.tag === '扫盘'))
 assert.equal(scan.added[2].piece.element, '火')
 assert.deepEqual(scan.added[0].piece.subs, [
   { key: 'atkPercent', upgrades: 1 },
@@ -40,7 +41,10 @@ await db.save(0, mergeInventory([], scan.added).items)
 const { items } = await db.read()
 assert.deepEqual(items, decodeInventory(encodeInventory(scan.added)))
 const reordered = { ...disc, 序号: 52, 副属性: [...disc.副属性].reverse() }
-assert.equal(preview([reordered, disc], items).added.length, 0)
+const matchedPreview = preview([reordered, disc], items)
+assert.equal(matchedPreview.added.length, 0)
+assert.equal(matchedPreview.matched.length, 2)
+assert.ok(matchedPreview.matched.every((entry) => entry.tag === '扫盘'))
 assert.equal(preview([disc, reordered, disc], items).added.length, 1)
 assert.equal(items[0].locked, true)
 const invalid = preview([
