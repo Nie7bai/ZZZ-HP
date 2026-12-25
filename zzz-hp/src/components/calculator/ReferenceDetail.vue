@@ -5,6 +5,8 @@ import ArcadeIcon from './ArcadeIcon.vue'
 import ArcadeLayer from './ArcadeLayer.vue'
 import CalculatorAvatar from './CalculatorAvatar.vue'
 import BuffRichText from './BuffRichText.vue'
+import SkillTypeIcon from './SkillTypeIcon.vue'
+import type { SkillTypeIconInfo } from '@/utils/skillTypeIcons'
 import {
   rankText, referenceRows, sourceTypes, visibleGroups, type ReferenceEntry,
 } from '@/components/calculator/calculatorReference'
@@ -18,7 +20,7 @@ const rank = defineModel<number>('rank', { required: true })
 const cumulative = defineModel<boolean>('cumulative', { required: true })
 const emit = defineEmits<{ lookup: [stat: string] }>()
 const list = ref<HTMLElement>()
-const skillList = ref<{ source: string; skills: string[] } | null>(null)
+const skillList = ref<{ source: string; skills: { key: string; label: string; icon?: SkillTypeIconInfo }[] } | null>(null)
 const noteIndex = ref<number | null>(null)
 const groups = computed(() => visibleGroups(props.entry, rank.value, cumulative.value))
 const ranks = computed(() => {
@@ -150,10 +152,10 @@ watch([() => props.entry, rank, cumulative, () => props.focusKey], async () => {
             <span>{{ row.label }}</span><strong>{{ row.amount }}</strong>
           </button>
           <div class="ref-criteria">
-            <template v-if="row.skills.length > 1">
+            <template v-if="row.skillItems.length > 1">
               <button type="button" class="ref-range"
-                @click="skillList = { source: blockName(block.name, sourceRank), skills: row.skills }">
-                适用 {{ row.skills.length }} 项<ArcadeIcon name="go" :size="14" />
+                @click="skillList = { source: blockName(block.name, sourceRank), skills: row.skillItems }">
+                适用 {{ row.skillItems.length }} 项<ArcadeIcon name="go" :size="14" />
               </button>
               <span>{{ row.limits }}</span>
             </template>
@@ -172,7 +174,9 @@ watch([() => props.entry, rank, cumulative, () => props.focusKey], async () => {
     <ArcadeLayer v-if="skillList" open kind="sheet" icon="list" class="ref-skill-list"
       title="适用招式与类型" @close="skillList = null">
       <h4><DiscSetText v-if="entry.kind === 'disc'" :text="entry.name" /><template v-else>{{ entry.name }}</template> · {{ skillList.source }}</h4>
-      <ol><li v-for="(name, index) in skillList.skills" :key="index">{{ name.slice(1, -1) }}</li></ol>
+      <ol><li v-for="item in skillList.skills" :key="item.key">
+        <SkillTypeIcon v-if="item.icon" :icon="item.icon" />{{ item.label.slice(1, -1) }}
+      </li></ol>
     </ArcadeLayer>
     <ArcadeLayer v-if="noteIndex !== null" class="ref-notes" open kind="sheet" icon="list"
       title="资料注释" @close="noteIndex = null">
