@@ -93,12 +93,9 @@ export function invalidFlowOption(slots) {
       if (!Number.isSafeInteger(row.count) || row.count < 0) {
         issue ??= position + '（行 ' + referenceLabel(row.id) + '）的次数必须是非负整数'
       }
-      if (row.editorGroupId !== undefined) {
-        if (typeof row.editorGroupId !== 'string' || !row.editorGroupId.trim()) {
-          issue ??= position + '（行 ' + referenceLabel(row.id) + '）的编排分组编号无效，请导出原文核对'
-        } else if (row.count !== 1) {
-          issue ??= position + '（行 ' + referenceLabel(row.id) + '）的编排分组 ' + row.editorGroupId + ' 要求次数为 1，请导出原文核对'
-        }
+      if (row.editorGroupId !== undefined &&
+          (typeof row.editorGroupId !== 'string' || !row.editorGroupId.trim())) {
+        issue ??= position + '（行 ' + referenceLabel(row.id) + '）的编排分组编号无效，请导出原文核对'
       }
       const option = invalidFlowRowOption(row)
       if (option) issue ??= `${position}的${option}无效`

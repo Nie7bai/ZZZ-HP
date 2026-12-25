@@ -46,6 +46,31 @@ test('实际发布不得剥离额外增益所引用的私有招式归属并保�
   assert.deepEqual(quarantined[0].dependencies.customSkills, pack.customSkills)
 })
 
+test('编排分组不限制出招次数', () => {
+  const counted = {
+    ...pack,
+    schemes: {
+      source: {
+        ...entry,
+        flowVariants: { activeId: 'a', variants: [{
+          ...a,
+          slots: [{
+            prepared,
+            flow: [
+              { id: 'r', preparedId: 'p', count: 2, editorGroupId: '7' },
+              { id: 'r2', preparedId: 'p', count: 0, editorGroupId: '7' },
+            ],
+          }],
+        }] },
+      },
+    },
+  }
+  const { rows, quarantined } = buildSharedSchemeRows(counted)
+  assert.equal(rows.length, 1)
+  assert.equal(quarantined.length, 0)
+  assert.deepEqual(rows[0].payload.flowVariants.variants[0].slots[0].flow.map(row => row.count), [2, 0])
+})
+
 test('混入退役执行数据的新版包不能通过发布，包括未使用的准备项', () => {
   for (const field of [old, {memberOverrides:[{skillId:'s'}]}, {disabledBlockIds:['x']}]) {
     const file=structuredClone(pack)
