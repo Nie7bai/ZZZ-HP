@@ -190,7 +190,8 @@ async function performUpload() {
     await load()
     const retained = summary.replaced === false && importMode.value === 'replace' ? '，无正常方案，原库未替换' : ''
     const details = isolated ? `，已隔离 ${isolated} 条（见只读区）` : summary.skipped ? `，跳过 ${summary.skipped} 条` : ''
-    message.value = `已导入 ${summary.imported} 个方案${retained}${details}`
+    const converted = summary.conversionNotices?.length ? `；${summary.conversionNotices.join('；')}` : ''
+    message.value = `已导入 ${summary.imported} 个方案${retained}${details}${converted}`
     pendingFile.value = null
     if (fileInputRef.value) fileInputRef.value.value = ''
   } catch (err) {

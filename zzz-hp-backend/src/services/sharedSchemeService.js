@@ -1,5 +1,6 @@
 import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME } from '../shared/schemeValidation.js'
-import { readSchemePresets } from './schemePresets.js'
+import { readSchemePresets, skillGroupFromRow } from './schemePresets.js'
+import { isLegacySchemeDocument, convertLegacySchemeInput } from '../shared/legacySchemeConversion.js'
 import { presetDefinitionIssue, privateSkillOwnerIssue, inspectSchemePack, inspectSchemeDefinitions, collectRecoveryDependencies, schemeStructureIssue } from '../shared/schemeValidation.js'
 import { inspectSchemeFlows, buildSkillDirectory, referencedSchemeDependencies } from '../shared/skillFlowArchive.js'
 import { normalizePersonalSkill } from '../shared/personalSkill.js'
@@ -348,12 +349,28 @@ async function protectStoredSchemes(conn, ids, deleting = false) {
 
 export async function importSharedSchemes(pack, options = {}) {
   const mode = options.mode === 'replace' ? 'replace' : 'merge'
-  const checked = checkSharedSchemePack(pack)
+  let sourcePack = pack
+  let conversionNotices = []
+  if (isLegacySchemeDocument(pack)) {
+    const [groupRows] = await pool.query('SELECT id, agent_id, name, note, members FROM calculator_skill_groups')
+    const [agentRows] = await pool.query('SELECT id, profession FROM `character`')
+    const conversion = convertLegacySchemeInput(pack, {
+      presetGroups: groupRows.map(skillGroupFromRow),
+      presetAgents: agentRows.map((row) => ({ id: String(row.id), profession: row.profession ?? '' })),
+    })
+    if (conversion.error) throw invalid(conversion.error)
+    if (conversion.converted && conversion.pack) {
+      sourcePack = conversion.pack
+      conversionNotices = conversion.notices
+    }
+  }
+  // 整包格式错误必须在进入覆盖事务前拒绝。
+  const checked = checkSharedSchemePack(sourcePack)
   await ensureTable()
   await ensureRecoveryTable()
 
   return runSharedSchemeWrite(async conn => {
-    const presets = await readSchemePresets(conn, [pack], pack.schemes)
+    const presets = await readSchemePresets(conn, [sourcePack], sourcePack.schemes)
     const conflict = presetDefinitionIssue(checked.definitions, presets)
     if (conflict) throw invalid(conflict)
     const { rows, skipped, quarantined } = projectSharedSchemeRows(checked, presets)
@@ -390,6 +407,7 @@ export async function importSharedSchemes(pack, options = {}) {
       mode, imported: rows.length, skipped, ids: rows.map((row) => row.id),
       quarantined: quarantined.length,
       replaced: mode === 'replace',
+      ...(conversionNotices.length ? { conversionNotices } : {}),
     }
   })
 }

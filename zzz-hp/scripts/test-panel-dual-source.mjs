@@ -477,7 +477,6 @@ console.log('\n[7] 验收 5 / 8：代码审查（无来源分支、无推断逻�
     'utils/agentPanelSources.ts',
     'components/calculator/DamageCalcPage.vue',
     'utils/affixPanelCalc.ts',
-    'utils/legacySchemeConversion.ts',
   ]
   const offenders = []
   for (const abs of allSrc) {

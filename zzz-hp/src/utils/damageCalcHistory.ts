@@ -2,7 +2,7 @@ import { buildSkillDirectory, definitionId, inspectSchemeFlows } from '@shared/s
 import { selectionStructureIssue, presetDefinitionIssue, privateSkillOwnerIssue, schemePresetIndex, inspectSchemeDefinitions, inspectSchemePack, schemeVersionIssue } from '@shared/schemeValidation.js'
 import { inspectStoredFlows, normalizeStoredFlows } from './skillFlowVariants'
 import { projectLocalSchemesForExchange } from './calculatorSchemeExchangeProjection'
-import { convertLegacySchemeInput, type LegacyAgentOption } from './legacySchemeConversion'
+import { convertLegacySchemeInput } from '@shared/legacySchemeConversion.js'
 import {
   CustomSkillValidationError,
   formatCustomSkillValidationIssues,
@@ -613,6 +613,11 @@ export async function exportDamageCalcHistoryFromStorage(
     schemeIds: options.schemeIds,
   })
   return JSON.stringify(stripInertRetiredSkillFields(payload), null, 2)
+}
+
+export interface LegacyAgentOption {
+  id: string
+  profession?: string | null
 }
 
 export interface ImportDamageCalcHistoryOptions {

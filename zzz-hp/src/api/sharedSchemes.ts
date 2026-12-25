@@ -46,6 +46,7 @@ export interface SharedSchemeImportSummary {
   quarantined?: number
   replaced?: boolean
   ids: string[]
+  conversionNotices?: string[]
 }
 
 interface ApiResponse<T> {
