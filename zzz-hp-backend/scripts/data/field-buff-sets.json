@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "exportedAt": "2026-12-25T11:50:56.381Z",
+  "exportedAt": "2026-12-25T11:46:26.938Z",
   "bossInfo": [
     {
       "bossName": "「亵渎者」",
@@ -180,250 +180,6 @@
       ]
     },
     {
-      "bossName": "亵渎者",
-      "fieldBuffSets": [
-        {
-          "id": "legacy",
-          "name": "场地 Buff",
-          "text": "",
-          "image": null,
-          "label": null,
-          "effectBlocks": [
-            {
-              "id": "blk-mshaqd5a-kxwe5x",
-              "name": "场地 Buff",
-              "note": "· 代理人发动招架支援命中亵渎者时，全队获得1层[裁夺]；代理人将在空中发动攻击的亵渎者击落时，全队获得4层[裁夺]。[裁夺]最多叠加6层，持续30秒，重复触发时刷新持续时间。\n· 每拥有1层[裁夺]，代理人的暴击伤害提升5%，物理伤害提升5%，电属性伤害提升5%。\n· 亵渎者受到的属性异常伤害降低25%。",
-              "effects": [
-                {
-                  "id": "eff-mshaqd5a-fn61hz",
-                  "kind": "stacked",
-                  "note": "",
-                  "stat": "critDmg",
-                  "scope": "general",
-                  "value": 0,
-                  "origin": "",
-                  "maxStacks": 6,
-                  "stackable": false,
-                  "applyTarget": "team",
-                  "defaultStacks": 6,
-                  "elementFilter": "all",
-                  "valuePerStack": 5,
-                  "applySituation": "global",
-                  "enabledDefault": true,
-                  "applyProfession": null
-                },
-                {
-                  "id": "eff-mshar0gy-nfcpxx",
-                  "kind": "stacked",
-                  "note": "",
-                  "stat": "dmgBonus",
-                  "scope": "general",
-                  "value": 0,
-                  "origin": "",
-                  "maxStacks": 6,
-                  "stackable": false,
-                  "applyTarget": "team",
-                  "defaultStacks": 6,
-                  "elementFilter": [
-                    "物理",
-                    "电"
-                  ],
-                  "valuePerStack": 5,
-                  "applySituation": "global",
-                  "enabledDefault": true,
-                  "applyProfession": null,
-                  "appliesToAnomaly": true
-                },
-                {
-                  "id": "eff-mshardja-190f6w",
-                  "kind": "fixed",
-                  "note": "",
-                  "stat": "anomalyDmgBonus",
-                  "scope": "general",
-                  "value": -25,
-                  "origin": "",
-                  "maxStacks": 1,
-                  "stackable": false,
-                  "applyTarget": "team",
-                  "defaultStacks": 1,
-                  "elementFilter": "all",
-                  "valuePerStack": 0,
-                  "applySituation": "global",
-                  "enabledDefault": true,
-                  "applyProfession": null,
-                  "appliesToAnomaly": true
-                }
-              ],
-              "enabledDefault": true
-            }
-          ]
-        }
-      ],
-      "fieldBuffName": "场地 Buff",
-      "fieldBuffText": null,
-      "fieldBuffImage": null,
-      "fieldBuffEffectBlocks": [
-        {
-          "id": "blk-mshaqd5a-kxwe5x",
-          "name": "场地 Buff",
-          "note": "· 代理人发动招架支援命中亵渎者时，全队获得1层[裁夺]；代理人将在空中发动攻击的亵渎者击落时，全队获得4层[裁夺]。[裁夺]最多叠加6层，持续30秒，重复触发时刷新持续时间。\n· 每拥有1层[裁夺]，代理人的暴击伤害提升5%，物理伤害提升5%，电属性伤害提升5%。\n· 亵渎者受到的属性异常伤害降低25%。",
-          "effects": [
-            {
-              "id": "eff-mshaqd5a-fn61hz",
-              "kind": "stacked",
-              "note": "",
-              "stat": "critDmg",
-              "scope": "general",
-              "value": 0,
-              "origin": "",
-              "maxStacks": 6,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 6,
-              "elementFilter": "all",
-              "valuePerStack": 5,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "applyProfession": null
-            },
-            {
-              "id": "eff-mshar0gy-nfcpxx",
-              "kind": "stacked",
-              "note": "",
-              "stat": "dmgBonus",
-              "scope": "general",
-              "value": 0,
-              "origin": "",
-              "maxStacks": 6,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 6,
-              "elementFilter": [
-                "物理",
-                "电"
-              ],
-              "valuePerStack": 5,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "applyProfession": null,
-              "appliesToAnomaly": true
-            },
-            {
-              "id": "eff-mshardja-190f6w",
-              "kind": "fixed",
-              "note": "",
-              "stat": "anomalyDmgBonus",
-              "scope": "general",
-              "value": -25,
-              "origin": "",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "applyProfession": null,
-              "appliesToAnomaly": true
-            }
-          ],
-          "enabledDefault": true
-        }
-      ]
-    },
-    {
-      "bossName": "以太异体·特里薇亚",
-      "fieldBuffSets": [
-        {
-          "id": "set_mvjabw5h_3bw4fc",
-          "name": "场地 Buff",
-          "text": "",
-          "image": null,
-          "label": null,
-          "effectBlocks": [
-            {
-              "id": "blk-mvjacem3-d7fvqz",
-              "name": "场地 Buff",
-              "note": "首领敌人受到攻击时，此次攻击造成的异常积蓄效率提升10%。\n首领敌人每次进入属性异常状态时，都会获得1层残晖印记，持有的残晖印记到达3层时，会消耗所有的残晖印记并进入[蜡翼]状态，持续30秒。\n首领敌人处于[蜡翼]状态时，受到的属性异常伤害提升30%，进入属性异常状态时额外累积5%失衡值，但不再获得残晖印记。\n首领敌人进入失衡状态时，立刻进入[蜡翼]状态，若此时已经处于[蜡翼]状态，则刷新持续时间。",
-              "effects": [
-                {
-                  "id": "eff-mvjacem3-u5aoar",
-                  "kind": "fixed",
-                  "note": "",
-                  "stat": "anomalyVulnerable",
-                  "value": 30,
-                  "origin": "",
-                  "maxStacks": 1,
-                  "stackable": false,
-                  "conditions": {
-                    "damageTypes": [
-                      "attributeAnomaly",
-                      "turbulence",
-                      "radiance",
-                      "anomalyRelease"
-                    ]
-                  },
-                  "applyTarget": "team",
-                  "defaultStacks": 1,
-                  "elementFilter": "all",
-                  "valuePerStack": 0,
-                  "applySituation": "global",
-                  "enabledDefault": true,
-                  "teamProfession": null,
-                  "applyProfession": null,
-                  "teamProfessionValues": null,
-                  "teamProfessionMinCount": null
-                }
-              ],
-              "enabledDefault": true
-            }
-          ]
-        }
-      ],
-      "fieldBuffName": "场地 Buff",
-      "fieldBuffText": null,
-      "fieldBuffImage": null,
-      "fieldBuffEffectBlocks": [
-        {
-          "id": "blk-mvjacem3-d7fvqz",
-          "name": "场地 Buff",
-          "note": "首领敌人受到攻击时，此次攻击造成的异常积蓄效率提升10%。\n首领敌人每次进入属性异常状态时，都会获得1层残晖印记，持有的残晖印记到达3层时，会消耗所有的残晖印记并进入[蜡翼]状态，持续30秒。\n首领敌人处于[蜡翼]状态时，受到的属性异常伤害提升30%，进入属性异常状态时额外累积5%失衡值，但不再获得残晖印记。\n首领敌人进入失衡状态时，立刻进入[蜡翼]状态，若此时已经处于[蜡翼]状态，则刷新持续时间。",
-          "effects": [
-            {
-              "id": "eff-mvjacem3-u5aoar",
-              "kind": "fixed",
-              "note": "",
-              "stat": "anomalyVulnerable",
-              "value": 30,
-              "origin": "",
-              "maxStacks": 1,
-              "stackable": false,
-              "conditions": {
-                "damageTypes": [
-                  "attributeAnomaly",
-                  "turbulence",
-                  "radiance",
-                  "anomalyRelease"
-                ]
-              },
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": null,
-              "applyProfession": null,
-              "teamProfessionValues": null,
-              "teamProfessionMinCount": null
-            }
-          ],
-          "enabledDefault": true
-        }
-      ]
-    },
-    {
       "bossName": "僭越者",
       "fieldBuffSets": [
         {
@@ -534,6 +290,7 @@
                   "kind": "stacked",
                   "note": "",
                   "stat": "critDmg",
+                  "scope": "general",
                   "value": 0,
                   "origin": "",
                   "maxStacks": 3,
@@ -569,6 +326,7 @@
               "kind": "stacked",
               "note": "",
               "stat": "critDmg",
+              "scope": "general",
               "value": 0,
               "origin": "",
               "maxStacks": 3,
@@ -583,117 +341,6 @@
               "applyProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
-            }
-          ],
-          "enabledDefault": true
-        }
-      ]
-    },
-    {
-      "bossName": "判律孤歌·薇斯珀",
-      "fieldBuffSets": [
-        {
-          "id": "legacy",
-          "name": "场地 Buff",
-          "text": "",
-          "image": null,
-          "label": null,
-          "effectBlocks": [
-            {
-              "id": "blk-mshasgjc-fml4le",
-              "name": "场地 Buff",
-              "note": "代理人异常积蓄效率提升15%，对叛律孤歌造成的异常伤害提升30%，战斗中代理人处在[以太帷幕]状态时，叛律孤歌失衡易伤倍率提升30%。",
-              "effects": [
-                {
-                  "id": "eff-mshasgjc-hfi4du",
-                  "kind": "fixed",
-                  "note": "",
-                  "stat": "anomalyDmgBonus",
-                  "scope": "general",
-                  "value": 30,
-                  "origin": "",
-                  "maxStacks": 1,
-                  "stackable": false,
-                  "applyTarget": "team",
-                  "defaultStacks": 1,
-                  "elementFilter": "all",
-                  "valuePerStack": 0,
-                  "applySituation": "global",
-                  "enabledDefault": true,
-                  "applyProfession": null,
-                  "appliesToAnomaly": true
-                },
-                {
-                  "id": "eff-mshasvz4-qjvy8i",
-                  "kind": "fixed",
-                  "note": "",
-                  "stat": "staggerVulnerable",
-                  "scope": "general",
-                  "value": 30,
-                  "origin": "",
-                  "maxStacks": 1,
-                  "stackable": false,
-                  "applyTarget": "team",
-                  "defaultStacks": 1,
-                  "elementFilter": "all",
-                  "valuePerStack": 0,
-                  "applySituation": "global",
-                  "enabledDefault": true,
-                  "applyProfession": null,
-                  "appliesToAnomaly": true
-                }
-              ],
-              "enabledDefault": true
-            }
-          ]
-        }
-      ],
-      "fieldBuffName": "场地 Buff",
-      "fieldBuffText": null,
-      "fieldBuffImage": null,
-      "fieldBuffEffectBlocks": [
-        {
-          "id": "blk-mshasgjc-fml4le",
-          "name": "场地 Buff",
-          "note": "代理人异常积蓄效率提升15%，对叛律孤歌造成的异常伤害提升30%，战斗中代理人处在[以太帷幕]状态时，叛律孤歌失衡易伤倍率提升30%。",
-          "effects": [
-            {
-              "id": "eff-mshasgjc-hfi4du",
-              "kind": "fixed",
-              "note": "",
-              "stat": "anomalyDmgBonus",
-              "scope": "general",
-              "value": 30,
-              "origin": "",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "applyProfession": null,
-              "appliesToAnomaly": true
-            },
-            {
-              "id": "eff-mshasvz4-qjvy8i",
-              "kind": "fixed",
-              "note": "",
-              "stat": "staggerVulnerable",
-              "scope": "general",
-              "value": 30,
-              "origin": "",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "applyProfession": null,
-              "appliesToAnomaly": true
             }
           ],
           "enabledDefault": true
@@ -1875,115 +1522,6 @@
       ]
     },
     {
-      "bossName": "太初梦魇·始主",
-      "fieldBuffSets": [
-        {
-          "id": "legacy",
-          "name": "场地 Buff",
-          "text": "",
-          "image": null,
-          "label": null,
-          "effectBlocks": [
-            {
-              "id": "blk-mshalc4m-6i2576",
-              "name": "场地 Buff",
-              "note": "首领受到的异常伤害降低30%，当其从[秽盾]状态切换回普通状态，或从普通状态切换为[秽盾]状态时，使代理人对其造成的暴击伤害提升20%，最多叠加3层，当其从失衡状态恢复时层数重置。",
-              "effects": [
-                {
-                  "id": "eff-mshalc4m-xkculy",
-                  "kind": "fixed",
-                  "note": "",
-                  "stat": "anomalyDmgBonus",
-                  "scope": "general",
-                  "value": -30,
-                  "origin": "",
-                  "maxStacks": 1,
-                  "stackable": false,
-                  "applyTarget": "team",
-                  "defaultStacks": 1,
-                  "elementFilter": "all",
-                  "valuePerStack": 0,
-                  "applySituation": "global",
-                  "enabledDefault": true,
-                  "applyProfession": null,
-                  "appliesToAnomaly": true
-                },
-                {
-                  "id": "eff-mshalr3h-w9x3lf",
-                  "kind": "stacked",
-                  "note": "",
-                  "stat": "critDmg",
-                  "scope": "general",
-                  "value": 0,
-                  "origin": "",
-                  "maxStacks": 3,
-                  "stackable": false,
-                  "applyTarget": "team",
-                  "defaultStacks": 3,
-                  "elementFilter": "all",
-                  "valuePerStack": 20,
-                  "applySituation": "global",
-                  "enabledDefault": true,
-                  "applyProfession": null
-                }
-              ],
-              "enabledDefault": true
-            }
-          ]
-        }
-      ],
-      "fieldBuffName": "场地 Buff",
-      "fieldBuffText": null,
-      "fieldBuffImage": null,
-      "fieldBuffEffectBlocks": [
-        {
-          "id": "blk-mshalc4m-6i2576",
-          "name": "场地 Buff",
-          "note": "首领受到的异常伤害降低30%，当其从[秽盾]状态切换回普通状态，或从普通状态切换为[秽盾]状态时，使代理人对其造成的暴击伤害提升20%，最多叠加3层，当其从失衡状态恢复时层数重置。",
-          "effects": [
-            {
-              "id": "eff-mshalc4m-xkculy",
-              "kind": "fixed",
-              "note": "",
-              "stat": "anomalyDmgBonus",
-              "scope": "general",
-              "value": -30,
-              "origin": "",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "applyProfession": null,
-              "appliesToAnomaly": true
-            },
-            {
-              "id": "eff-mshalr3h-w9x3lf",
-              "kind": "stacked",
-              "note": "",
-              "stat": "critDmg",
-              "scope": "general",
-              "value": 0,
-              "origin": "",
-              "maxStacks": 3,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 3,
-              "elementFilter": "all",
-              "valuePerStack": 20,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "applyProfession": null
-            }
-          ],
-          "enabledDefault": true
-        }
-      ]
-    },
-    {
       "bossName": "库萨里库",
       "fieldBuffSets": [
         {
@@ -2896,6 +2434,7 @@
                   "kind": "fixed",
                   "note": "",
                   "stat": "sharpenDmgBonus",
+                  "scope": "general",
                   "value": 40,
                   "origin": "",
                   "maxStacks": 1,
@@ -2916,6 +2455,7 @@
                   "kind": "fixed",
                   "note": "",
                   "stat": "staggerVulnerableOnly",
+                  "scope": "general",
                   "value": 20,
                   "origin": "",
                   "maxStacks": 1,
@@ -2951,6 +2491,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "sharpenDmgBonus",
+              "scope": "general",
               "value": 40,
               "origin": "",
               "maxStacks": 1,
@@ -2971,6 +2512,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "staggerVulnerableOnly",
+              "scope": "general",
               "value": 20,
               "origin": "",
               "maxStacks": 1,
@@ -3011,6 +2553,7 @@
                   "kind": "stacked",
                   "note": "",
                   "stat": "pierceDmgBonus",
+                  "scope": "general",
                   "value": 0,
                   "origin": "",
                   "maxStacks": 5,
@@ -3046,6 +2589,7 @@
               "kind": "stacked",
               "note": "",
               "stat": "pierceDmgBonus",
+              "scope": "general",
               "value": 0,
               "origin": "",
               "maxStacks": 5,
@@ -3086,6 +2630,7 @@
                   "kind": "stacked",
                   "note": "",
                   "stat": "dmgBonus",
+                  "scope": "general",
                   "value": 0,
                   "origin": "",
                   "maxStacks": 10,
@@ -3124,6 +2669,7 @@
               "kind": "stacked",
               "note": "",
               "stat": "dmgBonus",
+              "scope": "general",
               "value": 0,
               "origin": "",
               "maxStacks": 10,
@@ -3822,6 +3368,7 @@
                   "kind": "stacked",
                   "note": "",
                   "stat": "critDmg",
+                  "scope": "general",
                   "value": 0,
                   "origin": "",
                   "maxStacks": 4,
@@ -3857,6 +3404,7 @@
               "kind": "stacked",
               "note": "",
               "stat": "critDmg",
+              "scope": "general",
               "value": 0,
               "origin": "",
               "maxStacks": 4,
@@ -4153,6 +3701,7 @@
                   "kind": "stacked",
                   "note": "",
                   "stat": "critRate",
+                  "scope": "general",
                   "value": 0,
                   "origin": "",
                   "maxStacks": 6,
@@ -4173,6 +3722,7 @@
                   "kind": "fixed",
                   "note": "",
                   "stat": "anomalyDuration",
+                  "scope": "general",
                   "value": 5,
                   "origin": "",
                   "maxStacks": 1,
@@ -4208,6 +3758,7 @@
               "kind": "stacked",
               "note": "",
               "stat": "critRate",
+              "scope": "general",
               "value": 0,
               "origin": "",
               "maxStacks": 6,
@@ -4228,6 +3779,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "anomalyDuration",
+              "scope": "general",
               "value": 5,
               "origin": "",
               "maxStacks": 1,
@@ -4567,6 +4119,7 @@
                   "kind": "stacked",
                   "note": "",
                   "stat": "critDmg",
+                  "scope": "general",
                   "value": 0,
                   "origin": "",
                   "maxStacks": 2,
@@ -4602,6 +4155,7 @@
               "kind": "stacked",
               "note": "",
               "stat": "critDmg",
+              "scope": "general",
               "value": 0,
               "origin": "",
               "maxStacks": 2,
@@ -4845,101 +4399,6 @@
                   "kind": "stacked",
                   "note": "",
                   "stat": "skillDmgBonus",
-                  "value": 0,
-                  "origin": "",
-                  "maxStacks": 9,
-                  "stackable": false,
-                  "applyTarget": "team",
-                  "skillTargets": [
-                    {
-                      "kind": "skillType",
-                      "skillType": "chain"
-                    },
-                    {
-                      "kind": "skillType",
-                      "skillType": "ultimate"
-                    }
-                  ],
-                  "defaultStacks": 6,
-                  "elementFilter": "all",
-                  "valuePerStack": 10,
-                  "applySituation": "stagger",
-                  "enabledDefault": true,
-                  "teamProfession": null,
-                  "applyProfession": null,
-                  "teamProfessionValues": null,
-                  "teamProfessionMinCount": null
-                }
-              ],
-              "enabledDefault": true
-            }
-          ]
-        }
-      ],
-      "fieldBuffName": "场地 Buff",
-      "fieldBuffText": null,
-      "fieldBuffImage": null,
-      "fieldBuffEffectBlocks": [
-        {
-          "id": "blk-mshb61lm-3eu5st",
-          "name": "场地 Buff",
-          "note": "代理人发动[招架支援]命中首领敌人时，将对其施加1层[难敌四手]，[招架支援]累计命中3次时，将触发部位破坏，并额外施加3层[难敌四手]，每层[难敌四手]会使代理人对首领敌人造成的失衡值提升15%，在失衡状态下[连携技]和[终结技]对其造成的伤害提升10%；敌人充电蓄能时，将修复受损部位并重置部位破坏进度；敌人从失衡状态恢复时，[难敌四手]层数将会被重置。",
-          "effects": [
-            {
-              "id": "eff-mshb61lm-7mqlnb",
-              "kind": "stacked",
-              "note": "",
-              "stat": "skillDmgBonus",
-              "value": 0,
-              "origin": "",
-              "maxStacks": 9,
-              "stackable": false,
-              "applyTarget": "team",
-              "skillTargets": [
-                {
-                  "kind": "skillType",
-                  "skillType": "chain"
-                },
-                {
-                  "kind": "skillType",
-                  "skillType": "ultimate"
-                }
-              ],
-              "defaultStacks": 6,
-              "elementFilter": "all",
-              "valuePerStack": 10,
-              "applySituation": "stagger",
-              "enabledDefault": true,
-              "teamProfession": null,
-              "applyProfession": null,
-              "teamProfessionValues": null,
-              "teamProfessionMinCount": null
-            }
-          ],
-          "enabledDefault": true
-        }
-      ]
-    },
-    {
-      "bossName": "自律强袭单位·提丰·破坏者型",
-      "fieldBuffSets": [
-        {
-          "id": "legacy",
-          "name": "场地 Buff",
-          "text": "",
-          "image": null,
-          "label": null,
-          "effectBlocks": [
-            {
-              "id": "blk-mshb61lm-3eu5st",
-              "name": "场地 Buff",
-              "note": "代理人发动[招架支援]命中首领敌人时，将对其施加1层[难敌四手]，[招架支援]累计命中3次时，将触发部位破坏，并额外施加3层[难敌四手]，每层[难敌四手]会使代理人对首领敌人造成的失衡值提升15%，在失衡状态下[连携技]和[终结技]对其造成的伤害提升10%；敌人充电蓄能时，将修复受损部位并重置部位破坏进度；敌人从失衡状态恢复时，[难敌四手]层数将会被重置。",
-              "effects": [
-                {
-                  "id": "eff-mshb61lm-7mqlnb",
-                  "kind": "stacked",
-                  "note": "",
-                  "stat": "skillDmgBonus",
                   "scope": "skill",
                   "value": 0,
                   "origin": "",
@@ -4952,8 +4411,36 @@
                       "skillType": "chain"
                     },
                     {
+                      "kind": "skill",
+                      "skillId": "sk-promeia-anomalyRelease-mv0m4y64"
+                    },
+                    {
                       "kind": "skillType",
                       "skillType": "ultimate"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-pheony-nk-1641019-异放倍率"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-remiel-radiance-mtsw3ov1"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-yanagi-disorder-mv0l80ea"
                     }
                   ],
                   "defaultStacks": 6,
@@ -4961,8 +4448,10 @@
                   "valuePerStack": 10,
                   "applySituation": "stagger",
                   "enabledDefault": true,
+                  "teamProfession": null,
                   "applyProfession": null,
-                  "appliesToAnomaly": true
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null
                 }
               ],
               "enabledDefault": true
@@ -4996,8 +4485,36 @@
                   "skillType": "chain"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m4y64"
+                },
+                {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
                 }
               ],
               "defaultStacks": 6,
@@ -5005,8 +4522,10 @@
               "valuePerStack": 10,
               "applySituation": "stagger",
               "enabledDefault": true,
+              "teamProfession": null,
               "applyProfession": null,
-              "appliesToAnomaly": true
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null
             }
           ],
           "enabledDefault": true
@@ -5033,6 +4552,7 @@
                   "kind": "stacked",
                   "note": "",
                   "stat": "vulnerable",
+                  "scope": "general",
                   "value": 0,
                   "origin": "",
                   "maxStacks": 3,
@@ -5068,6 +4588,7 @@
               "kind": "stacked",
               "note": "",
               "stat": "vulnerable",
+              "scope": "general",
               "value": 0,
               "origin": "",
               "maxStacks": 3,
@@ -5263,10 +4784,292 @@
   ],
   "bossBindings": [
     {
+      "version": "1.5",
+      "phase": "1",
+      "bossName": "自律强袭单位·「提丰·破坏者型」",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "1.5",
+      "phase": "2",
+      "bossName": "恶名·庞培",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "1.5",
+      "phase": "3",
+      "bossName": "恶名·庞培",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "1.6",
+      "phase": "1",
+      "bossName": "自律强袭单位·「提丰·破坏者型」",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "1.6",
+      "phase": "1",
+      "bossName": "霸主侵蚀体·庞培",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "1.6",
+      "phase": "2",
+      "bossName": "自律强袭单位·「提丰·破坏者型」",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "1.7",
+      "phase": "2",
+      "bossName": "自律强袭单位·「提丰·破坏者型」",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "2.0",
+      "phase": "3",
+      "bossName": "霸主侵蚀体·庞培",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "2.1",
+      "phase": "2",
+      "bossName": "恶名·死路屠夫",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "2.1",
+      "phase": "3",
+      "bossName": "恶名·死路屠夫",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "2.1",
+      "phase": "3",
+      "bossName": "自律强袭单位·「提丰·破坏者型」",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "2.2",
+      "phase": "2",
+      "bossName": "恶名·死路屠夫",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "2.3",
+      "phase": "1",
+      "bossName": "恶名·死路屠夫",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "2.3",
+      "phase": "3",
+      "bossName": "自律强袭单位·「提丰·破坏者型」",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "2.6",
+      "phase": "1",
+      "bossName": "恶名·死路屠夫",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "2.8",
+      "phase": "2",
+      "bossName": "恶名·死路屠夫",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "2.8",
+      "phase": "2",
+      "bossName": "魇缚者·叶释渊",
+      "fieldBuffSetId": "set_mt2jann5_mwusr2"
+    },
+    {
+      "version": "2.8",
+      "phase": "3",
+      "bossName": "魇缚者·叶释渊",
+      "fieldBuffSetId": "set_mt2jann5_mwusr2"
+    },
+    {
+      "version": "3.0",
+      "phase": "1",
+      "bossName": "魇缚者·叶释渊",
+      "fieldBuffSetId": "set_mt2jann5_mwusr2"
+    },
+    {
+      "version": "3.0",
+      "phase": "2",
+      "bossName": "魇缚者·叶释渊",
+      "fieldBuffSetId": "set_mt2jann5_mwusr2"
+    },
+    {
+      "version": "3.1",
+      "phase": "1",
+      "bossName": "恶名·死路屠夫",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "3.1",
+      "phase": "2",
+      "bossName": "复写体·猎血清道夫",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "3.1",
+      "phase": "3",
+      "bossName": "初生·死路屠夫",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "3.1",
+      "phase": "3",
+      "bossName": "基塔布鲁",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "3.1",
+      "phase": "3",
+      "bossName": "复写体·猎血清道夫",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "3.1",
+      "phase": "3",
+      "bossName": "太初梦魇·「始主」",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "3.3",
+      "phase": "1",
+      "bossName": "叛律孤歌·薇斯珀",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "3.3",
+      "phase": "1",
+      "bossName": "未知复合侵蚀体",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "3.3",
+      "phase": "2",
+      "bossName": "僭越者",
+      "fieldBuffSetId": "set_mvjabw5h_3bw4fc"
+    },
+    {
+      "version": "3.3",
+      "phase": "2",
+      "bossName": "复写体·猎血清道夫",
+      "fieldBuffSetId": "set_mvvw28ek_5d130k"
+    },
+    {
+      "version": "3.3",
+      "phase": "2",
+      "bossName": "熔狱行赭",
+      "fieldBuffSetId": "set_mtvd5mrk_j2l0h4"
+    },
+    {
+      "version": "3.3",
+      "phase": "2",
+      "bossName": "自律强袭单位·「提丰·破坏者型」",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "3.3",
+      "phase": "3",
+      "bossName": "库萨里库",
+      "fieldBuffSetId": "set_mtvd3klr_7v1tr3"
+    },
+    {
+      "version": "3.3",
+      "phase": "3",
+      "bossName": "异构·基塔布鲁",
+      "fieldBuffSetId": "set_mvvw7i6o_nxrj9z"
+    },
+    {
+      "version": "3.3",
+      "phase": "3",
+      "bossName": "焚昼余火·法厄同",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "3.3",
+      "phase": "3",
+      "bossName": "熔狱行赭",
+      "fieldBuffSetId": "set_mtvd5mrk_j2l0h4"
+    },
+    {
+      "version": "3.4",
+      "phase": "1",
+      "bossName": "僭越者",
+      "fieldBuffSetId": "set_mvjabw5h_3bw4fc"
+    },
+    {
+      "version": "3.4",
+      "phase": "1",
+      "bossName": "异构·库萨里库",
+      "fieldBuffSetId": "set_mx041eq2_42ecws"
+    },
+    {
+      "version": "3.4",
+      "phase": "1",
+      "bossName": "新生之结",
+      "fieldBuffSetId": "set_mx021mzm_ixh5re"
+    },
+    {
+      "version": "3.4",
+      "phase": "1",
+      "bossName": "焚昼余火·法厄同",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "3.4",
+      "phase": "2",
+      "bossName": "基塔布鲁",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "3.4",
+      "phase": "2",
+      "bossName": "异构·基塔布鲁·滞变畸兽",
+      "fieldBuffSetId": "set_mvjae2lm_2ohruu"
+    },
+    {
       "version": "3.4",
       "phase": "2",
       "bossName": "新生之结",
       "fieldBuffSetId": "set_mxsehpi6_bjwe0p"
+    },
+    {
+      "version": "3.4",
+      "phase": "2",
+      "bossName": "魇缚者·叶释渊",
+      "fieldBuffSetId": "legacy"
+    },
+    {
+      "version": "3.4",
+      "phase": "3",
+      "bossName": "僭越者",
+      "fieldBuffSetId": "set_mvjabw5h_3bw4fc"
+    },
+    {
+      "version": "3.4",
+      "phase": "3",
+      "bossName": "库萨里库",
+      "fieldBuffSetId": "set_mx072qxd_42d9y1"
+    },
+    {
+      "version": "3.4",
+      "phase": "3",
+      "bossName": "异构·基塔布鲁·滞变畸兽",
+      "fieldBuffSetId": "set_mx06j1x4_e9ozjn"
+    },
+    {
+      "version": "3.4",
+      "phase": "3",
+      "bossName": "自律强袭单位·「提丰·破坏者型」",
+      "fieldBuffSetId": "legacy"
     }
   ]
 }

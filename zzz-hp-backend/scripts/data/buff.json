@@ -1,7 +1,7 @@
 {
   "kind": "zzz-hp-buff-table",
   "version": 1,
-  "exportedAt": "2026-12-25T11:50:56.835Z",
+  "exportedAt": "2026-12-25T09:54:45.302Z",
   "modeFilter": null,
   "count": 278,
   "byMode": {
@@ -111,12 +111,44 @@
                   "skillType": "basic"
                 },
                 {
-                  "kind": "skillType",
-                  "skillType": "dodge"
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 },
                 {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "dodgeCounter"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "specialEnhanced"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "dash"
                 }
               ],
               "defaultStacks": 1,
@@ -373,8 +405,40 @@
                   "skillType": "basic"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
+                },
+                {
                   "kind": "skillType",
-                  "skillType": "dodge"
+                  "skillType": "dodgeCounter"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "dash"
                 }
               ],
               "defaultStacks": 1,
@@ -404,8 +468,40 @@
                   "skillType": "basic"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
+                },
+                {
                   "kind": "skillType",
-                  "skillType": "dodge"
+                  "skillType": "dodgeCounter"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "dash"
                 }
               ],
               "defaultStacks": 1,
@@ -464,12 +560,44 @@
                   "skillType": "basic"
                 },
                 {
-                  "kind": "skillType",
-                  "skillType": "dodge"
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 },
                 {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "dodgeCounter"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "specialEnhanced"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "dash"
                 }
               ],
               "defaultStacks": 1,
@@ -598,6 +726,30 @@
                 {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
                 }
               ],
               "defaultStacks": 1,
@@ -786,6 +938,10 @@
                 {
                   "kind": "skillType",
                   "skillType": "chain"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m4y64"
                 }
               ],
               "defaultStacks": 1,
@@ -884,6 +1040,30 @@
                 {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
                 }
               ],
               "defaultStacks": 1,
@@ -951,6 +1131,10 @@
                 {
                   "kind": "skillType",
                   "skillType": "chain"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m4y64"
                 }
               ],
               "defaultStacks": 1,
@@ -1059,6 +1243,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "mastery",
+              "scope": "general",
               "value": 60,
               "origin": "",
               "maxStacks": 1,
@@ -1079,6 +1264,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "reduceDefense",
+              "scope": "general",
               "value": 10,
               "origin": "",
               "maxStacks": 1,
@@ -1099,72 +1285,9 @@
               "kind": "fixed",
               "note": "",
               "stat": "attributeAnomalyDmgBonus",
+              "scope": "general",
               "value": 30,
               "origin": "",
-              "groupId": "grp-mvvwrrcd-3j",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": null,
-              "applyProfession": null,
-              "teamProfessionValues": null,
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwsc5l-3l",
-              "kind": "fixed",
-              "note": "",
-              "stat": "turbulenceDmgBonus",
-              "value": 30,
-              "origin": "",
-              "groupId": "grp-mvvwrrcd-3j",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": null,
-              "applyProfession": null,
-              "teamProfessionValues": null,
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwsci1-3m",
-              "kind": "fixed",
-              "note": "",
-              "stat": "radianceDmgBonus",
-              "value": 30,
-              "origin": "",
-              "groupId": "grp-mvvwrrcd-3j",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": null,
-              "applyProfession": null,
-              "teamProfessionValues": null,
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwrrcd-3k",
-              "kind": "fixed",
-              "note": "",
-              "stat": "anomalyReleaseDmgBonus",
-              "value": 30,
-              "origin": "",
-              "groupId": "grp-mvvwrrcd-3j",
               "maxStacks": 1,
               "stackable": false,
               "applyTarget": "team",
@@ -1273,6 +1396,10 @@
                 {
                   "kind": "skillType",
                   "skillType": "chain"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m4y64"
                 }
               ],
               "defaultStacks": 1,
@@ -1431,11 +1558,11 @@
               "skillTargets": [
                 {
                   "kind": "skillType",
-                  "skillType": "dodge"
+                  "skillType": "dodgeCounter"
                 },
                 {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "specialEnhanced"
                 }
               ],
               "defaultStacks": 1,
@@ -1526,8 +1653,32 @@
                   "skillType": "ultimate"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
+                },
+                {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "specialEnhanced"
                 }
               ],
               "defaultStacks": 1,
@@ -1557,8 +1708,32 @@
                   "skillType": "ultimate"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
+                },
+                {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "specialEnhanced"
                 }
               ],
               "defaultStacks": 1,
@@ -1607,12 +1782,44 @@
                   "skillType": "basic"
                 },
                 {
-                  "kind": "skillType",
-                  "skillType": "dodge"
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 },
                 {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "dodgeCounter"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "specialEnhanced"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "dash"
                 }
               ],
               "defaultStacks": 1,
@@ -1691,6 +1898,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "mastery",
+              "scope": "general",
               "value": 60,
               "origin": "",
               "maxStacks": 1,
@@ -1711,6 +1919,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "reduceDefense",
+              "scope": "general",
               "value": 10,
               "origin": "",
               "maxStacks": 1,
@@ -1731,72 +1940,9 @@
               "kind": "fixed",
               "note": "",
               "stat": "attributeAnomalyDmgBonus",
+              "scope": "general",
               "value": 30,
               "origin": "",
-              "groupId": "grp-mvvwrrcd-3j",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": null,
-              "applyProfession": null,
-              "teamProfessionValues": null,
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwsc5l-3l",
-              "kind": "fixed",
-              "note": "",
-              "stat": "turbulenceDmgBonus",
-              "value": 30,
-              "origin": "",
-              "groupId": "grp-mvvwrrcd-3j",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": null,
-              "applyProfession": null,
-              "teamProfessionValues": null,
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwsci1-3m",
-              "kind": "fixed",
-              "note": "",
-              "stat": "radianceDmgBonus",
-              "value": 30,
-              "origin": "",
-              "groupId": "grp-mvvwrrcd-3j",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": null,
-              "applyProfession": null,
-              "teamProfessionValues": null,
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwrrcd-3k",
-              "kind": "fixed",
-              "note": "",
-              "stat": "anomalyReleaseDmgBonus",
-              "value": 30,
-              "origin": "",
-              "groupId": "grp-mvvwrrcd-3j",
               "maxStacks": 1,
               "stackable": false,
               "applyTarget": "team",
@@ -1865,6 +2011,30 @@
                 {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
                 }
               ],
               "defaultStacks": 1,
@@ -1998,8 +2168,32 @@
                   "skillType": "ultimate"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
+                },
+                {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "specialEnhanced"
                 }
               ],
               "defaultStacks": 1,
@@ -2029,8 +2223,32 @@
                   "skillType": "ultimate"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
+                },
+                {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "specialEnhanced"
                 }
               ],
               "defaultStacks": 1,
@@ -2190,6 +2408,30 @@
                 {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
                 }
               ],
               "defaultStacks": 1,
@@ -2270,6 +2512,10 @@
                 {
                   "kind": "skillType",
                   "skillType": "chain"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m4y64"
                 }
               ],
               "defaultStacks": 1,
@@ -2379,6 +2625,30 @@
                 {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
                 }
               ],
               "defaultStacks": 1,
@@ -2681,8 +2951,32 @@
                   "skillType": "ultimate"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
+                },
+                {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "specialEnhanced"
                 }
               ],
               "defaultStacks": 1,
@@ -2712,8 +3006,32 @@
                   "skillType": "ultimate"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
+                },
+                {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "specialEnhanced"
                 }
               ],
               "defaultStacks": 1,
@@ -3140,11 +3458,11 @@
               "skillTargets": [
                 {
                   "kind": "skillType",
-                  "skillType": "dodge"
+                  "skillType": "dodgeCounter"
                 },
                 {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "specialEnhanced"
                 }
               ],
               "defaultStacks": 1,
@@ -3568,6 +3886,30 @@
                 {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
                 }
               ],
               "defaultStacks": 1,
@@ -4026,12 +4368,44 @@
                   "skillType": "basic"
                 },
                 {
-                  "kind": "skillType",
-                  "skillType": "dodge"
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 },
                 {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "dodgeCounter"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "specialEnhanced"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "dash"
                 }
               ],
               "defaultStacks": 1,
@@ -4141,6 +4515,30 @@
                 {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
                 }
               ],
               "defaultStacks": 1,
@@ -4376,6 +4774,30 @@
                 {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
                 }
               ],
               "defaultStacks": 1,
@@ -4590,6 +5012,34 @@
                 {
                   "kind": "skillType",
                   "skillType": "basic"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 }
               ],
               "defaultStacks": 1,
@@ -4617,6 +5067,34 @@
                 {
                   "kind": "skillType",
                   "skillType": "basic"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 }
               ],
               "defaultStacks": 1,
@@ -4665,8 +5143,32 @@
                   "skillType": "ultimate"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
+                },
+                {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "specialEnhanced"
                 }
               ],
               "defaultStacks": 1,
@@ -4696,8 +5198,32 @@
                   "skillType": "ultimate"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
+                },
+                {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "specialEnhanced"
                 }
               ],
               "defaultStacks": 1,
@@ -4964,84 +5490,9 @@
               "kind": "fixed",
               "note": "",
               "stat": "attributeAnomalyDmgBonus",
+              "scope": "general",
               "value": 10,
               "origin": "",
-              "groupId": "grp-mvvwh83n-2k",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                0,
-                null
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwh83n-2l",
-              "kind": "fixed",
-              "note": "",
-              "stat": "turbulenceDmgBonus",
-              "value": 10,
-              "origin": "",
-              "groupId": "grp-mvvwh83n-2k",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                0,
-                null
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwh8ju-2m",
-              "kind": "fixed",
-              "note": "",
-              "stat": "radianceDmgBonus",
-              "value": 10,
-              "origin": "",
-              "groupId": "grp-mvvwh83n-2k",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                0,
-                null
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwh914-2n",
-              "kind": "fixed",
-              "note": "",
-              "stat": "anomalyReleaseDmgBonus",
-              "value": 10,
-              "origin": "",
-              "groupId": "grp-mvvwh83n-2k",
               "maxStacks": 1,
               "stackable": false,
               "applyTarget": "team",
@@ -5064,6 +5515,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "inCombatAtkPercent",
+              "scope": "general",
               "value": 5,
               "origin": "",
               "maxStacks": 1,
@@ -5088,84 +5540,9 @@
               "kind": "fixed",
               "note": "",
               "stat": "attributeAnomalyDmgBonus",
+              "scope": "general",
               "value": 30,
               "origin": "",
-              "groupId": "grp-mvvwhbew-2o",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                null,
-                0
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwhbew-2p",
-              "kind": "fixed",
-              "note": "",
-              "stat": "turbulenceDmgBonus",
-              "value": 30,
-              "origin": "",
-              "groupId": "grp-mvvwhbew-2o",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                null,
-                0
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwhdda-2q",
-              "kind": "fixed",
-              "note": "",
-              "stat": "radianceDmgBonus",
-              "value": 30,
-              "origin": "",
-              "groupId": "grp-mvvwhbew-2o",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                null,
-                0
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwhe4x-2r",
-              "kind": "fixed",
-              "note": "",
-              "stat": "anomalyReleaseDmgBonus",
-              "value": 30,
-              "origin": "",
-              "groupId": "grp-mvvwhbew-2o",
               "maxStacks": 1,
               "stackable": false,
               "applyTarget": "team",
@@ -5188,6 +5565,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "inCombatAtkPercent",
+              "scope": "general",
               "value": 15,
               "origin": "",
               "maxStacks": 1,
@@ -5212,6 +5590,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "resPen",
+              "scope": "general",
               "value": 10,
               "origin": "",
               "maxStacks": 1,
@@ -5232,6 +5611,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "reduceDefense",
+              "scope": "general",
               "value": 10,
               "origin": "",
               "maxStacks": 1,
@@ -5301,84 +5681,9 @@
               "kind": "fixed",
               "note": "",
               "stat": "attributeAnomalyDmgBonus",
+              "scope": "general",
               "value": 10,
               "origin": "",
-              "groupId": "grp-mvvwh83n-2k",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                0,
-                null
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwh83n-2l",
-              "kind": "fixed",
-              "note": "",
-              "stat": "turbulenceDmgBonus",
-              "value": 10,
-              "origin": "",
-              "groupId": "grp-mvvwh83n-2k",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                0,
-                null
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwh8ju-2m",
-              "kind": "fixed",
-              "note": "",
-              "stat": "radianceDmgBonus",
-              "value": 10,
-              "origin": "",
-              "groupId": "grp-mvvwh83n-2k",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                0,
-                null
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwh914-2n",
-              "kind": "fixed",
-              "note": "",
-              "stat": "anomalyReleaseDmgBonus",
-              "value": 10,
-              "origin": "",
-              "groupId": "grp-mvvwh83n-2k",
               "maxStacks": 1,
               "stackable": false,
               "applyTarget": "team",
@@ -5401,6 +5706,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "inCombatAtkPercent",
+              "scope": "general",
               "value": 5,
               "origin": "",
               "maxStacks": 1,
@@ -5425,84 +5731,9 @@
               "kind": "fixed",
               "note": "",
               "stat": "attributeAnomalyDmgBonus",
+              "scope": "general",
               "value": 30,
               "origin": "",
-              "groupId": "grp-mvvwhbew-2o",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                null,
-                0
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwhbew-2p",
-              "kind": "fixed",
-              "note": "",
-              "stat": "turbulenceDmgBonus",
-              "value": 30,
-              "origin": "",
-              "groupId": "grp-mvvwhbew-2o",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                null,
-                0
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwhdda-2q",
-              "kind": "fixed",
-              "note": "",
-              "stat": "radianceDmgBonus",
-              "value": 30,
-              "origin": "",
-              "groupId": "grp-mvvwhbew-2o",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                null,
-                0
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwhe4x-2r",
-              "kind": "fixed",
-              "note": "",
-              "stat": "anomalyReleaseDmgBonus",
-              "value": 30,
-              "origin": "",
-              "groupId": "grp-mvvwhbew-2o",
               "maxStacks": 1,
               "stackable": false,
               "applyTarget": "team",
@@ -5525,6 +5756,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "inCombatAtkPercent",
+              "scope": "general",
               "value": 15,
               "origin": "",
               "maxStacks": 1,
@@ -5549,6 +5781,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "resPen",
+              "scope": "general",
               "value": 10,
               "origin": "",
               "maxStacks": 1,
@@ -5569,6 +5802,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "reduceDefense",
+              "scope": "general",
               "value": 10,
               "origin": "",
               "maxStacks": 1,
@@ -5608,6 +5842,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "inCombatAtkPercent",
+              "scope": "general",
               "value": 15,
               "origin": "",
               "maxStacks": 1,
@@ -5628,6 +5863,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "reduceDefense",
+              "scope": "skill",
               "value": 15,
               "origin": "",
               "maxStacks": 1,
@@ -5639,8 +5875,60 @@
                   "skillType": "basic"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
+                },
+                {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
                 }
               ],
               "defaultStacks": 1,
@@ -5658,6 +5946,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "dmgBonus",
+              "scope": "general",
               "value": 20,
               "origin": "",
               "maxStacks": 1,
@@ -5684,6 +5973,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "critDmg",
+              "scope": "general",
               "value": 40,
               "origin": "",
               "maxStacks": 1,
@@ -5810,6 +6100,30 @@
                 {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
                 }
               ],
               "defaultStacks": 1,
@@ -5846,6 +6160,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "resPen",
+              "scope": "general",
               "value": 10,
               "origin": "",
               "maxStacks": 1,
@@ -5866,6 +6181,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "resPen",
+              "scope": "general",
               "value": 10,
               "origin": "",
               "maxStacks": 1,
@@ -5888,51 +6204,9 @@
               "kind": "fixed",
               "note": "",
               "stat": "attributeAnomalyDmgBonus",
+              "scope": "general",
               "value": 15,
               "origin": "",
-              "groupId": "grp-mvvwqm05-3g",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": null,
-              "applyProfession": null,
-              "teamProfessionValues": null,
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwsht7-3n",
-              "kind": "fixed",
-              "note": "",
-              "stat": "turbulenceDmgBonus",
-              "value": 15,
-              "origin": "",
-              "groupId": "grp-mvvwqm05-3g",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": null,
-              "applyProfession": null,
-              "teamProfessionValues": null,
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwsi3t-3o",
-              "kind": "fixed",
-              "note": "",
-              "stat": "radianceDmgBonus",
-              "value": 15,
-              "origin": "",
-              "groupId": "grp-mvvwqm05-3g",
               "maxStacks": 1,
               "stackable": false,
               "applyTarget": "team",
@@ -5951,9 +6225,9 @@
               "kind": "fixed",
               "note": "",
               "stat": "anomalyReleaseDmgBonus",
+              "scope": "general",
               "value": 15,
               "origin": "",
-              "groupId": "grp-mvvwqm05-3g",
               "maxStacks": 1,
               "stackable": false,
               "applyTarget": "team",
@@ -6063,6 +6337,34 @@
                 {
                   "kind": "skillType",
                   "skillType": "basic"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 }
               ],
               "defaultStacks": 1,
@@ -6090,6 +6392,34 @@
                 {
                   "kind": "skillType",
                   "skillType": "basic"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 }
               ],
               "defaultStacks": 1,
@@ -6175,11 +6505,11 @@
               "skillTargets": [
                 {
                   "kind": "skillType",
-                  "skillType": "dodge"
+                  "skillType": "dodgeCounter"
                 },
                 {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "specialEnhanced"
                 }
               ],
               "defaultStacks": 1,
@@ -6433,6 +6763,34 @@
                 {
                   "kind": "skillType",
                   "skillType": "basic"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 }
               ],
               "defaultStacks": 1,
@@ -6460,6 +6818,34 @@
                 {
                   "kind": "skillType",
                   "skillType": "basic"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 }
               ],
               "defaultStacks": 1,
@@ -6675,7 +7061,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "appliesToAnomaly": true,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -6697,7 +7082,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "appliesToAnomaly": true,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -6807,6 +7191,34 @@
                 {
                   "kind": "skillType",
                   "skillType": "basic"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 }
               ],
               "defaultStacks": 1,
@@ -6834,6 +7246,34 @@
                 {
                   "kind": "skillType",
                   "skillType": "basic"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 }
               ],
               "defaultStacks": 1,
@@ -7032,6 +7472,34 @@
                 {
                   "kind": "skillType",
                   "skillType": "basic"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 }
               ],
               "defaultStacks": 1,
@@ -7059,6 +7527,34 @@
                 {
                   "kind": "skillType",
                   "skillType": "basic"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 }
               ],
               "defaultStacks": 1,
@@ -7095,6 +7591,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "mastery",
+              "scope": "general",
               "value": 30,
               "origin": "",
               "maxStacks": 1,
@@ -7119,84 +7616,9 @@
               "kind": "fixed",
               "note": "",
               "stat": "attributeAnomalyDmgBonus",
+              "scope": "general",
               "value": 10,
               "origin": "",
-              "groupId": "grp-mvvwjt4k-2s",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                0,
-                null
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwjt4k-2t",
-              "kind": "fixed",
-              "note": "",
-              "stat": "turbulenceDmgBonus",
-              "value": 10,
-              "origin": "",
-              "groupId": "grp-mvvwjt4k-2s",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                0,
-                null
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwjvca-2w",
-              "kind": "fixed",
-              "note": "",
-              "stat": "radianceDmgBonus",
-              "value": 10,
-              "origin": "",
-              "groupId": "grp-mvvwjt4k-2s",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                0,
-                null
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwjw1p-2x",
-              "kind": "fixed",
-              "note": "",
-              "stat": "anomalyReleaseDmgBonus",
-              "value": 10,
-              "origin": "",
-              "groupId": "grp-mvvwjt4k-2s",
               "maxStacks": 1,
               "stackable": false,
               "applyTarget": "team",
@@ -7219,6 +7641,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "mastery",
+              "scope": "general",
               "value": 70,
               "origin": "",
               "maxStacks": 1,
@@ -7243,84 +7666,9 @@
               "kind": "fixed",
               "note": "",
               "stat": "attributeAnomalyDmgBonus",
+              "scope": "general",
               "value": 25,
               "origin": "",
-              "groupId": "grp-mvvwju9r-2u",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                null,
-                0
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwjx7x-2y",
-              "kind": "fixed",
-              "note": "",
-              "stat": "turbulenceDmgBonus",
-              "value": 25,
-              "origin": "",
-              "groupId": "grp-mvvwju9r-2u",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                null,
-                0
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwju9r-2v",
-              "kind": "fixed",
-              "note": "",
-              "stat": "radianceDmgBonus",
-              "value": 25,
-              "origin": "",
-              "groupId": "grp-mvvwju9r-2u",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                null,
-                0
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwjxsc-2z",
-              "kind": "fixed",
-              "note": "",
-              "stat": "anomalyReleaseDmgBonus",
-              "value": 25,
-              "origin": "",
-              "groupId": "grp-mvvwju9r-2u",
               "maxStacks": 1,
               "stackable": false,
               "applyTarget": "team",
@@ -7343,6 +7691,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "resPen",
+              "scope": "general",
               "value": 15,
               "origin": "",
               "maxStacks": 1,
@@ -7369,7 +7718,7 @@
       "version": "3.1",
       "phase": "1",
       "buffName": "诡袭",
-      "buff": "代理人的攻击力提升10%，异常精通提升30点，暴击伤害提升40%。代理人对敌人施加属性异常效果后，其防御力降低10%，持续10秒，重复触发时刷新持续时间。",
+      "buff": "代理人的攻击力提升10%，异常精通提升30点，暴击伤害提升40%。n代理人对敌人施加属性异常效果后，其防御力降低10%，持续10秒，重复触发时刷新持续时间。",
       "buffImage": "/buff_image/31103.webp",
       "effectBlocks": [
         {
@@ -7382,6 +7731,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "inCombatAtkPercent",
+              "scope": "general",
               "value": 10,
               "origin": "",
               "maxStacks": 1,
@@ -7402,6 +7752,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "mastery",
+              "scope": "general",
               "value": 30,
               "origin": "",
               "maxStacks": 1,
@@ -7422,6 +7773,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "critDmg",
+              "scope": "general",
               "value": 40,
               "origin": "",
               "maxStacks": 1,
@@ -7442,6 +7794,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "reduceDefense",
+              "scope": "general",
               "value": 10,
               "origin": "",
               "maxStacks": 1,
@@ -7517,7 +7870,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "appliesToAnomaly": true,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -7539,7 +7891,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "appliesToAnomaly": true,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -7567,6 +7918,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "mastery",
+              "scope": "general",
               "value": 30,
               "origin": "",
               "maxStacks": 1,
@@ -7591,84 +7943,9 @@
               "kind": "fixed",
               "note": "",
               "stat": "attributeAnomalyDmgBonus",
+              "scope": "general",
               "value": 10,
               "origin": "",
-              "groupId": "grp-mvvwjt4k-2s",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                0,
-                null
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwjt4k-2t",
-              "kind": "fixed",
-              "note": "",
-              "stat": "turbulenceDmgBonus",
-              "value": 10,
-              "origin": "",
-              "groupId": "grp-mvvwjt4k-2s",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                0,
-                null
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwjvca-2w",
-              "kind": "fixed",
-              "note": "",
-              "stat": "radianceDmgBonus",
-              "value": 10,
-              "origin": "",
-              "groupId": "grp-mvvwjt4k-2s",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                0,
-                null
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwjw1p-2x",
-              "kind": "fixed",
-              "note": "",
-              "stat": "anomalyReleaseDmgBonus",
-              "value": 10,
-              "origin": "",
-              "groupId": "grp-mvvwjt4k-2s",
               "maxStacks": 1,
               "stackable": false,
               "applyTarget": "team",
@@ -7691,6 +7968,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "mastery",
+              "scope": "general",
               "value": 70,
               "origin": "",
               "maxStacks": 1,
@@ -7715,84 +7993,9 @@
               "kind": "fixed",
               "note": "",
               "stat": "attributeAnomalyDmgBonus",
+              "scope": "general",
               "value": 25,
               "origin": "",
-              "groupId": "grp-mvvwju9r-2u",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                null,
-                0
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwjx7x-2y",
-              "kind": "fixed",
-              "note": "",
-              "stat": "turbulenceDmgBonus",
-              "value": 25,
-              "origin": "",
-              "groupId": "grp-mvvwju9r-2u",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                null,
-                0
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwju9r-2v",
-              "kind": "fixed",
-              "note": "",
-              "stat": "radianceDmgBonus",
-              "value": 25,
-              "origin": "",
-              "groupId": "grp-mvvwju9r-2u",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                null,
-                0
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwjxsc-2z",
-              "kind": "fixed",
-              "note": "",
-              "stat": "anomalyReleaseDmgBonus",
-              "value": 25,
-              "origin": "",
-              "groupId": "grp-mvvwju9r-2u",
               "maxStacks": 1,
               "stackable": false,
               "applyTarget": "team",
@@ -7815,6 +8018,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "resPen",
+              "scope": "general",
               "value": 15,
               "origin": "",
               "maxStacks": 1,
@@ -7887,12 +8091,68 @@
                   "skillType": "basic"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
+                },
+                {
                   "kind": "skillType",
                   "skillType": "special"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoeri"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-burnice-anomalyRelease-mv0mcu8o"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5khe"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0lkifj"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0lks8s"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l7pqa"
+                },
+                {
                   "kind": "skillType",
                   "skillType": "chain"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m4y64"
                 }
               ],
               "defaultStacks": 1,
@@ -8005,6 +8265,34 @@
                 {
                   "kind": "skillType",
                   "skillType": "basic"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 }
               ],
               "defaultStacks": 1,
@@ -8032,6 +8320,34 @@
                 {
                   "kind": "skillType",
                   "skillType": "basic"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 }
               ],
               "defaultStacks": 1,
@@ -8080,8 +8396,60 @@
                   "skillType": "basic"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
+                },
+                {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
                 }
               ],
               "defaultStacks": 1,
@@ -8164,84 +8532,9 @@
               "kind": "fixed",
               "note": "",
               "stat": "attributeAnomalyDmgBonus",
+              "scope": "general",
               "value": 10,
               "origin": "",
-              "groupId": "grp-mvvwh83n-2k",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                0,
-                null
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwh83n-2l",
-              "kind": "fixed",
-              "note": "",
-              "stat": "turbulenceDmgBonus",
-              "value": 10,
-              "origin": "",
-              "groupId": "grp-mvvwh83n-2k",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                0,
-                null
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwh8ju-2m",
-              "kind": "fixed",
-              "note": "",
-              "stat": "radianceDmgBonus",
-              "value": 10,
-              "origin": "",
-              "groupId": "grp-mvvwh83n-2k",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                0,
-                null
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwh914-2n",
-              "kind": "fixed",
-              "note": "",
-              "stat": "anomalyReleaseDmgBonus",
-              "value": 10,
-              "origin": "",
-              "groupId": "grp-mvvwh83n-2k",
               "maxStacks": 1,
               "stackable": false,
               "applyTarget": "team",
@@ -8264,6 +8557,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "inCombatAtkPercent",
+              "scope": "general",
               "value": 5,
               "origin": "",
               "maxStacks": 1,
@@ -8288,84 +8582,9 @@
               "kind": "fixed",
               "note": "",
               "stat": "attributeAnomalyDmgBonus",
+              "scope": "general",
               "value": 30,
               "origin": "",
-              "groupId": "grp-mvvwhbew-2o",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                null,
-                0
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwhbew-2p",
-              "kind": "fixed",
-              "note": "",
-              "stat": "turbulenceDmgBonus",
-              "value": 30,
-              "origin": "",
-              "groupId": "grp-mvvwhbew-2o",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                null,
-                0
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwhdda-2q",
-              "kind": "fixed",
-              "note": "",
-              "stat": "radianceDmgBonus",
-              "value": 30,
-              "origin": "",
-              "groupId": "grp-mvvwhbew-2o",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": "异常",
-              "applyProfession": null,
-              "teamProfessionValues": [
-                null,
-                null,
-                0
-              ],
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwhe4x-2r",
-              "kind": "fixed",
-              "note": "",
-              "stat": "anomalyReleaseDmgBonus",
-              "value": 30,
-              "origin": "",
-              "groupId": "grp-mvvwhbew-2o",
               "maxStacks": 1,
               "stackable": false,
               "applyTarget": "team",
@@ -8388,6 +8607,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "inCombatAtkPercent",
+              "scope": "general",
               "value": 15,
               "origin": "",
               "maxStacks": 1,
@@ -8412,6 +8632,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "resPen",
+              "scope": "general",
               "value": 10,
               "origin": "",
               "maxStacks": 1,
@@ -8432,6 +8653,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "reduceDefense",
+              "scope": "general",
               "value": 10,
               "origin": "",
               "maxStacks": 1,
@@ -8980,6 +9202,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "dmgBonus",
+              "scope": "general",
               "value": 15,
               "origin": "",
               "maxStacks": 1,
@@ -9002,30 +9225,9 @@
               "kind": "fixed",
               "note": "",
               "stat": "attributeAnomalyDmgBonus",
+              "scope": "general",
               "value": 25,
               "origin": "",
-              "groupId": "grp-mvvwgszf-2g",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": null,
-              "applyProfession": null,
-              "teamProfessionValues": null,
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwgszf-2h",
-              "kind": "fixed",
-              "note": "",
-              "stat": "turbulenceDmgBonus",
-              "value": 25,
-              "origin": "",
-              "groupId": "grp-mvvwgszf-2g",
               "maxStacks": 1,
               "stackable": false,
               "applyTarget": "team",
@@ -9044,70 +9246,8 @@
               "kind": "fixed",
               "note": "",
               "stat": "disorderDmgBonus",
+              "scope": "general",
               "value": 25,
-              "origin": "",
-              "groupId": "grp-mvvwgszf-2g",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": null,
-              "applyProfession": null,
-              "teamProfessionValues": null,
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwgt96-2i",
-              "kind": "fixed",
-              "note": "",
-              "stat": "radianceDmgBonus",
-              "value": 25,
-              "origin": "",
-              "groupId": "grp-mvvwgszf-2g",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": null,
-              "applyProfession": null,
-              "teamProfessionValues": null,
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwgtp9-2j",
-              "kind": "fixed",
-              "note": "",
-              "stat": "anomalyReleaseDmgBonus",
-              "value": 25,
-              "origin": "",
-              "groupId": "grp-mvvwgszf-2g",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": null,
-              "applyProfession": null,
-              "teamProfessionValues": null,
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mv0j3ekz-pt20j9",
-              "kind": "fixed",
-              "note": "",
-              "stat": "mastery",
-              "value": 60,
               "origin": "",
               "maxStacks": 1,
               "stackable": false,
@@ -10801,7 +10941,7 @@
       "phase": "2",
       "buffName": "攻砭",
       "buff": "[锋御]特性代理人的火属性伤害提升20%，锐化伤害提升20%；攻击命中敌人后，使其失衡易伤倍率提升15%，持续10秒，重复触发时刷新持续时间，效果不可叠加。\n代理人触发[毁伤]时，自身回复300点喧响值，喧响值回复效果10秒内最多触发一次。",
-      "buffImage": "/buff_image/26102.webp",
+      "buffImage": null,
       "effectBlocks": [
         {
           "id": "blk-mx06tylp-9jxkzo",
@@ -11448,6 +11588,10 @@
                 {
                   "kind": "skillType",
                   "skillType": "chain"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m4y64"
                 }
               ],
               "defaultStacks": 1,
@@ -11779,6 +11923,30 @@
                 {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
                 }
               ],
               "defaultStacks": 1,
@@ -12043,12 +12211,44 @@
                   "skillType": "basic"
                 },
                 {
-                  "kind": "skillType",
-                  "skillType": "dodge"
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 },
                 {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "dodgeCounter"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "specialEnhanced"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "dash"
                 }
               ],
               "defaultStacks": 1,
@@ -12261,6 +12461,30 @@
                 {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
                 }
               ],
               "defaultStacks": 1,
@@ -12309,12 +12533,44 @@
                   "skillType": "basic"
                 },
                 {
-                  "kind": "skillType",
-                  "skillType": "dodge"
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 },
                 {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "dodgeCounter"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "specialEnhanced"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "dash"
                 }
               ],
               "defaultStacks": 1,
@@ -12485,6 +12741,30 @@
                 {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
                 }
               ],
               "defaultStacks": 1,
@@ -12726,8 +13006,40 @@
                   "skillType": "basic"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
+                },
+                {
                   "kind": "skillType",
-                  "skillType": "dodge"
+                  "skillType": "dodgeCounter"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "dash"
                 }
               ],
               "defaultStacks": 1,
@@ -12757,8 +13069,40 @@
                   "skillType": "basic"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
+                },
+                {
                   "kind": "skillType",
-                  "skillType": "dodge"
+                  "skillType": "dodgeCounter"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "dash"
                 }
               ],
               "defaultStacks": 1,
@@ -12804,11 +13148,11 @@
               "skillTargets": [
                 {
                   "kind": "skillType",
-                  "skillType": "dodge"
+                  "skillType": "dodgeCounter"
                 },
                 {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "specialEnhanced"
                 }
               ],
               "defaultStacks": 1,
@@ -12995,6 +13339,10 @@
                 {
                   "kind": "skillType",
                   "skillType": "chain"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m4y64"
                 }
               ],
               "defaultStacks": 1,
@@ -13198,8 +13546,32 @@
                   "skillType": "ultimate"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
+                },
+                {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "specialEnhanced"
                 }
               ],
               "defaultStacks": 1,
@@ -13229,8 +13601,32 @@
                   "skillType": "ultimate"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
+                },
+                {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "specialEnhanced"
                 }
               ],
               "defaultStacks": 1,
@@ -13464,6 +13860,30 @@
                 {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
                 }
               ],
               "defaultStacks": 1,
@@ -13739,6 +14159,34 @@
                 {
                   "kind": "skillType",
                   "skillType": "basic"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 }
               ],
               "defaultStacks": 1,
@@ -13766,6 +14214,34 @@
                 {
                   "kind": "skillType",
                   "skillType": "basic"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 }
               ],
               "defaultStacks": 1,
@@ -13802,6 +14278,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "inCombatAtkPercent",
+              "scope": "general",
               "value": 15,
               "origin": "",
               "maxStacks": 1,
@@ -13822,6 +14299,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "reduceDefense",
+              "scope": "skill",
               "value": 15,
               "origin": "",
               "maxStacks": 1,
@@ -13833,8 +14311,60 @@
                   "skillType": "basic"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
+                },
+                {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
                 }
               ],
               "defaultStacks": 1,
@@ -13852,6 +14382,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "dmgBonus",
+              "scope": "general",
               "value": 20,
               "origin": "",
               "maxStacks": 1,
@@ -13878,6 +14409,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "critDmg",
+              "scope": "general",
               "value": 40,
               "origin": "",
               "maxStacks": 1,
@@ -13921,6 +14453,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "mastery",
+              "scope": "general",
               "value": 60,
               "origin": "",
               "maxStacks": 1,
@@ -13941,6 +14474,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "reduceDefense",
+              "scope": "general",
               "value": 10,
               "origin": "",
               "maxStacks": 1,
@@ -13961,72 +14495,9 @@
               "kind": "fixed",
               "note": "",
               "stat": "attributeAnomalyDmgBonus",
+              "scope": "general",
               "value": 30,
               "origin": "",
-              "groupId": "grp-mvvwrrcd-3j",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": null,
-              "applyProfession": null,
-              "teamProfessionValues": null,
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwsc5l-3l",
-              "kind": "fixed",
-              "note": "",
-              "stat": "turbulenceDmgBonus",
-              "value": 30,
-              "origin": "",
-              "groupId": "grp-mvvwrrcd-3j",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": null,
-              "applyProfession": null,
-              "teamProfessionValues": null,
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwsci1-3m",
-              "kind": "fixed",
-              "note": "",
-              "stat": "radianceDmgBonus",
-              "value": 30,
-              "origin": "",
-              "groupId": "grp-mvvwrrcd-3j",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": null,
-              "applyProfession": null,
-              "teamProfessionValues": null,
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwrrcd-3k",
-              "kind": "fixed",
-              "note": "",
-              "stat": "anomalyReleaseDmgBonus",
-              "value": 30,
-              "origin": "",
-              "groupId": "grp-mvvwrrcd-3j",
               "maxStacks": 1,
               "stackable": false,
               "applyTarget": "team",
@@ -14076,8 +14547,32 @@
                   "skillType": "ultimate"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
+                },
+                {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "specialEnhanced"
                 }
               ],
               "defaultStacks": 1,
@@ -14107,8 +14602,32 @@
                   "skillType": "ultimate"
                 },
                 {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
+                },
+                {
                   "kind": "skillType",
-                  "skillType": "special"
+                  "skillType": "specialEnhanced"
                 }
               ],
               "defaultStacks": 1,
@@ -14281,6 +14800,30 @@
                 {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
                 }
               ],
               "defaultStacks": 1,
@@ -14341,6 +14884,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "resPen",
+              "scope": "general",
               "value": 10,
               "origin": "",
               "maxStacks": 1,
@@ -14361,6 +14905,7 @@
               "kind": "fixed",
               "note": "",
               "stat": "resPen",
+              "scope": "general",
               "value": 10,
               "origin": "",
               "maxStacks": 1,
@@ -14383,51 +14928,9 @@
               "kind": "fixed",
               "note": "",
               "stat": "attributeAnomalyDmgBonus",
+              "scope": "general",
               "value": 15,
               "origin": "",
-              "groupId": "grp-mvvwqm05-3g",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": null,
-              "applyProfession": null,
-              "teamProfessionValues": null,
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwsht7-3n",
-              "kind": "fixed",
-              "note": "",
-              "stat": "turbulenceDmgBonus",
-              "value": 15,
-              "origin": "",
-              "groupId": "grp-mvvwqm05-3g",
-              "maxStacks": 1,
-              "stackable": false,
-              "applyTarget": "team",
-              "defaultStacks": 1,
-              "elementFilter": "all",
-              "valuePerStack": 0,
-              "applySituation": "global",
-              "enabledDefault": true,
-              "teamProfession": null,
-              "applyProfession": null,
-              "teamProfessionValues": null,
-              "teamProfessionMinCount": null
-            },
-            {
-              "id": "eff-mvvwsi3t-3o",
-              "kind": "fixed",
-              "note": "",
-              "stat": "radianceDmgBonus",
-              "value": 15,
-              "origin": "",
-              "groupId": "grp-mvvwqm05-3g",
               "maxStacks": 1,
               "stackable": false,
               "applyTarget": "team",
@@ -14446,9 +14949,9 @@
               "kind": "fixed",
               "note": "",
               "stat": "anomalyReleaseDmgBonus",
+              "scope": "general",
               "value": 15,
               "origin": "",
-              "groupId": "grp-mvvwqm05-3g",
               "maxStacks": 1,
               "stackable": false,
               "applyTarget": "team",
