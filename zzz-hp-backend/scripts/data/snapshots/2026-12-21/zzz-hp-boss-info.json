@@ -4717,14 +4717,14 @@
       "fieldBuffSets": [
         {
           "id": "set_mx021mzm_ixh5re",
-          "label": null,
-          "name": "场地 Buff",
+          "name": "场地 Buff——双部位破坏",
           "text": "",
           "image": null,
+          "label": null,
           "effectBlocks": [
             {
               "id": "blk-mx021s1p-4qwiem",
-              "name": "场地 Buff",
+              "name": "场地 Buff——双部位破坏",
               "note": "· 发动招架支援破除首领的强化部位或者击破其分裂体可以获得1层[裂核]，每层使首领的失衡易伤倍率提升10%，并使全队代理人获得锐化伤害提升15%，[裂核]最多叠加2层。\n· 首领受到的异常伤害降低40%。",
               "effects": [
                 {
@@ -4800,6 +4800,112 @@
               "enabledDefault": true
             }
           ]
+        },
+        {
+          "id": "set_mxsehpi6_bjwe0p",
+          "name": "场地 Buff——锐爆提升",
+          "text": "",
+          "image": null,
+          "label": null,
+          "effectBlocks": [
+            {
+              "id": "blk-mxsek2fn-trf0j6",
+              "name": "场地 Buff——锐爆提升",
+              "note": "· [完美反制]首领的[控制技]时，使首领的失衡易伤倍率提升35%，并使全队代理人锐暴伤害提升30%，首领失衡期间，全队代理人锐暴伤害提升15%。\n· 首领受到的异常伤害降低40%。",
+              "effects": [
+                {
+                  "id": "eff-mxsekv9g-2",
+                  "kind": "fixed",
+                  "note": "",
+                  "stat": "staggerVulnerable",
+                  "value": 35,
+                  "origin": "",
+                  "maxStacks": 1,
+                  "stackable": false,
+                  "applyTarget": "team",
+                  "defaultStacks": 1,
+                  "elementFilter": "all",
+                  "valuePerStack": 0,
+                  "applySituation": "global",
+                  "enabledDefault": true,
+                  "teamProfession": null,
+                  "applyProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null
+                },
+                {
+                  "id": "eff-mxsel6bw-u0bl79",
+                  "kind": "fixed",
+                  "note": "",
+                  "stat": "sharpenCritDmgBonus",
+                  "value": 30,
+                  "origin": "",
+                  "maxStacks": 1,
+                  "stackable": false,
+                  "applyTarget": "team",
+                  "defaultStacks": 1,
+                  "elementFilter": "all",
+                  "valuePerStack": 0,
+                  "applySituation": "global",
+                  "enabledDefault": true,
+                  "teamProfession": null,
+                  "applyProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null
+                },
+                {
+                  "id": "eff-mxselg97-y1xx2g",
+                  "kind": "fixed",
+                  "note": "",
+                  "stat": "sharpenCritDmgBonus",
+                  "value": 15,
+                  "origin": "",
+                  "maxStacks": 1,
+                  "stackable": false,
+                  "applyTarget": "team",
+                  "defaultStacks": 1,
+                  "elementFilter": "all",
+                  "valuePerStack": 0,
+                  "applySituation": "stagger",
+                  "enabledDefault": true,
+                  "teamProfession": null,
+                  "applyProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null
+                },
+                {
+                  "id": "eff-mxsem2xy-x014dk",
+                  "kind": "fixed",
+                  "note": "",
+                  "stat": "anomalyDmgReduction",
+                  "value": -40,
+                  "origin": "",
+                  "maxStacks": 1,
+                  "stackable": false,
+                  "conditions": {
+                    "damageTypes": [
+                      "attributeAnomaly",
+                      "turbulence",
+                      "disorder",
+                      "radiance",
+                      "anomalyRelease"
+                    ]
+                  },
+                  "applyTarget": "team",
+                  "defaultStacks": 1,
+                  "elementFilter": "all",
+                  "valuePerStack": 0,
+                  "applySituation": "global",
+                  "enabledDefault": true,
+                  "teamProfession": null,
+                  "applyProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null
+                }
+              ],
+              "enabledDefault": true
+            }
+          ]
         }
       ],
       "weaknessSets": [
@@ -4811,13 +4917,13 @@
           "resistanceHigh": "冰"
         }
       ],
-      "fieldBuffName": "场地 Buff",
+      "fieldBuffName": "场地 Buff——双部位破坏",
       "fieldBuffText": null,
       "fieldBuffImage": null,
       "fieldBuffEffectBlocks": [
         {
           "id": "blk-mx021s1p-4qwiem",
-          "name": "场地 Buff",
+          "name": "场地 Buff——双部位破坏",
           "note": "· 发动招架支援破除首领的强化部位或者击破其分裂体可以获得1层[裂核]，每层使首领的失衡易伤倍率提升10%，并使全队代理人获得锐化伤害提升15%，[裂核]最多叠加2层。\n· 首领受到的异常伤害降低40%。",
           "effects": [
             {
