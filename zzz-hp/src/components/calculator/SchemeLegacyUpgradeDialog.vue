@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useMaskClose } from '@/composables/useMaskClose'
+
 const props = defineProps<{
   open: boolean
   arcade?: boolean
@@ -10,6 +12,7 @@ const emit = defineEmits<{
   'upgrade-browser': []
   'pick-file': [file: File]
 }>()
+const { onMaskPointerDown, onMaskClick } = useMaskClose(() => emit('close'))
 
 function onFile(event: Event) {
   const input = event.target as HTMLInputElement
@@ -25,7 +28,8 @@ function onFile(event: Event) {
       v-if="props.open"
       class="legacy-upgrade-overlay"
       :class="{ 'arc-scheme-library': props.arcade }"
-      @click.self="emit('close')"
+      @pointerdown="onMaskPointerDown"
+      @click="onMaskClick"
     >
       <section class="legacy-upgrade" role="dialog" aria-modal="true" aria-label="旧版方案升级">
         <header class="legacy-upgrade-head">
