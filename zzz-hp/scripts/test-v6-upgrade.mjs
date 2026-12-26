@@ -152,6 +152,55 @@ for (const merge of [true,false]) for (const clear of [false,true]) {
   storage.close()
 }
 const checks = {
+  async targetBinding() {
+    const { importDamageCalcHistoryIntoStorage, exportDamageCalcHistoryFromStorage } = await import('@/utils/damageCalcHistory')
+    const { createEmptyBuffEffect, effectTargetsSkill } = await import('@/utils/buffEffect')
+    const { normalizeExtraGain } = await import('@/utils/extraBuffCalc')
+    const effect = createEmptyBuffEffect({ id: 'e', value: 50, skillTargets: [{ kind: 'skill', skillId: personal.id }] })
+    const gain = { id: 'g', name: '限定', applySlot: 'team', sourceSlot: 0, effects: [effect] }
+    const raw = { ...source, panelState: { extraGains: [gain] } }
+    const converted = convertV6File({ ...pack, schemes: { old: raw } }, presets).converted
+    for (const entry of [converted.schemes.old, { ...converted.schemes.old, panelState: raw.panelState }]) {
+      const factory = new IDBFactory()
+      const storage = createCalculatorStorage({ factory })
+      await seedCalculatorStorage(storage, { data: { store: {}, customSkills: [personal] } })
+      const result = await importDamageCalcHistoryIntoStorage(JSON.stringify({ ...converted, schemes: { old: entry } }),
+        { storage, presetSkills: presets, mode: 'merge' })
+      assert.deepEqual(result.errors, [])
+      storage.close()
+      const reopened = createCalculatorStorage({ factory })
+      const saved = Object.values((await reopened.readFullSnapshot()).store.schemes)[0]
+      const exported = JSON.parse(await exportDamageCalcHistoryFromStorage({ storage: reopened, presetSkills: presets }))
+      for (const record of [saved, Object.values(exported.schemes)[0]]) {
+        const [actual] = normalizeExtraGain(record.panelState.extraGains[0]).effects
+        assert.equal(effectTargetsSkill(actual, { skillId: personal.id }), false)
+        assert.equal(actual.skillTargetsPendingReview, true)
+        assert.deepEqual(actual.skillTargets, effect.skillTargets)
+      }
+      assert.equal(result.pendingSkillTargetCount, 1)
+      reopened.close()
+    }
+    assert.equal(effect.skillTargetsPendingReview, undefined)
+  },
+  duplicateActive() {
+    const twin = { ...variants[1], id: 'one' }
+    const entry = { ...source, slots: undefined, flowVariants: { activeId: 'one', variants: [variants[0], twin, variants[2]] } }
+    const unresolved = convertV6Entry(entry)
+    assert.equal(unresolved.flowVariants.activeId, null)
+    const result = convertV6File({ ...pack, schemes: { old: entry } }, presets, ({ options }) => {
+      assert.deepEqual(options.map(item => item.id), ['three'])
+      return 'three'
+    }).converted.schemes.old
+    assert.equal(result.flowVariants.activeId, 'three')
+    assert.deepEqual(result.flowVariants.variants.slice(0, 2).map(v => JSON.parse(v.rawJson)), entry.flowVariants.variants.slice(0, 2))
+  },
+  owner() {
+    const original = { ...source, slots: [{ prepared: [{ ...prepared, anomalyPowerAgentId: undefined, triggerAgentId: undefined }],
+      flow: [{ preparedId: 'p', count: 1, id: 'r' }] }] }
+    const event = convertV6Entry(original).slots[0].flow[0]
+    assert.equal(event.ownerAgentId, 'alice')
+    assert.deepEqual(eventParticipants(event, event.ownerAgentId), { anomalyPowerAgentId: 'alice', triggerAgentId: 'alice' })
+  },
   spare() {
     const spare = { ...prepared, id: 'unused', skillId: 'b' }
     const mixed = convertV6Entry({ ...source, slots: [{ ...slot, prepared: [prepared, spare, spare, null] }] })

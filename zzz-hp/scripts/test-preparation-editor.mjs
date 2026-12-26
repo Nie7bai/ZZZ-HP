@@ -107,6 +107,17 @@ try {
     assert.ok(entries.every(r => r.editorGroupId === 'new-group'))
     assert.throws(() => create(() => 'collision'), /唯一编号/)
   })
+  await test('缺归属的异常行用所属槽位显示默认角色', async () => {
+    const skill = store.presetSkills[0]
+    const previous = skill.damageType
+    try {
+      skill.damageType = 'disorder'
+      await mount([], [{ id: 'without-owner', skillId: 'A', skillSource: 'preset', count: 1 }])
+      await click('.sf-list--flow .af-name')
+      assert.deepEqual(Array.from(view.host.querySelectorAll('.agent-row select'), select =>
+        select.selectedOptions[0]?.textContent), ['默认（甲）', '默认（甲）'])
+    } finally { skill.damageType = previous }
+  })
   await test('读取期间切换流程、模板变更或失效都不写入', async () => {
     await mount()
     const pending = Promise.withResolvers()

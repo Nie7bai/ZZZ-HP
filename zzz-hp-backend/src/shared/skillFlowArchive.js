@@ -129,14 +129,20 @@ export function normalizeFlowVariantArchive(value) {
     return { activeId: null, variants: [isolated(value, 'isolated-1', '损坏的流程存档', '流程列表结构无效')] }
   }
   const ids = new Set()
-  const reserved = new Set(value.variants.flatMap(item => record(item) && typeof item.id === 'string' ? [item.id] : []))
+  const reserved = new Set()
+  const duplicates = new Set()
+  for (const item of value.variants) {
+    if (!record(item) || typeof item.id !== 'string') continue
+    if (reserved.has(item.id)) duplicates.add(item.id)
+    reserved.add(item.id)
+  }
   const variants = value.variants.map((raw, index) => {
     const item = record(raw) ? raw : null
     const preferredId = typeof item?.id === 'string' && item.id.trim() ? item.id : null
     const name = typeof item?.name === 'string' && item.name.trim() ? item.name : `流程 ${index + 1}`
     const invalidOption = item?.kind === 'editable' ? invalidFlowOption(item.slots) : undefined
     let id = preferredId
-    if (!id || ids.has(id)) {
+    if (!id || duplicates.has(id)) {
       let suffix = index + 1
       while (reserved.has(`isolated-${suffix}`) || ids.has(`isolated-${suffix}`)) suffix++
       id = `isolated-${suffix}`
@@ -342,6 +348,10 @@ export function resolveSkillReference(item, findSkill, agentId = '') {
   return { skill, id, reason: '' }
 }
 
+export function bindEventOwner(row, owner) {
+  return row.ownerAgentId || !owner ? row : { ...row, ownerAgentId: owner }
+}
+
 export function eventParticipants(row, owner) {
   const read = key => typeof row[key] === 'string' && row[key].trim() || owner
   return { anomalyPowerAgentId: read('anomalyPowerAgentId'), triggerAgentId: read('triggerAgentId') }
@@ -417,13 +427,7 @@ export function inspectSchemeFlows(entry, directory) {
     : { ...config, flowVariants: {activeId, variants} }
   const reason = reports.filter(row => row.reason).map(row => row.reason).join('；')
   const privateTargets = []
-  for (const gain of array(entry.panelState?.extraGains)) {
-    for (const effect of array(gain?.effects)) for (const target of array(effect?.skillTargets)) {
-      const id = target?.kind === 'skill' && skillReferenceId(target.skillId)
-      const owner = id && directory.records.get(id)?.ownerGroupId
-      if (owner) privateTargets.push('私有招式 ' + id + ' 属于组 ' + owner + '，不能独立用于增益')
-    }
-  }
+  if (entry.panelState) projected.panelState = reviewGainTargets(entry.panelState, directory, notices, privateTargets)
   const blockingReason = privateTargets.join('；') || (activeId ? '' : reason || '当前流程编号无效，请先选择可用流程')
   // 草稿保留仍可修正的引用。对外交换时才把缺少必需依赖的套隔离。
   const editableArchive = { ...archive, variants: variants.map((variant, i) =>
@@ -431,10 +435,36 @@ export function inspectSchemeFlows(entry, directory) {
   return { reports, spare, notices, healthy, entry: projected, editableArchive, activeId, reason, blockingReason }
 }
 
-export function gainTargetSkillIds(gains) {
+// 在来源目录中确定绑定，之后合并到本地时不得用同号招式补齐缺失目标。
+export function reviewGainTargets(panel, directory, notices, privateTargets = []) {
+  if (!Array.isArray(panel?.extraGains)) return panel
+  const extraGains = panel.extraGains.map(gain => {
+    if (!Array.isArray(gain?.effects)) return gain
+    const effects = gain.effects.map(effect => {
+      if (effect?.skillTargetsPendingReview) return effect
+      let pending = false
+      for (const target of array(effect?.skillTargets)) {
+        if (target?.kind !== 'skill') continue
+        const id = skillReferenceId(target.skillId)
+        const owner = directory.records.get(id)?.ownerGroupId
+        if (owner) privateTargets.push('私有招式 ' + id + ' 属于组 ' + owner + '，不能独立用于增益')
+        else if (!directory.available.has(id)) {
+          notices.push('额外增益「' + (gain.name || gain.id) + '」招式 ' + id + ' 不可用，已标记待补')
+          pending = true
+        }
+      }
+      return pending ? { ...effect, skillTargetsPendingReview: true } : effect
+    })
+    return { ...gain, effects }
+  })
+  return { ...panel, extraGains }
+}
+
+export function gainTargetSkillIds(gains, includePending = false) {
   const ids = new Set()
   for (const gain of array(gains)) {
     for (const effect of array(gain?.effects)) {
+      if (!includePending && effect?.skillTargetsPendingReview) continue
       for (const target of array(effect?.skillTargets)) {
         const id = skillReferenceId(target?.skillId)
         if (target?.kind === 'skill' && id) ids.add(id)
@@ -445,7 +475,7 @@ export function gainTargetSkillIds(gains) {
 }
 
 /** 目录查询和打包需要实际存在的备用定义，但不允许用同号定义解除未绑定状态。 */
-export function collectSchemeRefs(schemes) {
+export function collectSchemeRefs(schemes, includePending = false) {
   const skillIds = new Set()
   const customSkillIds = new Set()
   const presetSkillIds = new Set()
@@ -460,13 +490,14 @@ export function collectSchemeRefs(schemes) {
         if (item.skillSource === 'preset') presetSkillIds.add(id)
       }
     }
-    for (const id of gainTargetSkillIds(entry?.panelState?.extraGains)) skillIds.add(id)
+    for (const id of gainTargetSkillIds(entry?.panelState?.extraGains, includePending)) skillIds.add(id)
   }
   return { skillIds, customSkillIds, presetSkillIds }
 }
 
 export function referencedSchemeDependencies(pack, entry) {
-  const refs = collectSchemeRefs([entry])
+  // 仅在来源包内追溯待补效果的其余已知定义，不从合并后的本机库补同号依赖。
+  const refs = collectSchemeRefs([entry], true)
   const customSkills = array(pack?.customSkills).filter(skill =>
     !skill.ownerGroupId && refs.skillIds.has(skill.id) && !refs.presetSkillIds.has(skill.id))
   return { customSkills, skillGroups: [] }

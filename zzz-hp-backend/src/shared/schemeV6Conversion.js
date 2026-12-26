@@ -1,5 +1,5 @@
 import { isSchemeRecord as record, nonempty as identifier, SCHEME_PACK_VERSION, schemePackFormatError, inspectSchemeDefinitions } from './schemeValidation.js'
-import { inspectFlowReferences, normalizeFlowVariantArchive, resolveSkillReference } from './skillFlowArchive.js'
+import { bindEventOwner, reviewGainTargets, inspectFlowReferences, normalizeFlowVariantArchive, resolveSkillReference } from './skillFlowArchive.js'
 
 const participants = ['anomalyPowerAgentId', 'triggerAgentId']
 const oldPreparationKeys = new Set(['id', 'skillId', 'skillSource', 'alias', 'unboundReason',
@@ -17,7 +17,7 @@ function incompatiblePreparation(item) {
   return ''
 }
 
-function convertSlot(slot, position) {
+function convertSlot(slot, position, owner) {
   if (!record(slot) || !Array.isArray(slot.flow) || !Array.isArray(slot.prepared)) throw new Error(position + ' 结构错误')
   const byId = new Map()
   for (const item of slot.prepared) {
@@ -41,7 +41,7 @@ function convertSlot(slot, position) {
       if (specified) event[key] = specified.trim()
       else delete event[key]
     }
-    return { ...event, skillId: item.skillId.trim(), skillSource: item.skillSource }
+    return bindEventOwner({ ...event, skillId: item.skillId.trim(), skillSource: item.skillSource }, owner)
   })
   return { flow }
 }
@@ -81,6 +81,7 @@ export function convertV6Entry(entry, { notices = [], directory, chooseFlow } = 
   if (!record(entry) || entry.preparation !== undefined ||
       (entry.slots !== undefined && entry.flowVariants !== undefined)) throw new Error('v6 方案结构冲突')
   const { slots, flowVariants, ...body } = entry
+  if (directory && body.panelState) body.panelState = reviewGainTargets(body.panelState, directory, notices)
   if (slots === undefined && flowVariants === undefined) return body
   const single = flowVariants === undefined
   const archive = single ? { activeId: 'initial', variants: [{ id: 'initial', kind: 'editable', name: '流程 1', slots }] } : flowVariants
@@ -92,7 +93,7 @@ export function convertV6Entry(entry, { notices = [], directory, chooseFlow } = 
     try {
       if (!Array.isArray(raw.slots)) throw new Error('槽位列表无效')
       const converted = raw.slots.map((slot, i) => convertSlot(single && record(slot)
-        ? { prepared: slot.prepared ?? [], flow: slot.flow ?? [] } : slot, '槽位 ' + (i + 1)))
+        ? { prepared: slot.prepared ?? [], flow: slot.flow ?? [] } : slot, '槽位 ' + (i + 1), entry.teamSlots?.[i]?.agentId))
       const candidate = { ...raw, slots: converted }
       const checked = normalizeFlowVariantArchive({ activeId: raw.id, variants: [candidate] }).variants[0]
       if (checked.kind === 'isolated') throw new Error(checked.reason)
