@@ -241,9 +241,9 @@ function formatTipPrimary(row: { value: number; marginal: number; capped: boolea
   if (props.mode !== 'cumulative') {
     return row.capped ? `${main}（${props.cappedLabel}）` : main
   }
-  if (row.capped) return `${main}（${props.cappedLabel}）`
   const mSign = row.marginal >= 0 ? '+' : ''
-  return `${main}（${mSign}${row.marginal.toFixed(3)}%）`
+  const marginal = `${mSign}${row.marginal.toFixed(3)}%`
+  return row.capped ? `${main}（${marginal} · ${props.cappedLabel}）` : `${main}（${marginal}）`
 }
 </script>
 
