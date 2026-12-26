@@ -51,11 +51,11 @@ export interface AffixBenefitRow {
   weight: number
   /** 当前已投入档数（按当前词条数与主属性回填） */
   currentRolls: number
-  /** 当前已投入词条带来的总伤增量（相对移除这些词条） */
+  /** 当前已投入的最后一档（第 N 档）单独带来的总伤增量（相对移除这一档） */
   currentDamageDelta: number
-  /** 当前已投入词条的收益率（%） */
+  /** 当前这一档的单独收益率（%） */
   currentPercentDelta: number
-  /** 当前词条的整表相对权重 */
+  /** 当前这一档的整表相对权重 */
   currentWeight: number
   /** 是否因上限不可再加。**预留字段：当前一律 `false`**（收益表暂不判上限） */
   capped: boolean
@@ -376,6 +376,10 @@ function currentRollsOfEntry(
   return count * (base / entry.perRoll)
 }
 
+/**
+ * 当前已投入的最后一档（第 N 档）的单独收益：只移除一档再与当前总伤比较。
+ * 不再移除整条词条的全部档数 —— 那是当前词条合计的贡献，由 `currentTotal` 汇总。
+ */
 function currentEntryDamageDelta(
   entry: AffixLibraryEntry,
   currentRolls: number,
@@ -389,8 +393,10 @@ function currentEntryDamageDelta(
   if (isGainTarget(entry.target)) return 0
   const field = panelFieldOfTarget(entry.target) ?? statKeyOfTarget(entry.target)
   if (!field) return 0
+  // 不足一档（如旧面板归一化后的零头）时只移除已有部分
+  const removedRolls = Math.min(1, currentRolls)
   const withoutDeltas: AffixDeltaMap = { ...(basePanelDeltas ?? {}) }
-  withoutDeltas[field] = (withoutDeltas[field] ?? 0) - currentRolls * entry.perRoll
+  withoutDeltas[field] = (withoutDeltas[field] ?? 0) - removedRolls * entry.perRoll
   const evaluated = evaluateAffixCounts(ctx, baseCounts, withoutDeltas, valuePerCount, baseExtraGains)
   return baselineDamage - metricOf(evaluated)
 }

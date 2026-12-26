@@ -941,11 +941,18 @@ console.log('\n[10] 当前词条收益（与新增档收益可切换）')
   const crit = currentTable.rows.find((row) => row.target === 'panel:critRate')
   check('当前暴击词条档数回填', crit?.currentRolls === 3, String(crit?.currentRolls))
   const expected = evaluateAffixCounts(ctx, baseCounts).grandTotal -
-    evaluateAffixCounts(ctx, { ...baseCounts, critRate: 0 }).grandTotal
+    evaluateAffixCounts(ctx, { ...baseCounts, critRate: 2 }).grandTotal
   check(
-    '当前暴击词条收益 = 移除 3 档暴击的伤害差',
+    '当前暴击词条收益 = 当前第 3 档（只移除 1 档）的单独伤害差',
     crit != null && Math.abs(crit.currentDamageDelta - expected) < 1e-4,
     `${crit?.currentDamageDelta} vs ${expected}`,
+  )
+  const allCritRollsDelta = evaluateAffixCounts(ctx, baseCounts).grandTotal -
+    evaluateAffixCounts(ctx, { ...baseCounts, critRate: 0 }).grandTotal
+  check(
+    '当前这一档收益区别于移除整条 3 档暴击的总收益',
+    crit != null && Math.abs(crit.currentDamageDelta - allCritRollsDelta) > 1e-4,
+    `${crit?.currentDamageDelta} vs 总收益 ${allCritRollsDelta}`,
   )
   check('当前词条收益率 > 0', crit != null && crit.currentPercentDelta > 0, String(crit?.currentPercentDelta))
   const total = currentTable.currentTotal

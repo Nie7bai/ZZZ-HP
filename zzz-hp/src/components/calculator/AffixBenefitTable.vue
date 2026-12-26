@@ -324,13 +324,13 @@ const benefitColumns = computed(() => [
   {
     key: 'damageDelta',
     label: props.mode === 'current'
-      ? '当前词条伤害增量'
+      ? '当前这一档的伤害增量'
       : props.arcade ? `新增 ${props.rollsPerStep} 档的伤害增量` : `+${props.rollsPerStep} 档伤害增量`,
-    compact: props.mode === 'current' ? '当前伤害增量' : '增量 / 收益率',
+    compact: props.mode === 'current' ? '当前档伤害增量' : '增量 / 收益率',
     numeric: true,
   },
-  { key: 'percentDelta', label: props.mode === 'current' ? '当前收益率' : '收益率', numeric: true },
-  { key: 'weight', label: props.mode === 'current' ? '当前相对权重' : '相对权重', numeric: true },
+  { key: 'percentDelta', label: props.mode === 'current' ? '当前这一档收益率' : '收益率', numeric: true },
+  { key: 'weight', label: props.mode === 'current' ? '当前这一档相对权重' : '相对权重', numeric: true },
 ])
 
 
@@ -412,7 +412,7 @@ function formatWeight(value: number) {
         基线总伤：<strong>{{ Math.round(table.baselineDamage).toLocaleString('en-US') }}</strong>
         <span class="summary-hint">
           （{{ mode === 'current'
-            ? `按当前词条数单独评估，共 ${table.evaluatedCount} 条`
+            ? `按每条当前已投入的最后一档单独评估，共 ${table.evaluatedCount} 条`
             : `每条按 +${rollsPerStep} 档单独评估，共 ${table.evaluatedCount} 条` }}<span
             v-if="visibleRows.length !== table.rows.length"
           >
@@ -481,7 +481,7 @@ function formatWeight(value: number) {
               @click="emit('select', row.entryId)"
             >
               <td :title="row.label">
-                {{ row.label }}<small v-if="mode === 'current' && row.currentRolls" class="current-rolls"> · 当前 {{ formatCurrentRolls(row.currentRolls) }} 档</small>
+                {{ row.label }}<small v-if="mode === 'current' && row.currentRolls" class="current-rolls"> · 当前第 {{ formatCurrentRolls(row.currentRolls) }} 档</small>
               </td>
               <td class="num-cell">{{ formatAffixPerRoll(row.target, row.perRoll) }}</td>
               <td
