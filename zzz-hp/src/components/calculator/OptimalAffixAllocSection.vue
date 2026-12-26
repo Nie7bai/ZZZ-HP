@@ -2091,6 +2091,7 @@ interface FlowAnalysisUiState {
   benefitStep?: number
   benefitMode?: 'new' | 'current'
   benefitCurrentMetric?: 'single' | 'total'
+  benefitView?: 'table' | 'curve'
   sweepMainStats?: { slot4MainStat: string; slot5MainStat: string; slot6MainStat: string }
   sweepMainStatsTouched?: boolean
   sweepDamageKind?: 'direct' | 'anomaly'
@@ -2222,6 +2223,7 @@ const affixBenefitLoading = ref(false)
 const affixBenefitStep = ref(1)
 const affixBenefitMode = ref<'new' | 'current'>('new')
 const affixBenefitCurrentMetric = ref<'single' | 'total'>('single')
+const affixBenefitView = ref<'table' | 'curve'>('table')
 
 /* ---------- 恢复持久化的 UI 状态（在所有相关 ref 声明之后执行一次） ---------- */
 const savedFlowUi = loadFlowAnalysisUi()
@@ -2240,6 +2242,9 @@ if (savedFlowUi) {
   }
   if (savedFlowUi.benefitCurrentMetric === 'single' || savedFlowUi.benefitCurrentMetric === 'total') {
     affixBenefitCurrentMetric.value = savedFlowUi.benefitCurrentMetric
+  }
+  if (savedFlowUi.benefitView === 'table' || savedFlowUi.benefitView === 'curve') {
+    affixBenefitView.value = savedFlowUi.benefitView
   }
   if (savedFlowUi.sweepMainStats) {
     const m = savedFlowUi.sweepMainStats
@@ -2275,6 +2280,7 @@ function persistFlowAnalysisUi() {
     benefitStep: affixBenefitStep.value,
     benefitMode: affixBenefitMode.value,
     benefitCurrentMetric: affixBenefitCurrentMetric.value,
+    benefitView: affixBenefitView.value,
     sweepMainStats: { ...sweepMainStats.value },
     sweepMainStatsTouched: sweepMainStatsTouched.value,
     sweepDamageKind: sweepDamageKind.value ?? undefined,
@@ -2298,6 +2304,7 @@ watch(
     affixBenefitStep,
     affixBenefitMode,
     affixBenefitCurrentMetric,
+    affixBenefitView,
     sweepMainStats,
     sweepMainStatsTouched,
     sweepDamageKind,
@@ -2845,6 +2852,16 @@ watch(
   () => {
     if (affixAllocDetailTab.value !== 'curve') return
     if (!affixAllocResult.value) return
+    ensureAffixBenefitSeries()
+  },
+  { immediate: true },
+)
+
+// 词条收益页签切到「收益曲线」时也按需补算（与求解结果里的曲线共用同一份数据与分组）
+watch(
+  [analysisTab, affixBenefitView, affixBenefitTable, affixAllocCurveGroup, affixAllocCurveMaxRolls],
+  () => {
+    if (analysisTab.value !== 'benefits' || affixBenefitView.value !== 'curve') return
     ensureAffixBenefitSeries()
   },
   { immediate: true },
@@ -3583,11 +3600,29 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     +{{ step }} 档
                   </button>
                 </template>
+                <span class="benefit-step-divider" aria-hidden="true" />
+                <div class="benefit-mode-switch" role="group" aria-label="词条收益视图">
+                  <button
+                    type="button"
+                    :aria-pressed="affixBenefitView === 'table'"
+                    @click="affixBenefitView = 'table'"
+                  >
+                    收益表
+                  </button>
+                  <button
+                    type="button"
+                    :aria-pressed="affixBenefitView === 'curve'"
+                    @click="affixBenefitView = 'curve'"
+                  >
+                    收益曲线
+                  </button>
+                </div>
                 <span v-if="!workspace" class="ctl-spacer" />
                 <button v-if="!workspace" type="button" class="ghost-btn" @click="runAffixBenefitOnly">重新计算收益</button>
               </div>
             </div>
             <AffixBenefitTable
+              v-if="affixBenefitView === 'table'"
               :key="workspace ? '1e' : 'classic'"
               :arcade="!!workspace"
               :flow-name="workspace?.flows.find(flow => flow.id === workspace?.flowId)?.name"
@@ -3608,6 +3643,26 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 </button>
               </template>
             </AffixBenefitTable>
+            <div v-else class="benefit-curve-view">
+              <template v-if="affixAllocCurveData">
+                <BenefitCurvePanel
+                  v-model:mode="affixAllocCurveMode"
+                  v-model:group="affixAllocCurveGroup"
+                  v-model:max-added="affixAllocCurveMaxRolls"
+                  :series="affixAllocCurveData"
+                  :groups="affixAllocCurveGroups"
+                  title="收益曲线"
+                  hint="在当前面板上继续追加该词条的逐档收益"
+                />
+                <p v-if="!affixAllocCurveData.length" class="hint">
+                  本组没有正收益条目（0 收益与负收益不画）；换一组看看。
+                </p>
+              </template>
+              <p v-else-if="affixBenefitLoading || affixBenefitSeriesLoading" class="hint">
+                收益曲线计算中…（首屏只算「+1 档」表，曲线按需补算）
+              </p>
+              <p v-else class="hint">暂无收益曲线数据。</p>
+            </div>
           </div>
         </template>
         <template v-if="analysisTab === 'trial'">
@@ -6940,6 +6995,10 @@ th {
 
 .benefit-controls .benefit-step-row {
   margin-bottom: 0;
+}
+
+.benefit-curve-view {
+  margin-top: 0.35rem;
 }
 
 .benefit-mode-switch {
