@@ -4,7 +4,7 @@ import { storeToRefs } from 'pinia'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import { useMaskClose } from '@/composables/useMaskClose'
 import type { BuffSkillTarget, Skill, SkillTypeId } from '@/types/calculator'
-import { formatSkillTargetBracket } from '@/utils/buffEffect'
+import { formatSkillTargetBracket, specificSkillTargetSource } from '@/utils/buffEffect'
 import { SKILL_TYPE_OPTIONS } from '@/utils/skillTypes'
 
 const props = defineProps<{
@@ -13,6 +13,7 @@ const props = defineProps<{
   pendingReview?: boolean
   disabled?: boolean
   compact?: boolean
+  allowCustomSkills?: boolean
 }>()
 const emit = defineEmits<{
   add: [targets: BuffSkillTarget[]]
@@ -23,7 +24,10 @@ const emit = defineEmits<{
 /** 选择器分页：类型 / 本角色招式 / 其他角色招式 / 公共招式。 */
 type PickerMode = 'skillType' | 'own' | 'teammate' | 'public'
 
-const { agents, skills, skillTargetCatalogReady } = storeToRefs(useCalculatorBuffStore())
+const { agents, skills: allSkills, skillTargetCatalogReady } = storeToRefs(useCalculatorBuffStore())
+const skills = computed(() => props.allowCustomSkills
+  ? allSkills.value
+  : allSkills.value.filter(skill => skill.source === 'preset'))
 const mode = ref<PickerMode>('skillType')
 const pickerOpen = ref(false)
 const skillType = ref<SkillTypeId>('basic')
@@ -52,7 +56,7 @@ const modeOptions = computed<Array<{ id: PickerMode; label: string }>>(() => [
 ])
 
 /**
- * 候选池按当前分页收窄。归属只是**列表过滤**，结算仍只比招式 ID，
+ * 候选池按当前分页收窄。归属只是**列表过滤**，结算按来源和招式 ID 匹配，
  * 所以分页不会改变任何命中结果。
  */
 const poolSkills = computed(() => {
@@ -88,9 +92,14 @@ function skillLabel(skill: Skill) {
   return agent ? `${skill.name}（${agent}）` : skill.name
 }
 
+function selectedSkill(target: Extract<BuffSkillTarget, { kind: 'skill' }>) {
+  const skill = skillsById.value.get(target.skillId)
+  return skill?.source === specificSkillTargetSource(target, !!props.allowCustomSkills) ? skill : undefined
+}
+
 function targetLabel(target: BuffSkillTarget) {
   if (target.kind === 'skill') {
-    const skill = skillsById.value.get(target.skillId)
+    const skill = selectedSkill(target)
     return skill ? skillLabel(skill) : target.skillId
   }
   return formatSkillTargetBracket(target).slice(1, -1)
@@ -98,7 +107,7 @@ function targetLabel(target: BuffSkillTarget) {
 
 function invalidTarget(target: BuffSkillTarget) {
   return skillTargetCatalogReady.value &&
-    target.kind === 'skill' && !skillsById.value.has(target.skillId)
+    target.kind === 'skill' && !selectedSkill(target)
 }
 
 function targetKey(target: BuffSkillTarget) {
@@ -171,7 +180,9 @@ function addTargets() {
   if (!canAdd.value) return
   emit('add', mode.value === 'skillType'
     ? [{ kind: 'skillType', skillType: skillType.value }]
-    : pendingSkillIds.value.map((skillId): BuffSkillTarget => ({ kind: 'skill', skillId })))
+    : pendingSkillIds.value.map((skillId): BuffSkillTarget => props.allowCustomSkills
+      ? { kind: 'skill', skillId, skillSource: skillsById.value.get(skillId)?.source }
+      : { kind: 'skill', skillId }))
   closePicker(true)
 }
 

@@ -385,6 +385,7 @@ export function buildSkillContextFromHit(
     damageKind: mapEventKindToCalc(hit.skill.damageType).damageKind,
     element,
     skillId: hit.skill.id,
+    skillSource: hit.skill.source,
     skillTypes: hit.skill.skillTypes,
     staggerPhase: hit.staggerPhase,
     isFollowUp: hit.isFollowUp,

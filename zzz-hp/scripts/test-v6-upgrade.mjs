@@ -171,7 +171,7 @@ const checks = {
     storage.close()
   },
   async '跨版本待补目标只保留来源确认的自建定义'() {
-    const { normalizeExtraGain } = await import('@/utils/extraBuffCalc')
+    const { normalizeExtraGain, extraGainToEffects } = await import('@/utils/extraBuffCalc')
     const { effectTargetsSkill, setEffectSkillTargets } = await import('@/utils/buffEffect')
     const effect = { id: 'e', stat: 'atkFlat', kind: 'fixed', value: 50,
       skillTargets: ['a', personal.id, 'missing'].map(skillId => ({ kind: 'skill', skillId })) }
@@ -182,12 +182,14 @@ const checks = {
     const card = normalizeExtraGain(converted.schemes.old.panelState.extraGains[0])
     const actual = card.effects[0]
     assert.deepEqual(actual.pendingCustomSkillRefs.map(ref => ref.skillId), [personal.id])
-    assert.equal(effectTargetsSkill(actual, { skillId: personal.id }), false)
+    const customEvent = { skillId: personal.id, skillSource:'custom' }
+    assert.equal(effectTargetsSkill(extraGainToEffects(card)[0], customEvent), false)
     actual.value++
     assert.deepEqual(normalizeExtraGain(card).effects[0].pendingCustomSkillRefs, actual.pendingCustomSkillRefs)
-    setEffectSkillTargets(actual, [effect.skillTargets[1]])
+    setEffectSkillTargets(actual, [{ ...effect.skillTargets[1], skillSource:'custom' }])
     assert.equal(actual.pendingCustomSkillRefs, undefined)
-    assert.equal(effectTargetsSkill(actual, { skillId: personal.id }), true)
+    assert.equal(effectTargetsSkill(extraGainToEffects(card)[0], customEvent), true)
+    assert.equal(effectTargetsSkill(extraGainToEffects(card)[0], { ...customEvent, skillSource:'preset' }), false)
   },
   async targetBinding() {
     const { importDamageCalcHistoryIntoStorage, exportDamageCalcHistoryFromStorage } = await import('@/utils/damageCalcHistory')
@@ -210,7 +212,7 @@ const checks = {
       const exported = JSON.parse(await exportDamageCalcHistoryFromStorage({ storage: reopened, presetSkills: presets }))
       for (const record of [saved, Object.values(exported.schemes)[0]]) {
         const [actual] = normalizeExtraGain(record.panelState.extraGains[0]).effects
-        assert.equal(effectTargetsSkill(actual, { skillId: personal.id }), false)
+        assert.equal(effectTargetsSkill(actual, { skillId: personal.id, skillSource:'preset' }), false)
         assert.equal(actual.skillTargetsPendingReview, true)
         assert.deepEqual(actual.skillTargets, effect.skillTargets)
       }

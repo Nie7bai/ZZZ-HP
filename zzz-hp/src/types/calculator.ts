@@ -758,6 +758,7 @@ export interface SkillCalcContext {
   isFollowUp?: boolean
   /** 实际事件招式的库 ID（Spec §2.1 指定招式条件；由 resolveFlow 提供） */
   skillId?: string | null
+  skillSource?: SkillSource
   /** 实际事件招式的类型（Spec §2.1 类型条件；由 resolveFlow 提供） */
   skillTypes?: SkillTypeId[] | null
   /** 异常伤害子类（异常/紊乱/乱流/异放）；直伤时可省略 */

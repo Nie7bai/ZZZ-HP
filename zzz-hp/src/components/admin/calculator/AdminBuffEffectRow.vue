@@ -32,6 +32,7 @@ import {
   convertSummaryLabel,
   formatApplySituationLabel,
   formatSkillTargetBracket,
+  specificSkillTargetSource,
   formatTeamProfessionGateLabel,
   getEffectSkillTargets,
   normalizeTeamProfessionValues,
@@ -472,7 +473,8 @@ const skillText = computed(() => {
   if (skillTargetsPendingReview.value) return ''
   return skillTargetsOf.value.map((target) => {
     if (target.kind === 'skill') {
-      const skill = skills.value.find((item) => item.id === target.skillId)
+      const source = specificSkillTargetSource(target, isExtraMode.value)
+      const skill = skills.value.find((item) => item.id === target.skillId && item.source === source)
       return skill ? `[${skill.name}]` : `[${target.skillId}]`
     }
     return formatSkillTargetBracket(target)
@@ -821,6 +823,7 @@ onBeforeUnmount(() => {
           <span v-if="showSkill" class="inline-field skill-line">
             <span>招式</span>
             <AdminBuffSkillTargets
+              :allow-custom-skills="isExtraMode"
               :targets="skillTargetsOf"
               :agent-id="agentId"
               :pending-review="skillTargetsPendingReview"
@@ -1079,7 +1082,7 @@ onBeforeUnmount(() => {
           </div>
           <div>
             <h5>限定招式</h5>
-            <AdminBuffSkillTargets compact :targets="skillTargetsOf" :agent-id="agentId" :pending-review="skillTargetsPendingReview"
+            <AdminBuffSkillTargets compact :allow-custom-skills="isExtraMode" :targets="skillTargetsOf" :agent-id="agentId" :pending-review="skillTargetsPendingReview"
               @add="addSkillTargets" @remove="removeSkillTarget" @clear="resetCondition('skill')" />
           </div>
         </div>

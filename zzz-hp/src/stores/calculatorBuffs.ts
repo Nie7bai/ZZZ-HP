@@ -694,7 +694,10 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   watch(
     skillDirectory,
     (directory) => {
-      registerSkillNameLookup((skillId) => directory.records.get(skillId)?.name)
+      registerSkillNameLookup((skillId, source) => {
+        const skill = directory.records.get(skillId)
+        return skill?.source === source ? skill.name : undefined
+      })
     },
     { immediate: true },
   )

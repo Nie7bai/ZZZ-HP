@@ -63,8 +63,9 @@ await check('官方目录冲突阻止整包写入', async () => {
   assert.deepEqual(await storage.readFullSnapshot(), before)
 })
 await check('仅模板指定 X，实际面板不能扩大到 Y', async () => {
-  const { normalizeExtraGains } = await import('@/utils/extraBuffCalc')
-  const { effectTargetsSkill } = await import('@/utils/buffEffect')
+  const { normalizeExtraGains, extraGainToEffects } = await import('@/utils/extraBuffCalc')
+  const { resolvePackModsViaEffectSpec } = await import('@/utils/panelBuffCalc')
+  const { buildSkillContextFromHit } = await import('@/utils/resolvedHit')
   const data = pack('模板', 300)
   const target = { kind:'skill', skillId:'x', skillSource:'custom' }
   const effect = { id:'fx', kind:'fixed', stat:'dmgBonus', value:10,
@@ -72,9 +73,15 @@ await check('仅模板指定 X，实际面板不能扩大到 Y', async () => {
   Object.values(data.schemes)[0].panelState.extraGains = [{id:'g',applySlot:0,sourceSlot:0,effects:[effect]}]
   assert.deepEqual((await put(data, 'replace')).errors, [])
   const entry = Object.values((await storage.readFullSnapshot()).store.schemes)[0]
-  const actual = normalizeExtraGains(entry.panelState.extraGains).gains[0].effects[0]
-  assert.equal(effectTargetsSkill(actual, {skillId:'x'}), true)
-  assert.equal(effectTargetsSkill(actual, {skillId:'y'}), false)
+  const gain = normalizeExtraGains(entry.panelState.extraGains).gains[0]
+  const bonus = skill => resolvePackModsViaEffectSpec(extraGainToEffects(gain), true, {
+    mainSlotIndex:0, teamSlots:entry.teamSlots, agents:[{id:'alice',element:'火',profession:'强攻'}],
+    skillTalentLevelsByAgent:{}, skillContext:buildSkillContextFromHit({ skill, staggerPhase:'normal' },'火'),
+  }, 0, { extraGainPack:true }).dmgBonus
+  const x = entry.customSkills.find(s => s.id === 'x')
+  assert.equal(bonus(x), 10)
+  assert.equal(bonus(entry.customSkills.find(s => s.id === 'y')), 0)
+  assert.equal(bonus({...x,source:'preset'}), 0)
   effect.skillTargets = [{ ...target, skillId:'y' }]
   assert.match((await put(data)).errors.join(' '), /模板/)
 })
