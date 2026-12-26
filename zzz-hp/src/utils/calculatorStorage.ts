@@ -576,11 +576,22 @@ function clearDraftRecords(tx: IDBTransaction, revision: number): void {
 }
 
 /** 与选中项同事务作废上一工作区。只核对版本，不读取或保存编辑正文。 */
-async function resetWorkspaceDraft(tx: IDBTransaction, expected: number) {
+function rejectEmbeddedDraft(input: object) {
+  if ('draft' in input || 'draftWriteMode' in input) {
+    throw new CalculatorV4WriteRejectedError('draft-payload-forbidden', '正式操作不能写入草稿正文')
+  }
+}
+
+// 选定来源与作废旧草稿必须同一事务成功。仅删除来源时保留编辑，另走解绑。
+async function commitWorkspaceSelection(
+  tx: IDBTransaction, currentSchemeId: string | null, expected: number | undefined,
+) {
+  if (expected == null) throw new CalculatorV4WriteRejectedError('draft-revision-required', '替换工作区必须核对草稿版本')
   const actual = await readDraftRevision(tx)
   if (actual !== expected) throwIfConflicts([{ scope: 'draft', key: '', expected, actual }])
   const revision = nextRevision(actual)
   clearDraftRecords(tx, revision)
+  tx.objectStore('meta').put({ key: META_CURRENT_SCHEME_ID, value: currentSchemeId } satisfies CurrentSchemeIdRecord)
   return revision
 }
 
@@ -653,6 +664,7 @@ export type CalculatorV4WriteRejectionReason =
   | 'location-conflict'
   | 'target-folder-missing'
   | 'source-folder-missing'
+  | 'draft-payload-forbidden'
   | 'draft-revision-required'
   | 'invalid-location'
 
@@ -689,7 +701,11 @@ export interface CalculatorV4FolderRevisionExpectation {
   revision: number
 }
 
-export interface CalculatorV4CreateSchemeInput {
+type WorkspaceSelection =
+  | { makeCurrent: true; expectedDraftRevision: number }
+  | { makeCurrent?: false; expectedDraftRevision?: never }
+
+export type CalculatorV4CreateSchemeInput = WorkspaceSelection & {
   /** 正文草稿；其中的 `id` 一律忽略，由本机重新分配 */
   entry: DamageCalcHistoryEntry
   /** 目标目录及必要父目录的版本；只核对真正依赖的位置，不核对整库 */
@@ -698,12 +714,6 @@ export interface CalculatorV4CreateSchemeInput {
   /** 测试注入的 ID 生成器 */
   generateId?: () => string
   maxIdAttempts?: number
-  /** 新建同时把本机新 ID 设为当前项（默认恢复项） */
-  makeCurrent?: boolean
-  /** 同一次新建事务可附带完整工作草稿；必须核对草稿版本 */
-  draft?: DamageCalcWorkingDraft
-  draftWriteMode?: DraftWriteMode
-  expectedDraftRevision?: number
 }
 
 export interface CalculatorV4CreateSchemeResult {
@@ -713,10 +723,9 @@ export interface CalculatorV4CreateSchemeResult {
   storeRevision: number
   currentSchemeId?: string | null
   draftRevision?: number | null
-  draftSchemeUnlinked?: true
 }
 
-export interface CalculatorV4OverwriteSchemeInput {
+export type CalculatorV4OverwriteSchemeInput = WorkspaceSelection & {
   /** 本页加载源方案的版本；目录刷新不能替代。 */
   expectedEditingSourceRevision?: number
   /** 必须显式给出本机 UUID；旧路径键、导入 ID 一律拒绝 */
@@ -725,12 +734,6 @@ export interface CalculatorV4OverwriteSchemeInput {
   expectedSchemeRevision: number
   expected?: ExpectedStorageVersions
   expectedFolderRevisions?: CalculatorV4FolderRevisionExpectation[]
-  /** 同一次动作可选保存草稿；提供草稿时必须同时核对草稿版本 */
-  draft?: DamageCalcWorkingDraft
-  draftWriteMode?: DraftWriteMode
-  expectedDraftRevision?: number
-  /** 覆盖成功后把本机目标 ID 设为当前项 */
-  makeCurrent?: boolean
 }
 
 export interface CalculatorV4OverwriteSchemeResult {
@@ -738,26 +741,19 @@ export interface CalculatorV4OverwriteSchemeResult {
   schemeRevision: number
   storeRevision: number
   draftRevision: number | null
-  draftSchemeUnlinked?: true
   currentSchemeId?: string | null
 }
 
-/** 明确加载 / 新建 / 清空时，把当前项与完整草稿放进同一个 v4 事务。 */
 export interface CalculatorV4SelectSchemeInput {
-  /** null 表示清空当前关联；非 null 只接受本机 UUID */
   schemeId: string | null
   expectedSchemeRevision?: number
-  draft?: DamageCalcWorkingDraft
-  draftWriteMode?: DraftWriteMode
-  expectedDraftRevision?: number
+  expectedDraftRevision: number
 }
 
 export interface CalculatorV4SelectSchemeResult {
   currentSchemeId: string | null
   schemeRevision: number | null
-  draftRevision: number | null
-  savedAt?: number
-  draftSchemeUnlinked?: true
+  draftRevision: number
   storeRevision: number
 }
 export interface CalculatorV4SaveDraftInput {
@@ -957,36 +953,8 @@ function createSchemeInV4Transaction(
     const folderRevisions: Record<string, number> = {
       [folder]: await bumpFolderRevision(tx, folder, record.entry.savedAt, nextStoreRevision),
     }
-    let currentSchemeId: string | null | undefined
-    if (input.makeCurrent) {
-      currentSchemeId = record.entry.id
-      tx.objectStore('meta').put({
-        key: META_CURRENT_SCHEME_ID, value: currentSchemeId,
-      } satisfies CurrentSchemeIdRecord)
-    }
-    let draftRevision: number | null | undefined
-    let draftSchemeUnlinked = false
-    if (!input.draft && input.makeCurrent && input.expectedDraftRevision != null) {
-      draftRevision = await resetWorkspaceDraft(tx, input.expectedDraftRevision)
-    } else if (input.draft) {
-      if (input.expectedDraftRevision == null) {
-        throw new CalculatorV4WriteRejectedError(
-          'draft-revision-required', '同一次新建附带草稿时必须提供已核对的草稿版本')
-      }
-      const draftRead = await readDraftRecords(tx)
-      if (draftRead.revision !== input.expectedDraftRevision) {
-        throwIfConflicts([{
-          scope: 'draft', key: '', expected: input.expectedDraftRevision, actual: draftRead.revision,
-        }])
-      }
-      draftRevision = nextRevision(draftRead.revision)
-      const draftToWrite: DamageCalcWorkingDraft = input.makeCurrent
-        ? withDraftSchemeBasis(input.draft, record.entry.id, record.revision)
-        : input.draft
-      const { source } = await writeV4Draft(
-        tx, identity, draftToWrite, input.draftWriteMode ?? 'full', draftRevision, draftRead.draft)
-      draftSchemeUnlinked = source.status === 'unlinked-missing' || source.status === 'unlinked-invalid-id'
-    }
+    const currentSchemeId = input.makeCurrent ? record.entry.id : undefined
+    const draftRevision = currentSchemeId === undefined ? null : await commitWorkspaceSelection(tx, currentSchemeId, input.expectedDraftRevision)
     tx.objectStore('meta').put({
       key: META_STORE_REVISION, value: nextStoreRevision,
     } satisfies StoreRevisionRecord)
@@ -996,8 +964,7 @@ function createSchemeInV4Transaction(
       folderRevisions,
       storeRevision: nextStoreRevision,
       ...(currentSchemeId !== undefined ? { currentSchemeId } : {}),
-      ...(draftRevision !== undefined ? { draftRevision } : {}),
-      ...(draftSchemeUnlinked ? { draftSchemeUnlinked: true as const } : {}),
+      draftRevision,
     }
   })()
 }
@@ -1037,34 +1004,7 @@ function overwriteSchemeInV4Transaction(
       assertV4ExpectedFolderRevision(
         await readDirectoryRecord(tx, expected.path), expected.path, expected.revision)
     }
-    let draftRevision: number | null = null
-    let draftSchemeUnlinked = false
-    if (!input.draft && input.makeCurrent && input.expectedDraftRevision != null) {
-      draftRevision = await resetWorkspaceDraft(tx, input.expectedDraftRevision)
-    } else if (input.draft) {
-      if (input.expectedDraftRevision == null) {
-        throw new CalculatorV4WriteRejectedError(
-          'draft-revision-required', '同一次覆盖附带草稿时必须提供已核对的草稿版本')
-      }
-      const draftRead = await readDraftRecords(tx)
-      if (draftRead.revision !== input.expectedDraftRevision) {
-        throwIfConflicts([{
-          scope: 'draft', key: '', expected: input.expectedDraftRevision, actual: draftRead.revision,
-        }])
-      }
-      draftRevision = nextRevision(draftRead.revision)
-      const draftToWrite: DamageCalcWorkingDraft = input.makeCurrent
-        ? withDraftSchemeBasis(input.draft, input.schemeId, nextRevision(existing.revision))
-        : input.draft
-      const { source } = await writeV4Draft(
-        tx, identity, draftToWrite, input.draftWriteMode ?? 'full', draftRevision, draftRead.draft)
-      draftSchemeUnlinked = source.status === 'unlinked-missing' || source.status === 'unlinked-invalid-id'
-    }
-    if (input.makeCurrent) {
-      tx.objectStore('meta').put({
-        key: META_CURRENT_SCHEME_ID, value: input.schemeId,
-      } satisfies CurrentSchemeIdRecord)
-    }
+    const draftRevision = input.makeCurrent ? await commitWorkspaceSelection(tx, input.schemeId, input.expectedDraftRevision) : null
     const entry: DamageCalcHistoryEntry = {
       ...normalizeStoredFlows(input.entry),
       id: input.schemeId,
@@ -1083,7 +1023,6 @@ function overwriteSchemeInV4Transaction(
       storeRevision,
       draftRevision,
       ...(input.makeCurrent ? { currentSchemeId: input.schemeId } : {}),
-      ...(draftSchemeUnlinked ? { draftSchemeUnlinked: true as const } : {}),
     }
   })()
 }
@@ -1107,33 +1046,7 @@ function selectSchemeInV4Transaction(
       }
       schemeRevision = existing.revision
     }
-    let draftRevision: number | null = null
-    let savedAt: number | undefined
-    let draftSchemeUnlinked = false
-    if (!input.draft && input.expectedDraftRevision != null) {
-      draftRevision = await resetWorkspaceDraft(tx, input.expectedDraftRevision)
-    } else if (input.draft) {
-      if (input.expectedDraftRevision == null) {
-        throw new CalculatorV4WriteRejectedError(
-          'draft-revision-required', '切换当前项并保存草稿时必须提供已核对的草稿版本')
-      }
-      const draftRead = await readDraftRecords(tx)
-      if (draftRead.revision !== input.expectedDraftRevision) {
-        throwIfConflicts([{
-          scope: 'draft', key: '', expected: input.expectedDraftRevision, actual: draftRead.revision,
-        }])
-      }
-      draftRevision = nextRevision(draftRead.revision)
-      const draftToWrite = withDraftSchemeBasis(input.draft, input.schemeId ?? '', schemeRevision)
-      const saved = await writeV4Draft(
-        tx, identity, draftToWrite, input.draftWriteMode ?? 'full', draftRevision, draftRead.draft)
-      savedAt = saved.savedAt
-      draftSchemeUnlinked = saved.source.status === 'unlinked-missing'
-        || saved.source.status === 'unlinked-invalid-id'
-    }
-    tx.objectStore('meta').put({
-      key: META_CURRENT_SCHEME_ID, value: input.schemeId,
-    } satisfies CurrentSchemeIdRecord)
+    const draftRevision = await commitWorkspaceSelection(tx, input.schemeId, input.expectedDraftRevision)
     const storeRevision = (await readStoreRevision(tx)) + 1
     tx.objectStore('meta').put({
       key: META_STORE_REVISION, value: storeRevision,
@@ -1142,8 +1055,6 @@ function selectSchemeInV4Transaction(
       currentSchemeId: input.schemeId,
       schemeRevision,
       draftRevision,
-      ...(savedAt !== undefined ? { savedAt } : {}),
-      ...(draftSchemeUnlinked ? { draftSchemeUnlinked: true as const } : {}),
       storeRevision,
     }
   })()
@@ -1223,11 +1134,8 @@ export interface CalculatorV4BatchCommitInput {
     put?: CalculatorStorageDirectoryWrite[]
     delete?: CalculatorV4BatchDirectoryDeleteInput[]
   }
-  draft?: { draft: DamageCalcWorkingDraft | null; writeMode?: DraftWriteMode }
   /** 只改位置/次序的批量移动（保留 UUID 与正文版本） */
   relocateSchemes?: CalculatorV4BatchRelocateSchemeInput[]
-  /** 删除方案后若工作草稿来源已不存在，仅解绑来源并保留正文 */
-  unlinkDeletedDraftSource?: boolean
   /** 明确本机当前项；null 表示清空 */
   currentSchemeId?: string | null
   /** 本次 createSchemes 中的 clientKey：事务内解析为该新记录的实际本机 UUID 后设为当前项 */
@@ -1265,7 +1173,6 @@ export interface CalculatorV4BatchCommitResult {
   deleted: string[]
   folderRevisions: Record<string, number>
   currentSchemeId?: string | null
-  draftSchemeUnlinked?: true
   draftUnlink?: CatalogDraftUnlink
 }
 
@@ -1299,7 +1206,7 @@ function commitV4IdentityBatchInTransaction(
     )
     if (!input.createSchemes?.length && !input.updateSchemes?.length && !input.deleteSchemes?.length &&
         !input.directories?.put?.length && !input.directories?.delete?.length && !input.relocateSchemes?.length &&
-        !input.draft && input.currentSchemeId === undefined && !input.currentSchemeClientKey &&
+        input.currentSchemeId === undefined && input.currentSchemeClientKey === undefined &&
         !input.upgradeArchive && !input.quarantine?.length) {
       return { storeRevision, draftRevision: input.expected?.draftRevision, created: [], updated: [], deleted: [], folderRevisions: {}, directoryIds: {} }
     }
@@ -1511,32 +1418,7 @@ function commitV4IdentityBatchInTransaction(
       created.push({ clientKey: item.clientKey, entry: record.entry, schemeRevision: record.revision })
     }
     let draftRevision = input.expected?.draftRevision
-    let draftSchemeUnlinked = false
     let draftUnlink: CatalogDraftUnlink | undefined
-    if (input.draft) {
-      const draftRead = input.draft.draft ? await readDraftRecords(tx) : { revision: await readDraftRevision(tx), draft: null }
-      draftRevision = nextRevision(draftRead.revision)
-      if (input.draft.draft === null) {
-        clearDraftRecords(tx, draftRevision)
-      } else {
-        const { source } = await writeV4Draft(
-          tx,
-          identity,
-          input.draft.draft,
-          input.draft.writeMode ?? 'full',
-          draftRevision,
-          draftRead.draft,
-        )
-        draftSchemeUnlinked = source.status === 'unlinked-missing' || source.status === 'unlinked-invalid-id'
-      }
-    }
-    if (!input.draft && input.unlinkDeletedDraftSource) {
-      draftUnlink = await unlinkDraftSource(tx, new Set(deleted))
-      if (draftUnlink) {
-        draftRevision = draftUnlink.draftRevision
-        draftSchemeUnlinked = true
-      }
-    }
     let resolvedCurrentSchemeId: string | null | undefined
     if (input.currentSchemeClientKey !== undefined && input.currentSchemeId !== undefined) {
       throw new CalculatorV4WriteRejectedError(
@@ -1552,10 +1434,6 @@ function commitV4IdentityBatchInTransaction(
     } else if (input.currentSchemeId !== undefined) {
       resolvedCurrentSchemeId = input.currentSchemeId
     }
-    if (input.currentSchemeId === undefined && input.currentSchemeClientKey === undefined) {
-      const currentId = await readCurrentSchemeId(tx)
-      if (currentId && deleted.includes(currentId)) resolvedCurrentSchemeId = null
-    }
     if (resolvedCurrentSchemeId !== undefined) {
       if (resolvedCurrentSchemeId !== null) {
         assertV4LocalSchemeId(identity, resolvedCurrentSchemeId, '设置当前方案')
@@ -1565,10 +1443,15 @@ function commitV4IdentityBatchInTransaction(
             'scheme-missing', `当前方案 ${resolvedCurrentSchemeId} 不存在，未写入`)
         }
       }
-      tx.objectStore('meta').put({
-        key: META_CURRENT_SCHEME_ID,
-        value: resolvedCurrentSchemeId,
-      } satisfies CurrentSchemeIdRecord)
+      draftRevision = await commitWorkspaceSelection(tx, resolvedCurrentSchemeId, input.expected?.draftRevision)
+    } else if (deleted.length) {
+      const currentId = await readCurrentSchemeId(tx)
+      if (currentId && deleted.includes(currentId)) {
+        resolvedCurrentSchemeId = null
+        tx.objectStore('meta').put({ key: META_CURRENT_SCHEME_ID, value: null } satisfies CurrentSchemeIdRecord)
+      }
+      draftUnlink = await unlinkDraftSource(tx, new Set(deleted))
+      if (draftUnlink) draftRevision = draftUnlink.draftRevision
     }
     if (input.upgradeArchive) tx.objectStore('meta').add(input.upgradeArchive)
     for (const record of input.quarantine ?? []) putQuarantine(tx, record)
@@ -1585,7 +1468,6 @@ function commitV4IdentityBatchInTransaction(
       deleted,
       folderRevisions,
       ...(resolvedCurrentSchemeId !== undefined ? { currentSchemeId: resolvedCurrentSchemeId } : {}),
-      ...(draftSchemeUnlinked ? { draftSchemeUnlinked: true as const } : {}),
       ...(draftUnlink ? { draftUnlink } : {}),
     }
   })()
@@ -2091,6 +1973,7 @@ export class CalculatorStorage {
 
   /** v4 新建：随机本机 UUID，只 add；位置按目录 + 名核对，冲突不覆盖。 */
   async createSchemeV4(input: CalculatorV4CreateSchemeInput): Promise<CalculatorV4CreateSchemeResult> {
+    rejectEmbeddedDraft(input)
     const identity = await loadSchemeIdentityModule()
     return this.runTransaction(
       ['schemes', 'schemeList', 'directories', 'meta', 'draft'],
@@ -2106,6 +1989,7 @@ export class CalculatorStorage {
   async overwriteSchemeV4(
     input: CalculatorV4OverwriteSchemeInput,
   ): Promise<CalculatorV4OverwriteSchemeResult> {
+    rejectEmbeddedDraft(input)
     const identity = await loadSchemeIdentityModule()
     return this.runTransaction(
       ['schemes', 'schemeList', 'directories', 'meta', 'draft'],
@@ -2129,6 +2013,7 @@ export class CalculatorStorage {
 
   /** v4 明确选择/清空：当前项与工作区版本同一事务提交，只核对草稿版本与目标 UUID。 */
   async selectSchemeV4(input: CalculatorV4SelectSchemeInput): Promise<CalculatorV4SelectSchemeResult> {
+    rejectEmbeddedDraft(input)
     const identity = await loadSchemeIdentityModule()
     return this.runTransaction(ALL_STORAGE_STORES, 'readwrite', (tx) =>
       selectSchemeInV4Transaction(tx, identity, input))
@@ -2171,6 +2056,7 @@ export class CalculatorStorage {
   async commitSchemeIdentityBatchV4(
     input: CalculatorV4BatchCommitInput,
   ): Promise<CalculatorV4BatchCommitResult> {
+    rejectEmbeddedDraft(input)
     const identity = await loadSchemeIdentityModule()
     return this.runTransaction(ALL_STORAGE_STORES, 'readwrite', async tx => {
       const writes = [...input.createSchemes ?? [], ...input.updateSchemes ?? []]

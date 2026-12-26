@@ -235,7 +235,7 @@ console.log('[4] 过期拒绝、配额失败与重试，均走 v4 写入')
   await saveDraft(draftBase({ savedAt: 4000, activeSlot: 3 }))
   check('确认后可重试并保存本页编辑', (await readDraft()).activeSlot === 3)
   const revision = (await fixturePeer.readWorkingDraft()).revision
-  await fixture.commitSchemeIdentityBatchV4({ draft: { draft: null }, expected: { draftRevision: revision } })
+  await fixture.selectSchemeV4({ schemeId: null, expectedDraftRevision: revision })
   check('清空后不留草稿正文', (await readDraft()) === null)
   await saveDraft(draftBase({ savedAt: 4500, activeSlot: 4 }))
   check('清空后可重新保存', (await readDraft()).activeSlot === 4)

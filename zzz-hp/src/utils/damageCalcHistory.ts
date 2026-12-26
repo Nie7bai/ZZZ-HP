@@ -679,7 +679,6 @@ function v4BatchHasMutations(changes: CalculatorV4BatchCommitInput): boolean {
     (changes.deleteSchemes?.length ?? 0) > 0 ||
     (changes.directories?.put?.length ?? 0) > 0 ||
     (changes.directories?.delete?.length ?? 0) > 0 ||
-    changes.draft !== undefined ||
     changes.currentSchemeId !== undefined ||
     changes.currentSchemeClientKey !== undefined,
   )
@@ -873,7 +872,6 @@ async function runSchemeImport(
         .filter((path) => path !== '')
         .map((path) => ({ path })),
     },
-    draft: { draft: null },
     ...(prepared.loadedId
       ? { currentSchemeClientKey: prepared.loadedId }
       : { currentSchemeId: null }),
@@ -931,7 +929,6 @@ async function useSharedSchemeIntoStorageV4(input: {
   }
   const committed = await storage.commitSchemeIdentityBatchV4({
     ...changes,
-    draft: { draft: null },
     presetSkills: options.presetSkills,
     expected: packExpectedVersions(snapshot, options.expected, true),
   })

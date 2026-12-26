@@ -213,7 +213,7 @@ console.log('[3] 保存、覆盖、复制与当前项联动')
 {
   const { storage, ids } = await makeMigratedStorage()
   const saved = await createCatalogSchemeV4({
-    storage, entry: scheme('s:/新方案', '', -1), makeCurrent: true,
+    storage, entry: scheme('s:/新方案', '', -1), makeCurrent: true, expectedDraftRevision:(await storage.readVersion()).draftRevision,
   })
   const id = saved.entry.id
   const afterSave = await readCatalogSnapshot(storage)
@@ -261,7 +261,7 @@ console.log('[4] 移动与当前选中项同事务联动')
 console.log('[5] 目录改名与排序')
 {
   const { storage, ids } = await makeMigratedStorage()
-  await storage.selectSchemeV4({ schemeId: ids.方案三, expectedSchemeRevision: 1 })
+  await storage.selectSchemeV4({ schemeId: ids.方案三, expectedSchemeRevision: 1, expectedDraftRevision:(await storage.readVersion()).draftRevision })
   const renamed = await renameCatalogFolder({ storage, path: '/组A/子', name: '子改' })
   check('目录改名并联动当前方案 ID', renamed.changed && renamed.currentSchemeId === ids.方案三)
   const snapshot = await readCatalogSnapshot(storage)
@@ -423,7 +423,7 @@ console.log('[12] 新建核对 revision=0 与同 ID 设当前项的显式预期'
     await createCatalogSchemeV4({
       storage,
       entry: scheme('s:/组A/方案一', '/组A', 0, { selectedBangbooId: 'stale-new-tab' }),
-      makeCurrent: true,
+      makeCurrent: true, expectedDraftRevision:(await storage.readVersion()).draftRevision,
     })
   } catch (caught) {
     createConflict = caught
@@ -437,25 +437,23 @@ console.log('[12] 新建核对 revision=0 与同 ID 设当前项的显式预期'
   const identity = createCalculatorStorage({
     factory: new IDBFactory(), databaseName: 'catalog-current-v4',
   })
-  const created = await identity.createSchemeV4({ entry: scheme('', '', 0, { name: '当前' }), makeCurrent: true })
+  const created = await identity.createSchemeV4({ entry: scheme('', '', 0, { name: '当前' }), makeCurrent: true, expectedDraftRevision:0 })
   const id = created.entry.id
   const oldDraft = await identity.readWorkingDraft()
   let sameIdConflict = null
   try {
-    await identity.selectSchemeV4({ schemeId: id, expectedSchemeRevision: created.schemeRevision + 1 })
+    await identity.selectSchemeV4({ schemeId: id, expectedSchemeRevision: created.schemeRevision + 1, expectedDraftRevision:oldDraft.revision })
   } catch (caught) { sameIdConflict = caught }
   check('v4 同 ID 选择也不跳过正文版本校验', sameIdConflict instanceof StorageVersionConflictError)
-  const { folder: _folder, id: _id, name: _name, order: _order, ...selectionDraft } = created.entry
   await identity.selectSchemeV4({
     schemeId: id,
     expectedSchemeRevision: created.schemeRevision,
-    draft: { ...selectionDraft, loadedSchemeId: id },
     expectedDraftRevision: oldDraft.revision,
   })
   const restored = await identity.readRestoreSnapshot()
-  check('v4 同 ID 正常载入将草稿与当前项一并写入',
-    restored.currentSchemeId === id && restored.draft.loadedSchemeId === id &&
-    restored.draft.loadedSchemeRevision === created.schemeRevision && restored.draftRevision === oldDraft.revision + 1)
+  check('v4 同 ID 正常载入将草稿作废并选中',
+    restored.currentSchemeId === id && restored.draft === null &&
+    restored.schemeRevision === created.schemeRevision && restored.draftRevision === oldDraft.revision + 1)
   identity.close()
 }
 
@@ -507,7 +505,7 @@ console.log('[R4] v4 目录操作保留 UUID；只在真实删除时原子解绑
   const storage = createCalculatorStorage({ factory, databaseName })
   const otherTab = createCalculatorStorage({ factory, databaseName })
   for (const path of ['/组A', '/组A/子', '/组B']) await createCatalogFolder({ storage, path })
-  const first = await storage.createSchemeV4({ entry: scheme('s:/组A/方案一', '/组A', 0), makeCurrent: true })
+  const first = await storage.createSchemeV4({ entry: scheme('s:/组A/方案一', '/组A', 0), makeCurrent: true, expectedDraftRevision:(await storage.readVersion()).draftRevision })
   const source = await storage.createSchemeV4({ entry: scheme('s:/组A/子/方案三', '/组A/子', 0) })
   const id = source.entry.id
   const { id: _id, folder: _folder, name: _name, order: _order, ...body } = source.entry
@@ -518,7 +516,7 @@ console.log('[R4] v4 目录操作保留 UUID；只在真实删除时原子解绑
     ] },
   }
   delete draft.slots
-  const written = await otherTab.saveWorkingDraftV4({ draft, expectedDraftRevision: 0 })
+  const written = await otherTab.saveWorkingDraftV4({ draft, expectedDraftRevision: first.draftRevision })
   const originalDraft = (await otherTab.readWorkingDraft()).draft
   for (const { label, folder, name, run } of [
     { label: '方案改名', folder: '/组A/子', name: '改名', run: () => renameCatalogScheme({ storage, path: id, name: '改名' }) },

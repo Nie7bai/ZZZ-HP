@@ -253,10 +253,10 @@ console.log('单元五：v4 方案身份写事务')
     schemeId,
     entry: entry({ name: '甲', folder: '/e', body: 'draft-conflict' }),
     expectedSchemeRevision: overwriteKeepsPosition.schemeRevision,
-    draft: draft(schemeId, 'draft-before'),
+    makeCurrent: true,
     expectedDraftRevision: draftBefore.revision + 5,
   }))
-  check('同一次附带草稿时核对草稿版本',
+  check('选中覆盖目标时核对草稿版本',
     draftMismatch instanceof StorageVersionConflictError
       && draftMismatch.conflicts.some((item) => item.scope === 'draft'),
     draftMismatch?.name ?? String(draftMismatch))
@@ -267,12 +267,12 @@ console.log('单元五：v4 方案身份写事务')
     schemeId,
     entry: entry({ name: '甲', folder: '/e', body: 'with-draft' }),
     expectedSchemeRevision: overwriteKeepsPosition.schemeRevision,
-    draft: draft(schemeId, 'draft-with-overwrite'),
+    makeCurrent: true,
     expectedDraftRevision: draftBefore.revision,
   })
-  check('正文与草稿在同一事务提交',
+  check('覆盖与草稿失效在同一事务提交',
     withDraft.draftRevision === draftBefore.revision + 1
-      && (await a.readWorkingDraft()).draft?.loadedSchemeId === schemeId)
+      && (await a.readWorkingDraft()).draft === null)
 
   await rawRun(raw, ['schemes', 'schemeList'], async (tx) => {
     tx.objectStore('schemes').delete(schemeId)

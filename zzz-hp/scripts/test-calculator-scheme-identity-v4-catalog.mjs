@@ -53,7 +53,7 @@ await initializeFolders(factory, name)
 const storage = withFixtureCatalog(createCalculatorStorage({ factory, databaseName: name }))
 await storage.readVersion()
 
-const a = await createCatalogSchemeV4({ storage, entry: entry('方案甲', '/A', 'body-a'), makeCurrent: true })
+const a = await createCatalogSchemeV4({ storage, entry: entry('方案甲', '/A', 'body-a'), makeCurrent: true, expectedDraftRevision: (await storage.readVersion()).draftRevision })
 const b = await createCatalogSchemeV4({ storage, entry: entry('方案乙', '/B', 'body-b') })
 const idA = a.entry.id
 const idB = b.entry.id
@@ -167,7 +167,7 @@ for (const mode of ['remove', 'rename', 'recreate']) {
   if (mode === 'recreate') await createCatalogFolder({ storage: reopened, path })
   const before = await reopened.readFullSnapshot()
   const err = await rejection(createCatalogSchemeV4({
-    storage, entry: entry('旧目录依据的新建', path), makeCurrent: true,
+    storage, entry: entry('旧目录依据的新建', path), makeCurrent: true, expectedDraftRevision: (await storage.readVersion()).draftRevision,
     expectedFolderRevisions: [{ path, revision: observedRevision }],
   }))
   check('目标目录 ' + mode + ' 后禁止陈旧保存', err instanceof StorageVersionConflictError || err?.reason === 'target-folder-missing')

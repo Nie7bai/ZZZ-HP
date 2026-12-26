@@ -81,7 +81,7 @@ const page = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPa
     readCatalogSnapshot: () => readCatalogSnapshot(storage), CalculatorV4WriteRejectedError, StorageVersionConflictError,
     captureSchemePanelState: () => ({ enemyInput: contextInput.enemyInput, externalPanel: f.panels.owner }),
     captureSchemeEnvironmentState: () => ({}), staggerPhase: ref('stagger'), multiSlotBuffSelection: { team: { enabledIds: {}, stacksByEffectId: {} }, bySlot: {} },
-    draftHydrated: true, draftSavePaused: false, restoringWorkingState: false, importRankGuard: false,
+    canEditWorkspace: () => true, importRankGuard: false,
     panelCalcSectionRef: ref(null), buffPickerSlotOptions: ref([]), skillTalentLevelsByAgent: {}, nextTick,
     createEmptyAffixCounts, normalizeAffixDriveDiscMainStats, fillPanelStatsDefaults, resetSchemeExcludedPanelFields,
     restoreFifthElement, restoreAffixPanelPrecision, resolveActivePanel, writePanelSource, writeAffixInputsIntoSource,

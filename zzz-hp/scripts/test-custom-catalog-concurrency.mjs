@@ -184,15 +184,15 @@ const beforeFault = await a.readFullSnapshot()
 const overwrite = () => a.overwriteSchemeV4({
   schemeId: id, expectedSchemeRevision: persisted.revision,
   entry: { ...persisted.entry, customSkills: [] },
-  draft: { ...latest.draft, customSkills: [] }, expectedDraftRevision: latest.revision,
+  makeCurrent: true, expectedDraftRevision: latest.revision,
 })
-await assert.rejects(withPutFault('draft', overwrite), /injected/)
+await assert.rejects(withPutFault('schemes', overwrite), /injected/)
 a.close()
 assert.deepEqual(await a.readFullSnapshot(), beforeFault)
 await overwrite()
 a.close()
 assert.deepEqual((await a.readScheme(id)).entry.customSkills, [])
-assert.deepEqual((await a.readWorkingDraft()).draft.customSkills, [])
+assert.equal((await a.readWorkingDraft()).draft, null)
 assert.deepEqual((await a.readScheme(idB)).entry.customSkills.map(skill => skill.id), ['skill-b'])
 assert.deepEqual(legacyAccess, legacyBaseline)
 a.close()

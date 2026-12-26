@@ -47,8 +47,9 @@ const preset = { version: 8,
 const { id: _id, name: _name, folder: _folder, order: _order, ...oldBody } = local.entry
 await storage.selectSchemeV4({
   schemeId: seedId, expectedSchemeRevision: local.schemeRevision,
-  draft: { ...oldBody, loadedSchemeId: seedId }, expectedDraftRevision: 0,
+  expectedDraftRevision: 0,
 })
+await storage.saveWorkingDraftV4({draft:{...oldBody,loadedSchemeId:seedId,loadedSchemeRevision:local.schemeRevision},expectedDraftRevision:(await storage.readVersion()).draftRevision})
 const beforePreset = await storage.readRestoreSnapshot()
 const shared1 = await useSharedSchemeIntoStorage(preset, { storage })
 storage.close()

@@ -253,7 +253,7 @@ console.log('[7] 方案保存与列表投影')
 {
   const { storage } = makeStorage()
   await seedCalculatorStorage(storage, { data: { store: { ...emptyStore(), schemes: { '/方案A': scheme() } } } })
-  const saved = await storage.createSchemeV4({ makeCurrent: true, entry: scheme({ id: '/新方案', name: '新方案', order: 1 }) })
+  const saved = await storage.createSchemeV4({ makeCurrent: true, expectedDraftRevision:(await storage.readVersion()).draftRevision, entry: scheme({ id: '/新方案', name: '新方案', order: 1 }) })
   check('首次保存正文版本独立于整库版本', saved.schemeRevision === 1 && saved.folderRevisions[''] === 2)
   const list = await storage.readSchemeList()
   const listed = list.find((item) => item.id === saved.entry.id)
@@ -401,7 +401,8 @@ console.log('[15c] 打开或恢复时发现新增损坏，仅隔离目标')
   const { factory, databaseName, storage } = makeStorage()
   const ids = {}
   for (const name of ['A', 'B', 'C']) ids[name] = (await storage.createSchemeV4({ entry: scheme({ name }) })).entry.id
-  await storage.selectSchemeV4({ schemeId: ids.A, expectedSchemeRevision: 1, draft: draft(), expectedDraftRevision: 0 })
+  await storage.selectSchemeV4({ schemeId: ids.A, expectedSchemeRevision: 1, expectedDraftRevision: 0 })
+  await storage.saveWorkingDraftV4({draft:draft({loadedSchemeId:ids.A,loadedSchemeRevision:1}),expectedDraftRevision:1})
   const open = factory.open(databaseName)
   const raw = await new Promise((resolve, reject) => {
     open.onsuccess = () => resolve(open.result)
@@ -534,7 +535,7 @@ console.log('[19] 批量命令清空草稿保留递增版本并拒绝陈旧草�
   const beforeClear = await storage.readWorkingDraft()
   check('清空前草稿含正文与 slots', beforeClear.draft != null && Array.isArray(beforeClear.draft.slots))
   const cleared = await storage.commitSchemeIdentityBatchV4({
-    draft: { draft: null },
+    currentSchemeId: null,
     expected: { draftRevision: saved.draftRevision },
   })
   check(
@@ -547,9 +548,9 @@ console.log('[19] 批量命令清空草稿保留递增版本并拒绝陈旧草�
   check('清空后保留新版草稿元数据', afterClear.revision === cleared.draftRevision)
   let staleDraft = null
   try {
-    await storage.commitSchemeIdentityBatchV4({
-      draft: { draft: draft({ savedAt: 4000, slots: [] }) },
-      expected: { draftRevision: saved.draftRevision },
+    await storage.saveWorkingDraftV4({
+      draft: draft({ savedAt: 4000, slots: [] }),
+      expectedDraftRevision: saved.draftRevision,
     })
   } catch (error) {
     staleDraft = error
@@ -572,7 +573,7 @@ console.log('[20] v4 跨页草稿首次写入、确认重试与来源身份')
   const databaseName = 'storage-v4-editor-source'
   const a = withFixtureCatalog(createCalculatorStorage({ factory, databaseName }))
   const b = withFixtureCatalog(createCalculatorStorage({ factory, databaseName }))
-  const original = await a.createSchemeV4({ entry: scheme({ id: '', name: '原名', savedAt: 2100 }), makeCurrent: true })
+  const original = await a.createSchemeV4({ entry: scheme({ id: '', name: '原名', savedAt: 2100 }), makeCurrent: true, expectedDraftRevision:0 })
   const id = original.entry.id
   const initial = await a.readRestoreSnapshot()
   await renameCatalogScheme({ storage: b, path: id, name: '改名' })

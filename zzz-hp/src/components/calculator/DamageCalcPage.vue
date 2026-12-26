@@ -397,7 +397,7 @@ function allowFlowLoadingPaint(): Promise<void> {
 }
 
 async function switchFlow(nextId: string, change?: () => void) {
-  if (flowSwitching.value || restoringWorkingState || (!draftHydrated && !draftReadFailed.value)) return
+  if (flowSwitching.value || !canEditWorkspace()) return
   if (!change && (nextId === flowArchive.value.activeId ||
     !flowArchive.value.variants.some(row => isEditableFlow(row) && row.id === nextId))) return
   flowSwitchNotice.value = ''
@@ -417,7 +417,7 @@ async function switchFlow(nextId: string, change?: () => void) {
 }
 
 function canEditFlowArchive(): boolean {
-  return !flowSwitching.value && !restoringWorkingState && (draftHydrated || draftReadFailed.value)
+  return !flowSwitching.value && canEditWorkspace()
 }
 
 function createFlow(sourceId?: string) {
@@ -574,9 +574,6 @@ let disposing = false
 let workspaceIdle = Promise.resolve()
 const selectionNeedsRead = ref(false)
 let stopObservingIsolation: (() => void) | undefined
-/** 恢复序号与串行链：重复恢复只有最新一次能应用快照，避免先发后到 */
-let draftRestoreGeneration = 0
-let draftRestoreChain: Promise<void> = Promise.resolve()
 /** 方案切换序号：快速连点时只有最后一次读取 + 应用生效 */
 let schemeLoadGeneration = 0
 let schemeLoadV4Chain = Promise.resolve()
@@ -584,6 +581,11 @@ const isolatedDraftNotice = ref('')
 const draftSaveWarning = ref('')
 /** 草稿读取失败：保留当前编辑、暂停写入，等用户修复存储后重试读取 */
 const draftReadFailed = ref(false)
+// 暂存不可用不限制编辑。只有正在替换或必须先读回已提交结果时禁止编辑。
+function canEditWorkspace() {
+  return !disposing && !replacingWorkspace.value && !restoringWorkingState &&
+    !selectionNeedsRead.value && !committedSchemePack.value?.restoreTarget && (draftHydrated || draftReadFailed.value)
+}
 const prevEnabledBossFieldKeys = ref<string[]>([])
 const prevEnabledDefenseKeys = ref<string[]>([])
 /** 临界节点 Buff（deduction-buff-*）单选：记录上一轮已勾选 sourceKey */
@@ -1019,9 +1021,9 @@ let explainedLease = false
 function notifyWorkspaceLeave() {
   const draft = captureDraftForPersistence()
   updateEditStatus(draft)
-  const pending = !draft || resolveDraftWriteMode(draft, lastPersistedDraft)
+  const pending = !matchesPersistedContent(draft)
   const message = draftSaveWarning.value ? '暂存失败，未保存的修改可能丢失。'
-    : hasUnsavedChanges.value || pending ? pending ? '最新编辑仍待暂存。' : '未保存的编辑已暂存。' : ''
+    : hasUnsavedChanges.value ? pending ? '最新编辑仍待暂存。' : '未保存的编辑已暂存。' : ''
   if (!explainedLease || message) showWorkspaceNotice(message + '计算器仍在后台占用，关闭本标签页后可在其他页打开。')
   explainedLease = true
   void persistWorkingDraftNow()
@@ -1035,7 +1037,7 @@ onBeforeUnmount(() => {
   const finalWrite = persistWorkingDraftNow()
   disposing = true
   if (calculatorLease.owned.value) {
-    void Promise.allSettled([finalWrite, draftSaveChain, draftRestoreChain, workspaceIdle]).then(() => calculatorLease.release())
+    void Promise.allSettled([finalWrite, draftSaveChain, workspaceIdle]).then(() => calculatorLease.release())
   }
 })
 
@@ -2317,19 +2319,21 @@ async function waitForDraftWrites(): Promise<void> {
 function resumeDraftWrites() {
   if (disposing || committedSchemePack.value?.restoreTarget || workspaceBusy || !draftHydrated) return
   draftSavePaused = false
-  if (!draftSaveWarning.value) schedulePersistWorkingDraft()
+  schedulePersistWorkingDraft()
 }
 
 /** 明确替换编辑状态时，等待本页已开始的写入，不强行保存旧编辑。 */
-async function runWorkspaceChange<T extends SchemeSaveOutcome>(operation: () => Promise<T>, replace = false): Promise<T | SchemeSaveOutcome> {
-  if (disposing || selectionNeedsRead.value || workspaceBusy || committedSchemePack.value?.restoreTarget || (draftSavePaused && !draftReadFailed.value)
-    || (!draftHydrated && !draftReadFailed.value)) {
+async function runWorkspaceChange<T extends SchemeSaveOutcome>(
+  operation: () => Promise<T>, mode: 'save' | 'replace' | 'restore' = 'save',
+): Promise<T | SchemeSaveOutcome> {
+  if (disposing || workspaceBusy || committedSchemePack.value?.restoreTarget ||
+      (mode !== 'restore' && (selectionNeedsRead.value || (!draftHydrated && !draftReadFailed.value)))) {
     return { ok: false, message: '正在恢复或切换工作区，请稍后重试' }
   }
   let done!: () => void
   workspaceIdle = new Promise(resolve => { done = resolve })
   workspaceBusy = true
-  replacingWorkspace.value = replace
+  replacingWorkspace.value = mode !== 'save'
   pauseDraftWrites()
   try {
     await waitForDraftWrites()
@@ -2395,6 +2399,11 @@ function captureDraftForPersistence() {
   }
 }
 
+function matchesPersistedContent(draft: DamageCalcWorkingDraft | null) {
+  return !!draft && !!lastPersistedDraft && lastPersistedDraft.loadedSchemeId === draft.loadedSchemeId
+    && businessContent(lastPersistedDraft) === businessContent(draft)
+}
+
 async function persistWorkingDraftNow(): Promise<void> {
   // 暂停恢复期间不能用旧页或空白覆盖已提交状态，包括离页或卸载触发。
   if (disposing || draftSavePaused) return
@@ -2405,11 +2414,12 @@ async function persistWorkingDraftNow(): Promise<void> {
   const generation = ++draftSaveGeneration
   draftSaveChain = draftSaveChain.then(async () => {
     if (generation !== draftSaveGeneration || draftSavePaused) return
+    if (matchesPersistedContent(draft)) {
+      draftSaveWarning.value = ''
+      return
+    }
     const writeMode = resolveDraftWriteMode(draft, lastPersistedDraft)
     if (!writeMode) return
-    // 切查看角色等纯界面操作不创建工作草稿，改回正式值仍须覆盖已暂存的中间编辑。
-    if (lastPersistedDraft && lastPersistedDraft.loadedSchemeId === draft.loadedSchemeId
-      && businessContent(lastPersistedDraft) === businessContent(draft)) return
     try {
       await commitCapturedDraft(draft, writeMode, savedDraftRevision)
     } catch (error) {
@@ -2421,7 +2431,13 @@ async function persistWorkingDraftNow(): Promise<void> {
 
 async function retryPersistWorkingDraft(): Promise<void> {
   if (draftReadFailed.value) {
-    await restoreWorkingState()
+    if (hasUnsavedChanges.value && !selectionNeedsRead.value) {
+      historySectionRef.value?.confirmAlways({
+        title: '重新读取工作区',
+        message: '重读会替换当前未保存的修改。要放弃这些修改并重新读取吗？',
+        danger: true, confirmText: '放弃并重读',
+      }, restoreWorkingState)
+    } else await restoreWorkingState()
     return
   }
   if (draftSavePaused) return
@@ -2429,8 +2445,9 @@ async function retryPersistWorkingDraft(): Promise<void> {
 }
 
 function schedulePersistWorkingDraft() {
-  if (disposing || draftSavePaused || !draftHydrated || restoringWorkingState) return
+  if (!canEditWorkspace()) return
   try { updateEditStatus(captureWorkingDraft()) } catch { hasUnsavedChanges.value = true }
+  if (draftSavePaused || !draftHydrated) return
   clearDraftSaveTimer()
   draftSaveTimer = setTimeout(() => {
     draftSaveTimer = null
@@ -2448,34 +2465,35 @@ function requireRestorableDraft(draft: DamageCalcWorkingDraft) {
   return draft
 }
 
-/** 恢复草稿 / 当前方案：挂起调度、清旧定时器、等在途事务结束后读同一事务快照并应用 */
-function restoreWorkingState(): Promise<void> {
-  if (disposing || workspaceBusy) return Promise.resolve()
-  pauseDraftWrites()
-  draftRestoreGeneration += 1
-  const generation = draftRestoreGeneration
-  draftRestoreChain = draftRestoreChain
-    .then(() => performRestoreWorkingState(generation))
-    .catch((error) => {
-      // 恢复中途抛错：保持暂停与现有编辑，给出实际故障与重试入口。
-      draftReadFailed.value = true
-      draftHydrated = false
-      draftSaveWarning.value = `草稿恢复失败：${describeStorageFailure(error)}。已暂停自动保存，当前页面编辑仍保留；修复后请点「重试读取」。`
-    })
-  return draftRestoreChain
-}
-
 function describeStorageFailure(error: unknown): string {
   if (error instanceof Error && error.message) return error.message
   const text = String(error ?? '').trim()
   return text || '未知错误'
 }
 
-async function performRestoreWorkingState(generation: number): Promise<void> {
-  // 恢复期间暂停写入；等在途事务结束再读新快照，旧快照不能在新状态之后提交。
-  pauseDraftWrites()
-  await waitForDraftWrites()
-  if (generation !== draftRestoreGeneration) return
+// 冷启动和重读也独占工作区，避免先读出的快照覆盖后提交的选择。
+async function restoreWorkingState(): Promise<void> {
+  if (workspaceBusy) return workspaceIdle
+  await runWorkspaceChange(async () => {
+    try {
+      await performRestoreWorkingState()
+    } catch (error) {
+      draftReadFailed.value = true
+      draftHydrated = false
+      draftSaveWarning.value = `草稿恢复失败：${describeStorageFailure(error)}。已暂停自动保存，当前页面编辑仍保留；修复后请点「重试读取」。`
+    }
+    return { ok: !draftReadFailed.value, message: draftSaveWarning.value }
+  }, 'restore')
+}
+
+async function performRestoreWorkingState(): Promise<void> {
+  if (!emptyContent) {
+    const initial = captureWorkingDraft()
+    if (initial) {
+      emptyContent = businessContent(initial)
+      formalContent = emptyContent
+    }
+  }
   let snapshot: RestoreSnapshot | null = null
   let readFailure: unknown = null
   try {
@@ -2484,7 +2502,6 @@ async function performRestoreWorkingState(generation: number): Promise<void> {
   } catch (error) {
     readFailure = error
   }
-  if (generation !== draftRestoreGeneration) return
   if (!snapshot) {
     // 读盘失败：保留当前选择与编辑、暂停写入（不置 draftHydrated，绝不按空白写回），给出实际故障与重试入口。
     draftReadFailed.value = true
@@ -2504,10 +2521,6 @@ async function performRestoreWorkingState(generation: number): Promise<void> {
   // 恢复完成的信号：applyWorkingState 内部的面板快照与 Buff 重放真正结束后才 resolve
   let restoreApplied: Promise<void> = Promise.resolve()
   const draft = snapshot.draft
-  if (!emptyContent) {
-    const initial = captureWorkingDraft()
-    if (initial) emptyContent = businessContent(initial)
-  }
   if (draft) {
     const restoredLoadedSchemeId = snapshot.scheme && draft.loadedSchemeRevision === snapshot.schemeRevision
       ? draft.loadedSchemeId || '' : ''
@@ -2532,9 +2545,7 @@ async function performRestoreWorkingState(generation: number): Promise<void> {
   // 等恢复真正完成（含面板快照与 Buff 重放）、渲染再走一拍后才取比较基准：
   // 只等两个 nextTick 会与 applyWorkingState 内部同一拍竞争，面板可能还没就位。
   await restoreApplied
-  if (generation !== draftRestoreGeneration) return
   await nextTick()
-  if (generation !== draftRestoreGeneration) return
   // 读草稿后先等渲染，再用当时页面采集值建立本地比较基准：
   // savedAt、归一化差异、面板暂不可用都不会触发启动 / 重载写盘。
   lastPersistedDraft = captureWorkingDraft()
@@ -2549,7 +2560,6 @@ async function performRestoreWorkingState(generation: number): Promise<void> {
   } else markFormalContent(lastPersistedDraft)
   selectionNeedsRead.value = false
   draftHydrated = true
-  resumeDraftWrites()
   // 目录查询与草稿写入独立。流程恢复后发生的编辑可以立即排队，无需等目录载入。
   void refreshCatalogSnapshot()
 }
@@ -2627,8 +2637,8 @@ function prepareTheory(result: TheorySelection): ReturnType<PrepareTheory> {
   let suggestedName = proposal(1)
   for (let n = 2; taken(suggestedName); n++) suggestedName = proposal(n)
   function checkTarget() {
-    if (!draftHydrated || draftSavePaused || restoringWorkingState)
-      throw new Error('当前配置暂时无法保存，请先处理草稿提示。')
+    if (!canEditWorkspace())
+      throw new Error('工作区正在切换，请稍后再试。')
     if (originalDirectory !== calculatorBuffStore.skillDirectory || originalId !== activeHistoryId.value || activeSlot.value !== index || teamSlots[index]?.agentId !== agentId)
       throw new Error('当前角色或方案已切换，请重新求解。')
   }
@@ -2799,7 +2809,7 @@ async function loadHistoryEntryV4(
 async function loadHistoryEntry(id: string, discardRevision?: number): Promise<SchemeSaveOutcome> {
   const generation = ++schemeLoadGeneration
   const storage = getDefaultCalculatorStorage()
-  const next = schemeLoadV4Chain.then(() => runWorkspaceChange(() => loadHistoryEntryV4(id, storage, generation, discardRevision), true))
+  const next = schemeLoadV4Chain.then(() => runWorkspaceChange(() => loadHistoryEntryV4(id, storage, generation, discardRevision), 'replace'))
   // 上一笔应用或恢复面板并提交之前，下一笔不能抓取中间态。
   schemeLoadV4Chain = next.then(() => {}, () => {})
   return next
@@ -2982,7 +2992,7 @@ async function resetPageSchemeConfig(): Promise<SchemeSaveOutcome> {
     })
     void refreshCatalogSnapshot()
     return { ok: true, message: '已清空当前页面配置' }
-  }, true)
+  }, 'replace')
 }
 
 /** 已提交的替换/预设只重读原子快照；不会再次写入，也不会把较新的草稿改回预设。 */
@@ -3040,7 +3050,7 @@ async function executeSchemePackAction(
   }
   const replacesWorkspace = action.kind === 'shared' || action.mode !== 'merge'
   const commit = () => commitSchemePackAction(action, expectedOverride ?? pageSeenPackExpected(replacesWorkspace))
-  return replacesWorkspace ? runWorkspaceChange(commit, true) : commit()
+  return replacesWorkspace ? runWorkspaceChange(commit, 'replace') : commit()
 }
 
 async function commitSchemePackAction(

@@ -53,15 +53,14 @@ async function populate(a) {
     await createCatalogFolder({ storage: a, path })
   }
   const body = entry('甲', '/柳/极性紊乱')
-  return (
-    await createCatalogSchemeV4({
+  const created = await createCatalogSchemeV4({
       storage: a,
       entry: body,
       makeCurrent: true,
-      draft: { ...body, loadedSchemeId: '' },
       expectedDraftRevision: 0,
     })
-  ).entry.id
+  await a.saveWorkingDraftV4({draft:{...body,loadedSchemeId:created.entry.id,loadedSchemeRevision:created.schemeRevision},expectedDraftRevision:created.draftRevision})
+  return created.entry.id
 }
 for (const operation of ['改名', '改回', '移走', '覆盖', '重建']) {
   const { a, b, open } = pair('K1-' + operation)

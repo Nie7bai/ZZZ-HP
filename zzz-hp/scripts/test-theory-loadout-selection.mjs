@@ -209,7 +209,7 @@ await test('手动关闭时仍能通过攻击上限，应用和另存后重新�
     readCatalogSnapshot: () => readCatalogSnapshot(storage),
     historyMessage: ref(''), describeStorageFailure: String, StorageVersionConflictError, CalculatorV4WriteRejectedError,
     captureSchemeEnvironmentState: () => ({}), captureSchemePanelState: () => ({ enemyInput: input.enemyInput }),
-    draftHydrated: true, draftSavePaused: false, restoringWorkingState: false, panelCalcSectionRef: ref(null),
+    canEditWorkspace: () => true, panelCalcSectionRef: ref(null),
     buildBuffCollectContext: () => input, buffPickerSlotOptions: ref([{ index: 0 }]), collectAllBuffEffects,
     buildDefaultBuffSelection, mergeDefaultBuffSelectionIntoMulti, syncTeamProfessionAutoEnabled,
     nextTick, resetSchemeExcludedPanelFields, resolveActivePanel, theoryModeNames, buildTheoryEquipment,

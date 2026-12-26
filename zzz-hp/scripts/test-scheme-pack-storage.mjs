@@ -330,14 +330,14 @@ for (const mode of ['merge', 'replace']) {
     let calls = 0
     const transformBatch = changes => {
       calls++
-      return { ...changes, draft: { draft: draft({ loadedSchemeId: '' }) } }
+      return { ...changes, upgradeArchive: {key:'upgrade-test',backup:'{}',history:'{}'} }
     }
     const options = { mode, storage, transformBatch }
     const preview = await previewSchemeImport(json, options)
     const report = await importDamageCalcHistoryIntoStorage(json, { ...options, expected: preview.expected })
     const after = await storage.readFullSnapshot()
-    check(mode + '：空包或重复方案只恢复草稿 ' + duplicate, preview.expected.draftRevision === before.draftRevision &&
-      calls === 2 && !report.errors.length && after.draft.customSkills[0].id === 'draft' && after.draftRevision === before.draftRevision + 1)
+    check(mode + '：空包或重复方案只留升级原件，不写入草稿正文 ' + duplicate, preview.expected.draftRevision === before.draftRevision &&
+      calls === 2 && !report.errors.length && after.draft === null && after.draftRevision === before.draftRevision + Number(mode === 'replace'))
     const again = await previewSchemeImport(json, options)
     await storage.saveWorkingDraftV4({ draft: draft({ loadedSchemeId: '', savedAt: 5000 }), expectedDraftRevision: after.draftRevision })
     const stale = await importDamageCalcHistoryIntoStorage(json, { ...options, expected: again.expected })

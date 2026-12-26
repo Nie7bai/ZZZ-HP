@@ -30,11 +30,11 @@ const left = open()
 const right = open()
 const entry = { ...base, teamSlots:[{agentId:'agent'},{agentId:'teammate'}], flowVariants: ungrouped }
 const draft = { ...entry, loadedSchemeId:'' }
-const {entry:{id:schemeId}}=await left.createSchemeV4({entry,makeCurrent:true})
-await left.saveWorkingDraftV4({draft:{...draft,loadedSchemeId:schemeId}, expectedDraftRevision:0})
+const {entry:{id:schemeId}}=await left.createSchemeV4({entry,makeCurrent:true,expectedDraftRevision:0})
+await left.saveWorkingDraftV4({draft:{...draft,loadedSchemeId:schemeId}, expectedDraftRevision:1})
 const basis = await left.readRestoreSnapshot()
 await left.overwriteSchemeV4({ schemeId, expectedSchemeRevision: basis.schemeRevision,
-  entry: { ...base, teamSlots:entry.teamSlots, flowVariants: ungrouped }, draft: { ...basis.draft, flowVariants: ungrouped }, expectedDraftRevision: basis.draftRevision })
+  entry: { ...base, teamSlots:entry.teamSlots, flowVariants: ungrouped } })
 const first = await left.readRestoreSnapshot()
 const stale = await right.readRestoreSnapshot()
 first.scheme.flowVariants = groupedArchive

@@ -136,6 +136,10 @@ try {
     const key = '@/api/' + api
     pageImports[key] = { ...pageImports[key], [method]: async () => [] }
   }
+  // 只替代求解器产出，实际调用页面应用与另存事务。
+  pageImports['@/utils/theoryEquipment'] = { buildTheoryEquipment: () => ({
+    gear: {fourPieceDriveDiscId:'test-disc'}, sources:{active:'imported',imported:{atk:1000}},description:'模拟结果',
+  }) }
   store.loaded = true
   store.skillTargetCatalogReady = true
   const b = await seedCalculatorStorage(storage, { data: {
@@ -146,7 +150,8 @@ try {
     plugins: [pinia], imports: pageImports,
     expose: ['onCatalogItemsDeleted', 'saveHistoryEntry', 'overwriteHistoryEntry', 'catalogSnapshot', 'refreshCatalogSnapshot',
       'restoreWorkingState', 'loadHistoryEntry', 'resetPageSchemeConfig', 'hits', 'captureWorkingDraft',
-      'captureSchemeEntry', 'persistWorkingDraftNow', 'panelCalcSectionRef', 'draftSaveWarning', 'activeHistoryId', 'hasUnsavedChanges', 'discardWorkspaceChanges'],
+      'captureSchemeEntry', 'persistWorkingDraftNow', 'panelCalcSectionRef', 'draftSaveWarning', 'activeHistoryId', 'hasUnsavedChanges', 'discardWorkspaceChanges',
+      'retryPersistWorkingDraft','historySectionRef','activeSlot','notifyWorkspaceLeave','prepareTheory'],
   })
   const model = page.vm
   let panel = entry.panelState
@@ -230,6 +235,96 @@ try {
   }
   await model.refreshCatalogSnapshot()
   const editing = mult => store.upsertCustomSkillDoc({...edited, baseMult:mult})
+  // 同页读回故障时，仍使用真实页面入口和独立 IDB 事务。
+  {
+    const read = storage.readRestoreSnapshot.bind(storage)
+    const failRead = async () => {
+      storage.readRestoreSnapshot = async () => { throw Error('读盘故障') }
+      try { await model.restoreWorkingState() } finally { storage.readRestoreSnapshot = read }
+    }
+    await model.loadHistoryEntry(savedId)
+    editing(532)
+    await model.persistWorkingDraftNow()
+    await failRead()
+    let release, started
+    const reading = new Promise(resolve => { started = resolve })
+    storage.readRestoreSnapshot = async () => {
+      const snapshot = await read()
+      started()
+      await new Promise(resolve => { release = resolve })
+      return snapshot
+    }
+    let approve
+    model.historySectionRef = { confirmAlways(_, accept) { approve = accept } }
+    const request = model.retryPersistWorkingDraft()
+    const retry = approve ? approve() : request
+    await reading
+    const raced = await model.loadHistoryEntry(secondId)
+    release()
+    await retry
+    storage.readRestoreSnapshot = read
+    check('N1 重读期间不能交错提交新的选择', raced.ok, false)
+    check('N1 选择与页面一致', (await read()).currentSchemeId, model.activeHistoryId)
+    await model.restoreWorkingState()
+    await model.loadHistoryEntry(savedId)
+    await failRead()
+    editing(765)
+    await nextTick()
+    check('N2 暂存停用仍能检测编辑', model.hasUnsavedChanges, true)
+    let confirmRead
+    model.historySectionRef = { confirmAlways(_, accept) { confirmRead = accept } }
+    await model.retryPersistWorkingDraft()
+    check('N2 重读前保留新编辑', [typeof confirmRead, model.hits[0].skill.baseMult], ['function',765])
+    if (confirmRead) await confirmRead()
+    check('N2 确认重读后才重新载入',model.hits[0].skill.baseMult,300)
+    await failRead()
+    await model.refreshCatalogSnapshot()
+    const beforeTheory = await read()
+    try {
+      const action = model.prepareTheory({index:0, agentId:'a', mode:'rebuild'})
+      await action.saveAs('独立求解副本')
+      action.apply()
+      check('N3 求解另存生成新副本',(await storage.readCatalogSnapshot()).schemeList.some(x=>x.name==='独立求解副本'),true)
+      check('N3 应用结果到当前配置',model.captureWorkingDraft().teamSlots[0].fourPieceDriveDiscId,'test-disc')
+      check('N3 另存和应用均不覆盖草稿或选中项',{...await read(),storeRevision:beforeTheory.storeRevision},beforeTheory)
+    } catch (e) { check('N3 草稿读取故障不拦截独立求解操作',e.message,'') }
+    await model.loadHistoryEntry(savedId)
+    model.activeSlot = 1
+    await nextTick()
+    await model.persistWorkingDraftNow()
+    model.notifyWorkspaceLeave()
+    check('N4 查看角色不误报待暂存',pageImports['@/utils/calculatorWorkspaceLock'].workspaceNotice.value.includes('暂存'),false)
+    await model.loadHistoryEntry(savedId)
+    const old = model.captureWorkingDraft().customSkills
+    const saveDraft = storage.saveWorkingDraftV4
+    storage.saveWorkingDraftV4 = async () => { throw Error('quota') }
+    editing(701)
+    await model.persistWorkingDraftNow()
+    assert.ok(model.draftSaveWarning)
+    storage.saveWorkingDraftV4 = saveDraft
+    store.replaceWorkingSkills(old)
+    await nextTick()
+    await model.retryPersistWorkingDraft()
+    check('N4 改回已存值后清除过期警告',[model.hasUnsavedChanges,model.draftSaveWarning],[false,''])
+    editing(532)
+    await model.persistWorkingDraftNow()
+    const expected = await read()
+    for (const [label, invoke] of [
+      ['批量选择',()=>storage.commitSchemeIdentityBatchV4({currentSchemeId:secondId})],
+      ['批量夹带草稿',()=>storage.commitSchemeIdentityBatchV4({draft:{draft:expected.draft},expected:{draftRevision:expected.draftRevision}})],
+      ['选择',()=>storage.selectSchemeV4({schemeId:secondId})],
+      ['清空',()=>storage.selectSchemeV4({schemeId:null})],
+      ['覆盖',()=>storage.overwriteSchemeV4({schemeId: savedId,entry:expected.scheme,expectedSchemeRevision:expected.schemeRevision,makeCurrent:true})],
+      ['新建',()=>storage.createSchemeV4({entry:{...expected.scheme,name:'不应写入'},makeCurrent:true})],
+      ['夹带草稿',()=>storage.selectSchemeV4({schemeId:secondId,draft:expected.draft,expectedDraftRevision:expected.draftRevision})],
+    ]) {
+      const rejected = await invoke().then(()=>false,()=>true)
+      check('L1 拒绝'+label+'绕过作废草稿',rejected,true)
+      if (rejected) check('L1 '+label+'失败不改库',(await read()).storeRevision,expected.storeRevision)
+    }
+    await model.restoreWorkingState()
+    await model.loadHistoryEntry(savedId)
+  }
   const startSave = async mult => {
     editing(mult)
     const pending = model.persistWorkingDraftNow()
