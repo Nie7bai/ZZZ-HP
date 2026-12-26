@@ -110,8 +110,7 @@ async function retiredGroupSafety() {
   catalog.presetSkills = [skill, { ...skill, id: 'private', name: '私有招式', ownerGroupId: group.id }]
   const prep = { id: 'p', skillId: skill.id, skillSource:skill.source }
   const hit = { id: 'r', skillId: 's', skillSource: 'preset', count: 1, ownerAgentId: 'alice', staggerPhase: 'normal', editorGroupId: 'g' }
-  let calls = 0
-  catalog.removeCustomSkillGroupDoc = async () => { calls++ }
+  assert.equal(catalog.removeCustomSkillGroupDoc, undefined)
   const view = await mountCalculatorComponent('SkillFlowSection', {
     flowGeneration: 1, flowArchive: draftArchive('甲'), flowEditable: true,
     slots: [slot([prep], [hit]), slot(), slot()],
@@ -138,8 +137,7 @@ async function retiredGroupSafety() {
     await view.settle()
     assert.equal(view.state.slots[0].flow.length, 1)
     assert.equal(view.state.slots[0].flow[0].count, 4)
-    assert.equal(calls, 0)
-    assert.ok(catalog.findSkillGroup(group.id))
+    assert.equal(catalog.findSkillGroup, undefined)
     assert.equal(catalog.findSkill('private'),null)
     assert.equal(catalog.findSkillRecord('private').ownerGroupId, group.id)
     assert.ok(!catalog.skillsForAgent('alice').some(item => item.id === 'private'))
