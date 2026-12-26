@@ -68,7 +68,10 @@ for (const mode of ['merge', 'replace', 'shared']) {
   const stored = await reopen().readFullSnapshot()
   const result = Object.values(stored.store.schemes).find(s => s.name === '另存')
   assert.deepEqual(result.flowVariants, checked.scheme.flowVariants)
-  if (mode === 'shared') assert.deepEqual(stored.draft.flowVariants, checked.scheme.flowVariants)
+  if (mode === 'shared') {
+    assert.equal(stored.draft, null)
+    assert.equal(stored.currentSchemeId, result.id)
+  }
 }
 const b = variant('B', [row('retired',{memberOverrides:[{memberKey:'old'}]})])
 const missingRowId = variant('C', [row('')])
@@ -87,15 +90,15 @@ for (const invalid of [b, missingRowId, variant('X', [row('x', { editorGroupId: 
   assert.deepEqual(await reopened.readFullSnapshot(), before)
   reopened.close()
 }
-const put = IDBObjectStore.prototype.put
+const put = IDBObjectStore.prototype.add
 try {
-  IDBObjectStore.prototype.put = function (...args) {
-    if (this.name === 'draft') throw new Error('分组草稿写入失败')
+  IDBObjectStore.prototype.add = function (...args) {
+    if (this.name === 'draft') throw new Error('工作区版本更新失败')
     return put.apply(this, args)
   }
-  await assert.rejects(importDamageCalcHistoryIntoStorage(pack(entry), { mode: 'replace', storage: open() }), /分组草稿写入失败/)
+  await assert.rejects(importDamageCalcHistoryIntoStorage(pack(entry), { mode: 'replace', storage: open() }), /工作区版本更新失败/)
 } finally {
-  IDBObjectStore.prototype.put = put
+  IDBObjectStore.prototype.add = put
 }
 assert.deepEqual(await open().readFullSnapshot(), before)
 console.log('K6 行例外、跨槽、复制解散、另存、导入重开、两类陈旧写与事务回滚通过')

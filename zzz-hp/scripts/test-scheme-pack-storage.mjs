@@ -644,8 +644,8 @@ console.log('[8] 共用方案：标记与选中随正文同次提交，重复使
   check('新增记录带两个标记', chosen?.origin === 'preset' && chosen?.sharedPresetId === 'preset-1')
   check('选中项与正文同次提交', afterFirst.currentSchemeId === first.loadedId)
   check('共用复制返回本次提交的草稿版本', first.committedDraftRevision === afterFirst.draftRevision)
-  check('全部定义与草稿一致', isDeepStrictEqual(chosen.customSkills.map(s=>s.id),['dep-skill','unused']) &&
-    isDeepStrictEqual(chosen.customSkills, afterFirst.draft.customSkills))
+  check('共用方案保留全部定义，旧草稿已清空', isDeepStrictEqual(chosen.customSkills.map(s=>s.id),['dep-skill','unused']) &&
+    afterFirst.draft === null)
 
   const second = await useSharedSchemeIntoStorage(preset, { storage })
   check('重复使用无错误', second.errors.length === 0, JSON.stringify(second.errors))
@@ -702,9 +702,8 @@ console.log('[9] 同名预设：由本份完整内容匹配决定选中项')
   check('本机原件和预设副本的次数仍分别为 7 和 1',
     afterSecond.store.schemes[localId]?.slots?.[0]?.flow?.[0]?.count === 7 &&
     afterSecond.store.schemes[first.loadedId]?.slots?.[0]?.flow?.[0]?.count === 1)
-  check('重复使用一次事务恢复副本草稿内容',
-    afterSecond.draft.loadedSchemeId === first.loadedId && afterSecond.draftRevision === afterFirst.draftRevision + 1 &&
-    JSON.stringify({ ...afterSecond.draft, savedAt: 0 }) === JSON.stringify({ ...afterFirst.draft, savedAt: 0 }))
+  check('重复使用仅选中副本并推进工作区版本',
+    afterSecond.draft === null && afterSecond.draftRevision === afterFirst.draftRevision + 1)
   if (copy) {
     await storage.overwriteSchemeV4({
       schemeId: copy.id, expectedSchemeRevision: (await storage.readScheme(copy.id)).revision,

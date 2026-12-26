@@ -75,7 +75,7 @@ check('再次提交与重试读取分开', /if \(committedSchemePack\.value\) re
   && /packConflict\.readOnly \? '重试读取' : '再次提交'/.test(section))
 check('恢复只采用同一快照版本，不另写草稿', /savedDraftRevision = live\.draftRevision/.test(recovery) && !/persistWorkingDraftNow\(/.test(recovery)
   && /await getDefaultCalculatorStorage\(\)\.readRestoreSnapshot\(\)/.test(recovery))
-check('提交前失败释放挂起', /} catch \(error\) \{\s+resumeDraftWrites\(\)/.test(page))
+check('提交前失败释放挂起', /} catch \(error\) \{\s+if \(replacesWorkspace\) resumeDraftWrites\(\)/.test(page))
 check(
   '共用方案不重复提交选中项',
   !/setCatalogCurrentSchemeId\(\{ currentSchemeId: shared\.loadedId/.test(page),

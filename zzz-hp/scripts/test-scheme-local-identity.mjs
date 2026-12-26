@@ -275,6 +275,7 @@ await check('损坏草稿与健康方案隔离，保留原件且只隔离一次'
   assert.equal((await dbStore.readVersion()).draftRevision,5)
   const exported=JSON.parse(await exportDamageCalcHistoryFromStorage(options))
   assert.equal(Object.values(exported.schemes)[0].name,'健康')
+  assert.equal((await dbStore.readVersion()).draftRevision,5,'导出不得触发草稿隔离')
   const snapshot=await dbStore.readRestoreSnapshot()
   assert.equal(snapshot.draft,null)
   assert.equal(snapshot.draftRevision,6)
@@ -286,6 +287,35 @@ await check('损坏草稿与健康方案隔离，保留原件且只隔离一次'
   assert.equal(history.length,1)
   assert.deepEqual((await reopened.readQuarantineRecord(history[0].id)).raw,raw)
   reopened.close()
+})
+await check('草稿正文不可读时导出、预览、合并和覆盖仍可用', async () => {
+  const factory=new IDBFactory()
+  const databaseName='scheme-only'
+  const dbStore=createCalculatorStorage({factory,databaseName})
+  const json=JSON.stringify(pack('独立',300))
+  const options={storage:dbStore,mode:'merge'}
+  await importDamageCalcHistoryIntoStorage(json, options)
+  const db=await new Promise(resolve=>{const r=factory.open(databaseName);r.onsuccess=()=>resolve(r.result)})
+  const prototype=Object.getPrototypeOf(db.transaction('draft').objectStore('draft'))
+  const get=prototype.get
+  try {
+    prototype.get=function(key) {
+      if(this.name==='draft' && key!=='meta') throw Error('方案操作读取了草稿正文')
+      return get.call(this,key)
+    }
+    assert.equal(Object.keys(JSON.parse(await exportDamageCalcHistoryFromStorage(options)).schemes).length,1)
+    for(const mode of ['merge','replace']){
+      const data=JSON.stringify(pack(mode,400))
+      assert.deepEqual((await previewSchemeImport(data,{...options,mode})).errors,[])
+      const report=await importDamageCalcHistoryIntoStorage(data,{...options,mode})
+      assert.equal(report.added,1)
+      if(mode==='replace') {
+        const view=await dbStore.readRestoreSnapshot()
+        assert.equal(view.draft,null)
+        assert.equal(view.draftRevision,report.committedDraftRevision)
+      }
+    }
+  } finally {prototype.get=get;db.close();dbStore.close()}
 })
 storage.close()
 assert.deepEqual(failures, [])

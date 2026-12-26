@@ -198,8 +198,9 @@ check(
     && /const inspected = inspectLocalScheme[\s\S]*?if \(selection\) applyWorkingSelection\(selection\)/.test(page),
 )
 check(
-  '源码：v4 载入将同一个 id 和草稿交给同一选择事务',
-  /draft\.loadedSchemeId = id[\s\S]*?storage\.selectSchemeV4\(\{\s*schemeId: id,[\s\S]*?draft,/.test(stableLoad),
+  '源码：载入只提交目标和版本，不附带草稿正文',
+  /storage\.selectSchemeV4\(\{\s*schemeId: id,[^}]*expectedDraftRevision: savedDraftRevision/.test(stableLoad)
+    && !/storage\.selectSchemeV4\(\{[^}]*\bdraft,/.test(stableLoad),
 )
 
 console.log('[4] 过期拒绝、配额失败与重试，均走 v4 写入')

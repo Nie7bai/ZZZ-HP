@@ -515,7 +515,7 @@ export async function exportDamageCalcHistoryFromStorage(
   options: ExportDamageCalcHistoryStorageOptions = {},
 ): Promise<string> {
   const storage = options.storage ?? getDefaultCalculatorStorage()
-  const snapshot = await storage.readFullSnapshot()
+  const snapshot = await storage.readSchemeSnapshot()
   const payload = buildDamageCalcHistoryPack({
     store: snapshot.store,
     currentSchemeId: snapshot.currentSchemeId,
@@ -558,7 +558,7 @@ interface MergedPackPreparationV4 {
  * v4 合并准备：外来条目只按目录/内容匹配本机现有方案，外来 ID 不参与主键或覆盖判断。
  */
 function prepareIncomingMerge(
-  pack: ParsedImportPack, snapshot: CalculatorStorageSnapshot,
+  pack: ParsedImportPack, snapshot: Omit<CalculatorStorageSnapshot, 'draft'>,
   source: 'file' | 'upgrade' | { presetId: string },
 ): MergedPackPreparationV4 {
   const directoryPuts: MergedPackPreparationV4['directoryPuts'] = []
@@ -692,12 +692,13 @@ interface ParsedImportPack {
 }
 
 function packExpectedVersions(
-  snapshot: CalculatorStorageSnapshot,
+  snapshot: Omit<CalculatorStorageSnapshot, 'draft'>,
   explicit: ExpectedStorageVersions | undefined,
   checksDraft: boolean,
 ): ExpectedStorageVersions {
   const expected: ExpectedStorageVersions = { ...explicit }
   if (expected.storeRevision == null) expected.storeRevision = snapshot.storeRevision
+  if (!checksDraft) delete expected.draftRevision
   if (checksDraft && expected.draftRevision == null) {
     expected.draftRevision = snapshot.draftRevision
   }
@@ -801,7 +802,7 @@ async function runSchemeImport(
   const issue = schemePackFormatError(root)
   if (issue) return emptyImportResult([issue], mode)
   const storage = options.storage ?? getDefaultCalculatorStorage()
-  const snapshot = await storage.readFullSnapshot()
+  const snapshot = await storage.readSchemeSnapshot()
   const presetSkills = options.presetSkills ?? storage.presetSkillsForExport()
   const checksDraft = mode === 'replace' || !!options.transformBatch
   if ((preview || options.expected?.presetSnapshot !== undefined) && options.expected) {
@@ -899,7 +900,7 @@ async function useSharedSchemeIntoStorageV4(input: {
   preset: SharedSchemePackInput
   pack: ParsedImportPack
   storage: CalculatorStorage
-  snapshot: CalculatorStorageSnapshot
+  snapshot: Omit<CalculatorStorageSnapshot, 'draft'>
   options: DamageCalcHistorySharedSchemeOptions
 }): Promise<DamageCalcHistorySharedSchemeResult> {
   const { preset, pack, storage, snapshot, options } = input
@@ -928,7 +929,7 @@ async function useSharedSchemeIntoStorageV4(input: {
   }
   const committed = await storage.commitSchemeIdentityBatchV4({
     ...changes,
-    draftFromCurrentScheme: true,
+    draft: { draft: null },
     presetSkills: options.presetSkills,
     expected: packExpectedVersions(snapshot, options.expected, true),
   })
@@ -978,6 +979,6 @@ export async function useSharedSchemeIntoStorage(
   const storage = options.storage ?? getDefaultCalculatorStorage()
   const pack = prepareImportPack(data, 'merge', options.presetSkills ?? storage.presetSkillsForExport(), true)
   if ('error' in pack) return { ...pack.error, reusedExisting: false }
-  const snapshot = await storage.readFullSnapshot()
+  const snapshot = await storage.readSchemeSnapshot()
   return useSharedSchemeIntoStorageV4({ preset, pack, storage, snapshot, options })
 }

@@ -54,27 +54,24 @@ const shared1 = await useSharedSchemeIntoStorage(preset, { storage })
 storage.close()
 const afterFirstPreset = await storage.readRestoreSnapshot()
 assert.equal(afterFirstPreset.currentSchemeId, shared1.loadedId)
-assert.equal(afterFirstPreset.draft.loadedSchemeId, shared1.loadedId)
-assert.equal(afterFirstPreset.draft.loadedSchemeRevision, afterFirstPreset.schemeRevision)
-assert.equal(afterFirstPreset.draft.panelState.enemyInput.bossName, 'different-content')
-assert.deepEqual(afterFirstPreset.draft.teamSlots, afterFirstPreset.scheme.teamSlots)
-assert.deepEqual(afterFirstPreset.draft.panelState, afterFirstPreset.scheme.panelState)
+assert.equal(afterFirstPreset.draft, null)
+assert.equal(afterFirstPreset.scheme.panelState.enemyInput.bossName, 'different-content')
 assert.equal(afterFirstPreset.draftRevision, beforePreset.draftRevision + 1)
 const shared2 = await useSharedSchemeIntoStorage(preset, { storage })
 assert.equal((await storage.readRestoreSnapshot()).draftRevision, afterFirstPreset.draftRevision + 1)
 const beforeFailure = await storage.readFullSnapshot()
 await assert.rejects(useSharedSchemeIntoStorage(preset, { storage, expected: { draftRevision: beforePreset.draftRevision } }))
 assert.deepEqual(await storage.readFullSnapshot(), beforeFailure)
-const oldPut = IDBObjectStore.prototype.put
+const oldAdd = IDBObjectStore.prototype.add
 try {
-  IDBObjectStore.prototype.put = function (record, ...args) {
-    if (this.name === 'draft' && record.part === 'meta') throw new DOMException('fixture draft quota failure', 'QuotaExceededError')
-    return oldPut.call(this, record, ...args)
+  IDBObjectStore.prototype.add = function (record, ...args) {
+    if (this.name === 'draft' && record.part === 'meta') throw new DOMException('fixture workspace revision failure', 'QuotaExceededError')
+    return oldAdd.call(this, record, ...args)
   }
   const differentPreset = { ...preset, id: 'another-preset', name: '异名', payload: scheme('异名', '', 'other-marker') }
   await assert.rejects(useSharedSchemeIntoStorage(differentPreset, { storage }))
 } finally {
-  IDBObjectStore.prototype.put = oldPut
+  IDBObjectStore.prototype.add = oldAdd
 }
 storage.close()
 assert.deepEqual(await storage.readFullSnapshot(), beforeFailure)
@@ -98,6 +95,36 @@ assert.equal(result.draft, null)
 const exported = JSON.parse(await exportDamageCalcHistoryFromStorage({ storage }))
 assert.deepEqual(Object.keys(exported.schemes), ['s:/新库'])
 assert.equal(exported.currentId, 's:/新库')
+// Workspace transitions must not depend on a successful automatic draft save.
+const put = IDBObjectStore.prototype.put
+try {
+  IDBObjectStore.prototype.put = function (...args) {
+    if (this.name === 'draft') throw new DOMException('draft full', 'QuotaExceededError')
+    return put.apply(this, args)
+  }
+  const created = await storage.createSchemeV4({
+    entry: scheme('另存', ''), makeCurrent: true, expectedDraftRevision: result.draftRevision,
+  })
+  const edited = await storage.overwriteSchemeV4({
+    schemeId: created.entry.id, entry: scheme('另存', created.entry.id, 'edited'), makeCurrent: true,
+    expectedSchemeRevision: created.schemeRevision, expectedDraftRevision: created.draftRevision,
+  })
+  storage.close()
+  const saved = await storage.readRestoreSnapshot()
+  assert.equal(saved.draft, null)
+  assert.equal(saved.scheme.panelState.enemyInput.bossName, 'edited')
+  assert.equal(saved.draftRevision, edited.draftRevision)
+  const used = await useSharedSchemeIntoStorage(preset, { storage })
+  assert.deepEqual(used.errors, [])
+  storage.close()
+  const live = await storage.readRestoreSnapshot()
+  assert.equal(live.draft, null)
+  assert.equal(live.currentSchemeId, used.loadedId)
+  assert.equal(live.scheme.panelState.enemyInput.bossName, 'different-content')
+  assert.equal(live.draftRevision, edited.draftRevision + 1)
+} finally {
+  IDBObjectStore.prototype.put = put
+}
 for (const mode of ['merge', 'replace']) {
   const older = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'legacy-hierarchy-' + mode })
   const name = '旧包没有单独声明目录'

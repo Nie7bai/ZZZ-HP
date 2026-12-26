@@ -134,10 +134,10 @@ export async function previewBrowserUpgrade({
   const result = convertSavedSchemes(source.pack, presetSkills, chooseFlow)
   const converted = result.pack as DamageCalcHistoryExport
   const notices = ['只升级正式方案，不升级旧草稿。未保存的修改请先在旧版另存为方案。', ...result.notices]
-  const target = await storage.readFullSnapshot()
+  const target = await storage.readSchemeSnapshot({ checkDraftPresence: true })
   const catalog = await storage.readCatalogSnapshot()
   if (catalog.issues.length) throw new Error('目标目录存在异常，请先核对本机方案库')
-  const merge = Boolean(target.draft || target.currentSchemeId || target.schemeList.length ||
+  const merge = Boolean(target.hasDraft || target.currentSchemeId || target.schemeList.length ||
     Object.keys(target.directories).length || catalog.quarantinedSchemes.length)
   const summary = '待处理方案 ' + result.rejected.length + '，仅留档招式 ' + result.unassigned.length +
     '，历史组 ' + result.skillGroups.length + '，原隔离记录 ' + source.quarantine.length
