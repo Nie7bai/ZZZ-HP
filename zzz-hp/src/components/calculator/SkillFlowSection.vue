@@ -1934,7 +1934,9 @@ watch([flowListEl, flowRows, flowFocused, () => currentSlot.value.flow.length > 
     flowCapacity.value = 0
     if (!list || props.workspace?.section !== 'flow' || typeof ResizeObserver === 'undefined') return
     const measure = () => {
-      const height = list.querySelector('[data-row="flow"],[data-row="blank"]')?.getBoundingClientRect().height
+      // 折叠组内的行仍在 DOM 中但不可见，量行高要跳过它们
+      const height = Array.from(list.querySelectorAll<HTMLElement>('[data-row="flow"],[data-row="blank"]'))
+        .find((row) => row.getBoundingClientRect().height > 0)?.getBoundingClientRect().height
       flowCapacity.value = height ? Math.floor((list.clientHeight + 0.5) / height) : 0
     }
     const observer = new ResizeObserver(measure)
