@@ -23,22 +23,14 @@ function errorText(error: unknown) {
   return error instanceof Error && error.message ? error.message : String(error)
 }
 
-function isFreshLibrary(snapshot: {
-  draft?: unknown
-  currentSchemeId?: unknown
+function hasNoSavedSchemes(snapshot: {
   schemeList?: unknown[]
   store?: { schemes?: Record<string, unknown>; dirs?: Record<string, unknown> }
-  customSkills?: unknown[]
-  customGroups?: unknown[]
 }) {
   return (
-    !snapshot.draft &&
-    !snapshot.currentSchemeId &&
     (snapshot.schemeList?.length ?? 0) === 0 &&
     Object.keys(snapshot.store?.schemes ?? {}).length === 0 &&
-    Object.keys(snapshot.store?.dirs ?? {}).length === 0 &&
-    (snapshot.customSkills?.length ?? 0) === 0 &&
-    (snapshot.customGroups?.length ?? 0) === 0
+    Object.keys(snapshot.store?.dirs ?? {}).length === 0
   )
 }
 
@@ -46,7 +38,8 @@ function isFreshLibrary(snapshot: {
  * 新库为空时自动把浏览器里的旧方案迁入新版库，免去手动取回原件再导入。
  *
  * - 原库 / 旧 localStorage 都保持原样，不自动删除；
- * - 目标库已有任何内容时不做自动合并，留给「方案库 → 更多 → 旧版方案升级…」里的手动入口。
+ * - 目标库已有方案或目录时不做自动合并，留给「方案库 → 更多 → 旧版方案升级…」里的手动入口；
+ *   只有草稿 / 自建招式 / 当前项时仍按合并方式自动升级，保留这些内容。
  */
 export async function autoUpgradeLegacySchemeLibrary(
   options: LegacySchemeAutoUpgradeOptions,
@@ -54,7 +47,7 @@ export async function autoUpgradeLegacySchemeLibrary(
   const storage = options.storage ?? getDefaultCalculatorStorage()
   const factory = options.factory ?? globalThis.indexedDB
   try {
-    if (!isFreshLibrary(await storage.readFullSnapshot())) return null
+    if (!hasNoSavedSchemes(await storage.readFullSnapshot())) return null
   } catch {
     return null
   }
@@ -80,7 +73,6 @@ export async function autoUpgradeLegacySchemeLibrary(
         presetSkills,
         presetGroups,
       })
-      if (upgrade.merge) return null
       const report = await upgrade.commit()
       if (report.errors.length) {
         return {
@@ -123,7 +115,7 @@ export async function autoUpgradeLegacySchemeLibrary(
     if (conversion.error || !conversion.converted || !conversion.pack) return null
     const report = await importDamageCalcHistoryIntoStorage(JSON.stringify(conversion.pack), {
       storage,
-      mode: 'replace',
+      mode: 'merge',
       presetSkills,
       presetGroups,
       presetAgents,

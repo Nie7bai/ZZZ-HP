@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { IDBFactory } from 'fake-indexeddb'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
+import { createCatalogSchemeV4 } from '../src/utils/damageCalcCatalog.ts'
 import { CALCULATOR_LEGACY_STORAGE_KEYS, V6_DATABASE, checkCalculatorStorage } from '../src/utils/calculatorStorageMigration.ts'
 import { autoUpgradeLegacySchemeLibrary } from '../src/utils/schemeAutoUpgrade.ts'
 
@@ -132,14 +133,17 @@ function legacyScheme() {
   storage.close()
 }
 
-// 3) 新库已有数据时不做自动合并
+// 3) 新库已有方案时不做自动合并
 {
   const factory = new IDBFactory()
   const storage = createCalculatorStorage({ factory, databaseName: 'auto-upgrade-nonfresh-' + Date.now() })
-  await storage.saveWorkingDraftV4({
-    draft: { savedAt: 1, teamSlots: [], activeSlot: 0, selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'panel', panelState: {}, slots: [] },
-    expectedDraftRevision: 0,
-  })
+  const existing = {
+    id: 's:/已有方案', name: '已有方案', folder: '', order: 0, savedAt: 1,
+    teamSlots: [{ agentId: 'claret', rank: 0, wengineId: 'none', wengineRefine: 1, twoPieceDriveDiscId: 'none', fourPieceDriveDiscId: 'none' }],
+    activeSlot: 0, selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'panel', panelState: {},
+    preparation: [[]], slots: [{ flow: [] }],
+  }
+  await createCatalogSchemeV4({ storage, entry: existing })
   const values = {
     [CALCULATOR_LEGACY_STORAGE_KEYS.schemeStore]: JSON.stringify({
       version: 4, dirs: {}, schemes: { 's:/旧方案': legacyScheme() },
@@ -153,7 +157,34 @@ function legacyScheme() {
     readPresetGroups: async () => [],
     readPresetAgents: async () => presetAgents,
   }), null)
-  assert.equal(Object.keys((await storage.readFullSnapshot()).store.schemes).length, 0)
+  assert.equal(Object.keys((await storage.readFullSnapshot()).store.schemes).length, 1)
+  storage.close()
+}
+
+// 4) 新库只有自动保存的草稿时仍自动合并，草稿保留
+{
+  const factory = new IDBFactory()
+  const storage = createCalculatorStorage({ factory, databaseName: 'auto-upgrade-draft-' + Date.now() })
+  const draft = { savedAt: 9, teamSlots: [], activeSlot: 0, selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'panel', panelState: {}, slots: [] }
+  await storage.saveWorkingDraftV4({ draft, expectedDraftRevision: 0 })
+  const values = {
+    [CALCULATOR_LEGACY_STORAGE_KEYS.schemeStore]: JSON.stringify({
+      version: 4, dirs: {}, schemes: { 's:/旧目录/旧方案': legacyScheme() },
+    }),
+    [CALCULATOR_LEGACY_STORAGE_KEYS.customSkills]: JSON.stringify(customSkills),
+  }
+  const result = await autoUpgradeLegacySchemeLibrary({
+    storage,
+    factory,
+    getLegacyItem: (key) => values[key] ?? null,
+    readPresetSkills: async () => presetSkills,
+    readPresetGroups: async () => [],
+    readPresetAgents: async () => presetAgents,
+  })
+  assert.equal(result?.upgraded, true, result?.message)
+  const snapshot = await storage.readFullSnapshot()
+  assert.equal(snapshot.draft?.savedAt, 9)
+  assert.equal(Object.keys(snapshot.store.schemes).length, 1)
   storage.close()
 }
 
