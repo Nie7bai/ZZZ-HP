@@ -2090,6 +2090,7 @@ interface FlowAnalysisUiState {
   totalRolls?: number
   benefitStep?: number
   benefitMode?: 'new' | 'current'
+  benefitCurrentMetric?: 'single' | 'total'
   sweepMainStats?: { slot4MainStat: string; slot5MainStat: string; slot6MainStat: string }
   sweepMainStatsTouched?: boolean
   sweepDamageKind?: 'direct' | 'anomaly'
@@ -2220,6 +2221,7 @@ const affixBenefitSeriesLoading = ref(false)
 const affixBenefitLoading = ref(false)
 const affixBenefitStep = ref(1)
 const affixBenefitMode = ref<'new' | 'current'>('new')
+const affixBenefitCurrentMetric = ref<'single' | 'total'>('single')
 
 /* ---------- 恢复持久化的 UI 状态（在所有相关 ref 声明之后执行一次） ---------- */
 const savedFlowUi = loadFlowAnalysisUi()
@@ -2235,6 +2237,9 @@ if (savedFlowUi) {
   }
   if (savedFlowUi.benefitMode === 'new' || savedFlowUi.benefitMode === 'current') {
     affixBenefitMode.value = savedFlowUi.benefitMode
+  }
+  if (savedFlowUi.benefitCurrentMetric === 'single' || savedFlowUi.benefitCurrentMetric === 'total') {
+    affixBenefitCurrentMetric.value = savedFlowUi.benefitCurrentMetric
   }
   if (savedFlowUi.sweepMainStats) {
     const m = savedFlowUi.sweepMainStats
@@ -2269,6 +2274,7 @@ function persistFlowAnalysisUi() {
     totalRolls: affixAllocTotalRolls.value,
     benefitStep: affixBenefitStep.value,
     benefitMode: affixBenefitMode.value,
+    benefitCurrentMetric: affixBenefitCurrentMetric.value,
     sweepMainStats: { ...sweepMainStats.value },
     sweepMainStatsTouched: sweepMainStatsTouched.value,
     sweepDamageKind: sweepDamageKind.value ?? undefined,
@@ -2291,6 +2297,7 @@ watch(
     affixAllocTotalRolls,
     affixBenefitStep,
     affixBenefitMode,
+    affixBenefitCurrentMetric,
     sweepMainStats,
     sweepMainStatsTouched,
     sweepDamageKind,
@@ -3518,7 +3525,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               <h3><i><ArcadeIcon name="stat" :size="19" /></i>词条收益</h3>
               <InfoTip label="词条收益说明" :items="[
                 analysisTabs[0].hint,
-                '当前词条收益按词条导入的当前档数，显示每条已投入词条的收益以及全部当前词条的总收益。',
+                '当前词条收益按词条导入的当前档数，可切换「当前词条单独收益」（每条最后一档的单独收益）与「当前词条总收益」（该词条当前全部档数的合计）；表格上方另列全部当前词条的合计总收益。',
                 '同效果条目合并显示，不影响计算。筛选后，权重以当前可见的最高正收益为 1.000。',
                 '拖动表头分隔线调整列宽，双击恢复单列宽度。',
               ]" />
@@ -3543,6 +3550,25 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     当前词条收益
                   </button>
                 </div>
+                <template v-if="affixBenefitMode === 'current'">
+                  <span class="benefit-step-divider" aria-hidden="true" />
+                  <div class="benefit-mode-switch" role="group" aria-label="当前词条收益口径">
+                    <button
+                      type="button"
+                      :aria-pressed="affixBenefitCurrentMetric === 'single'"
+                      @click="affixBenefitCurrentMetric = 'single'"
+                    >
+                      当前词条单独收益
+                    </button>
+                    <button
+                      type="button"
+                      :aria-pressed="affixBenefitCurrentMetric === 'total'"
+                      @click="affixBenefitCurrentMetric = 'total'"
+                    >
+                      当前词条总收益
+                    </button>
+                  </div>
+                </template>
                 <template v-if="affixBenefitMode === 'new'">
                   <span class="benefit-step-divider" aria-hidden="true" />
                   <span v-if="!workspace" class="ctl-label">收益评估档位</span>
@@ -3570,6 +3596,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               :groups="library.groups"
               :rolls-per-step="affixBenefitStep"
               :mode="affixBenefitMode"
+              :current-metric="affixBenefitCurrentMetric"
               :loading="affixBenefitLoading"
               @recalculate="runAffixBenefitOnly"
             >

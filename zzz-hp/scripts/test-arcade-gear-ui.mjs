@@ -512,10 +512,20 @@ try {
         currentDamageDelta: index === 0 ? 1234 : 0,
         currentPercentDelta: index === 0 ? 12.34 : 0,
         currentWeight: index === 0 ? 1 : 0,
+        currentTotalDamageDelta: index === 0 ? 2345 : 0,
+        currentTotalPercentDelta: index === 0 ? 23.45 : 0,
+        currentTotalWeight: index === 0 ? 1 : 0,
       })),
     },
   })
-  assert.match(view.one('.current-total-line').textContent, /当前词条总收益.*1,234.*12\.34%.*5 档/)
+  assert.match(view.one('.current-total-line').textContent, /全部当前词条合计.*1,234.*12\.34%.*5 档/)
+  assert.match(view.one('.benefit-table thead').textContent, /当前这一档的伤害增量/)
+  assert.match(view.one('.benefit-row td').textContent, /当前第 5 档/)
+  assert.match(labels('.benefit-row td')[2], /1,234/)
+  await view.setProps({ currentMetric: 'total' })
+  assert.match(view.one('.benefit-table thead').textContent, /当前词条总伤害增量/)
+  assert.match(view.one('.benefit-row td').textContent, /当前共 5 档/)
+  assert.match(labels('.benefit-row td')[2], /2,345/)
   assert.equal(localStorage.getItem('zzz-hp-affix-benefit-col-widths'), widths)
   localStorage.removeItem('zzz-hp-affix-benefit-col-widths')
   console.log('1E 配装 UI 通过 · 页签、覆盖层、经典版、属性提示、分配单位、权重筛选和列宽隔离')

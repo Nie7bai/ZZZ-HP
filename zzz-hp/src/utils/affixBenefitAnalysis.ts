@@ -57,6 +57,12 @@ export interface AffixBenefitRow {
   currentPercentDelta: number
   /** 当前这一档的整表相对权重 */
   currentWeight: number
+  /** 当前已投入的全部档数合计带来的总伤增量（相对移除这些词条） */
+  currentTotalDamageDelta: number
+  /** 当前已投入全部档数的合计收益率（%） */
+  currentTotalPercentDelta: number
+  /** 当前已投入全部档数的整表相对权重 */
+  currentTotalWeight: number
   /** 是否因上限不可再加。**预留字段：当前一律 `false`**（收益表暂不判上限） */
   capped: boolean
   /** 上限提示。**预留字段：当前不产出** */
@@ -199,9 +205,13 @@ export function computeAffixBenefitTable(input: AffixBenefitInput): AffixBenefit
     const percentDelta = baselineDamage > 0 ? (damageDelta / baselineDamage) * 100 : 0
     const currentRolls = currentRollsOfEntry(entry, input.currentCounts, input.currentMainStats)
     const currentDamageDelta = currentRolls > 0
+      ? currentEntryDamageDelta(entry, Math.min(1, currentRolls), ctx, baseCounts, basePanelDeltas, valuePerCount, baseExtraGains, baselineDamage)
+      : 0
+    const currentTotalDamageDelta = currentRolls > 0
       ? currentEntryDamageDelta(entry, currentRolls, ctx, baseCounts, basePanelDeltas, valuePerCount, baseExtraGains, baselineDamage)
       : 0
     const currentPercentDelta = baselineDamage > 0 ? (currentDamageDelta / baselineDamage) * 100 : 0
+    const currentTotalPercentDelta = baselineDamage > 0 ? (currentTotalDamageDelta / baselineDamage) * 100 : 0
     rows.push({
       entryId: entry.id,
       label: entry.label,
@@ -214,6 +224,9 @@ export function computeAffixBenefitTable(input: AffixBenefitInput): AffixBenefit
       currentDamageDelta,
       currentPercentDelta,
       currentWeight: 0,
+      currentTotalDamageDelta,
+      currentTotalPercentDelta,
+      currentTotalWeight: 0,
       capped: false,
     })
   }
@@ -223,9 +236,13 @@ export function computeAffixBenefitTable(input: AffixBenefitInput): AffixBenefit
   const currentWeights = affixRelativeWeights(
     rows.map((row) => ({ percentDelta: row.currentPercentDelta })),
   )
+  const currentTotalWeights = affixRelativeWeights(
+    rows.map((row) => ({ percentDelta: row.currentTotalPercentDelta })),
+  )
   rows.forEach((row, index) => {
     row.weight = weights[index] ?? 0
     row.currentWeight = currentWeights[index] ?? 0
+    row.currentTotalWeight = currentTotalWeights[index] ?? 0
   })
   rows.sort((a, b) => b.percentDelta - a.percentDelta)
 
@@ -377,12 +394,14 @@ function currentRollsOfEntry(
 }
 
 /**
- * 当前已投入的最后一档（第 N 档）的单独收益：只移除一档再与当前总伤比较。
- * 不再移除整条词条的全部档数 —— 那是当前词条合计的贡献，由 `currentTotal` 汇总。
+ * 当前已投入词条移除 `removedRolls` 档后的总伤差。
+ *
+ * - 传 1（或不足一档时的零头）→ 「当前这一档」的单独收益；
+ * - 传当前全部档数 → 「该词条当前总收益」。
  */
 function currentEntryDamageDelta(
   entry: AffixLibraryEntry,
-  currentRolls: number,
+  removedRolls: number,
   ctx: OptimalEvalContext,
   baseCounts: AffixCounts,
   basePanelDeltas: AffixDeltaMap | undefined,
@@ -393,8 +412,6 @@ function currentEntryDamageDelta(
   if (isGainTarget(entry.target)) return 0
   const field = panelFieldOfTarget(entry.target) ?? statKeyOfTarget(entry.target)
   if (!field) return 0
-  // 不足一档（如旧面板归一化后的零头）时只移除已有部分
-  const removedRolls = Math.min(1, currentRolls)
   const withoutDeltas: AffixDeltaMap = { ...(basePanelDeltas ?? {}) }
   withoutDeltas[field] = (withoutDeltas[field] ?? 0) - removedRolls * entry.perRoll
   const evaluated = evaluateAffixCounts(ctx, baseCounts, withoutDeltas, valuePerCount, baseExtraGains)

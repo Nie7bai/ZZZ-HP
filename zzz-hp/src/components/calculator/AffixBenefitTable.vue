@@ -33,16 +33,22 @@ const props = withDefaults(
     arcade?: boolean
     flowName?: string
     mode?: 'new' | 'current'
+    /** 当前词条收益口径：single = 当前这一档单独收益，total = 该词条当前全部档数总收益 */
+    currentMetric?: 'single' | 'total'
   }>(),
-  { rollsPerStep: 1, loading: false, mode: 'new' },
+  { rollsPerStep: 1, loading: false, mode: 'new', currentMetric: 'single' },
 )
 
+const isCurrentTotal = computed(() => props.mode === 'current' && props.currentMetric === 'total')
+
 function activeDamageDelta(row: AffixBenefitRow) {
-  return props.mode === 'current' ? row.currentDamageDelta : row.damageDelta
+  if (props.mode !== 'current') return row.damageDelta
+  return isCurrentTotal.value ? row.currentTotalDamageDelta : row.currentDamageDelta
 }
 
 function activePercentDelta(row: AffixBenefitRow) {
-  return props.mode === 'current' ? row.currentPercentDelta : row.percentDelta
+  if (props.mode !== 'current') return row.percentDelta
+  return isCurrentTotal.value ? row.currentTotalPercentDelta : row.currentPercentDelta
 }
 
 function formatCurrentRolls(value: number) {
@@ -324,13 +330,27 @@ const benefitColumns = computed(() => [
   {
     key: 'damageDelta',
     label: props.mode === 'current'
-      ? '当前这一档的伤害增量'
+      ? (isCurrentTotal.value ? '当前词条总伤害增量' : '当前这一档的伤害增量')
       : props.arcade ? `新增 ${props.rollsPerStep} 档的伤害增量` : `+${props.rollsPerStep} 档伤害增量`,
-    compact: props.mode === 'current' ? '当前档伤害增量' : '增量 / 收益率',
+    compact: props.mode === 'current'
+      ? (isCurrentTotal.value ? '当前词条总增量' : '当前档伤害增量')
+      : '增量 / 收益率',
     numeric: true,
   },
-  { key: 'percentDelta', label: props.mode === 'current' ? '当前这一档收益率' : '收益率', numeric: true },
-  { key: 'weight', label: props.mode === 'current' ? '当前这一档相对权重' : '相对权重', numeric: true },
+  {
+    key: 'percentDelta',
+    label: props.mode === 'current'
+      ? (isCurrentTotal.value ? '当前词条总收益率' : '当前这一档收益率')
+      : '收益率',
+    numeric: true,
+  },
+  {
+    key: 'weight',
+    label: props.mode === 'current'
+      ? (isCurrentTotal.value ? '当前词条总相对权重' : '当前这一档相对权重')
+      : '相对权重',
+    numeric: true,
+  },
 ])
 
 
@@ -412,7 +432,9 @@ function formatWeight(value: number) {
         基线总伤：<strong>{{ Math.round(table.baselineDamage).toLocaleString('en-US') }}</strong>
         <span class="summary-hint">
           （{{ mode === 'current'
-            ? `按每条当前已投入的最后一档单独评估，共 ${table.evaluatedCount} 条`
+            ? (isCurrentTotal
+              ? `按每条当前已投入的全部档数合计评估，共 ${table.evaluatedCount} 条`
+              : `按每条当前已投入的最后一档单独评估，共 ${table.evaluatedCount} 条`)
             : `每条按 +${rollsPerStep} 档单独评估，共 ${table.evaluatedCount} 条` }}<span
             v-if="visibleRows.length !== table.rows.length"
           >
@@ -423,7 +445,7 @@ function formatWeight(value: number) {
         </span>
       </p>
       <div v-if="mode === 'current'" class="current-total-line">
-        <span class="current-total-label">当前词条总收益</span>
+        <span class="current-total-label">全部当前词条合计</span>
         <strong :class="table.currentTotal.damageDelta > 0 ? 'pos' : table.currentTotal.damageDelta < 0 ? 'neg' : ''">
           {{ formatDelta(table.currentTotal.damageDelta) }}
         </strong>
@@ -481,7 +503,7 @@ function formatWeight(value: number) {
               @click="emit('select', row.entryId)"
             >
               <td :title="row.label">
-                {{ row.label }}<small v-if="mode === 'current' && row.currentRolls" class="current-rolls"> · 当前第 {{ formatCurrentRolls(row.currentRolls) }} 档</small>
+                {{ row.label }}<small v-if="mode === 'current' && row.currentRolls" class="current-rolls"> · 当前{{ isCurrentTotal ? '共 ' : '第 ' }}{{ formatCurrentRolls(row.currentRolls) }} 档</small>
               </td>
               <td class="num-cell">{{ formatAffixPerRoll(row.target, row.perRoll) }}</td>
               <td
