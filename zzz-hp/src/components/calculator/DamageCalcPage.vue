@@ -265,7 +265,7 @@ const schemeSaveConflict = ref<{
   candidate: DamageCalcHistoryEntry
   expectedRevision: number
   confirmed?: ExpectedStorageVersions
-  v4Draft?: { draft: DamageCalcWorkingDraft; revision: number }
+  v4Draft?: { draft: DamageCalcWorkingDraft; epoch: number }
 } | null>(null)
 const schemeSaveConflictView = computed<SchemeSaveConflictView | null>(
   () => schemeSaveConflict.value?.view ?? null,
@@ -567,6 +567,8 @@ let draftSaveGeneration = 0
 let draftSaveChain: Promise<void> = Promise.resolve()
 /** 写入暂停：恢复 / 导入 / 读取失败期间暂停自动保存（pagehide、卸载也不写） */
 let draftSavePaused = false
+let workspaceBusy = false
+let workspaceEpoch = 0
 /** 恢复序号与串行链：重复恢复只有最新一次能应用快照，避免先发后到 */
 let draftRestoreGeneration = 0
 let draftRestoreChain: Promise<void> = Promise.resolve()
@@ -2290,9 +2292,28 @@ async function waitForDraftWrites(): Promise<void> {
 
 /** 解除暂停：调用方应用完目标状态后恢复自动保存 */
 function resumeDraftWrites() {
-  if (committedSchemePack.value) return
+  if (committedSchemePack.value?.restoreTarget || workspaceBusy || !draftHydrated) return
   draftSavePaused = false
   if (!draftSaveWarning.value) schedulePersistWorkingDraft()
+}
+
+/** 明确替换编辑状态时，等待本页已开始的写入，不强行保存旧编辑。 */
+async function runWorkspaceChange<T extends SchemeSaveOutcome>(operation: () => Promise<T>): Promise<T | SchemeSaveOutcome> {
+  if (workspaceBusy || committedSchemePack.value?.restoreTarget || (draftSavePaused && !draftReadFailed.value)
+    || (!draftHydrated && !draftReadFailed.value)) {
+    return { ok: false, message: '正在恢复或切换工作区，请稍后重试' }
+  }
+  workspaceBusy = true
+  pauseDraftWrites()
+  try {
+    await waitForDraftWrites()
+    return await operation()
+  } catch (error) {
+    return { ok: false, message: describeStorageFailure(error) }
+  } finally {
+    workspaceBusy = false
+    resumeDraftWrites()
+  }
 }
 
 /** 自动保存只核对草稿版本，并在事务中验证来源 ID，目录刷新不改变编辑依据。 */
@@ -2320,6 +2341,9 @@ async function commitCapturedDraft(
 
 function acceptWorkspaceRevision(revision: number | null | undefined) {
   if (revision == null) return
+  workspaceEpoch++
+  draftHydrated = true
+  draftReadFailed.value = false
   cancelPendingDraftSaves()
   savedDraftRevision = revision
   draftSaveWarning.value = ''
@@ -2415,6 +2439,9 @@ function requireRestorableDraft(draft: DamageCalcWorkingDraft) {
 
 /** 恢复草稿 / 当前方案：挂起调度、清旧定时器、等在途事务结束后读同一事务快照并应用 */
 function restoreWorkingState(): Promise<void> {
+  if (workspaceBusy) return Promise.resolve()
+  draftReadFailed.value = false
+  pauseDraftWrites()
   draftRestoreGeneration += 1
   const generation = draftRestoreGeneration
   draftRestoreChain = draftRestoreChain
@@ -2454,7 +2481,7 @@ async function performRestoreWorkingState(generation: number): Promise<void> {
     draftHydrated = false
     lastPersistedDraft = null
     lastSavedPanelState = null
-    savedDraftRevision = 0
+    savedDraftRevision = (await getDefaultCalculatorStorage().readVersion().catch(() => null))?.draftRevision ?? 0
     draftSaveConflict.value = null
     draftSaveWarning.value = `草稿读取失败：${describeStorageFailure(readFailure)}。已暂停自动保存，当前页面编辑仍保留；修复浏览器存储后请点「重试读取」。`
     return
@@ -2463,6 +2490,7 @@ async function performRestoreWorkingState(generation: number): Promise<void> {
   draftSaveConflict.value = null
   draftSaveWarning.value = ''
   if (snapshot.isolatedDraftReason) isolatedDraftNotice.value = snapshot.isolatedDraftReason
+  workspaceEpoch++
   savedDraftRevision = snapshot.draftRevision
   lastPersistedDraft = null
   lastSavedPanelState = null
@@ -2642,54 +2670,56 @@ async function saveHistoryEntry(payload: {
   expectedFolderRevision: number
   expected: ExpectedStorageVersions
 }): Promise<SchemeSaveOutcome> {
-  // 捕获用户确认时的页面内容；等方案事务成功后才改当前项与提示。
-  const folder = payload.folder?.trim() || ''
-  const name = payload.name.trim()
-  if (!name) return { ok: false, message: '请先输入方案命名' }
-  // 同名保护：「保存为新方案」只新建；覆盖走方案卡片上的「覆盖此方案」。
-  if (schemeList.value.some((item) => item.folder === folder && item.name === name)) {
-    const message = `已存在同名方案「${name}」；覆盖请点击该方案上的「覆盖此方案」按钮`
-    historyMessage.value = message
-    return { ok: false, message }
-  }
-  const v4Entry = captureSchemeEntry({ id: '', name, folder, order: Date.now() })
-  if (!v4Entry) {
-    const message = '保存失败：当前页面面板尚未就绪，请稍后重试'
-    historyMessage.value = message
-    return { ok: false, message }
-  }
-  const draft = captureWorkingDraft()
-  try {
-    const result = await createCatalogSchemeV4({
-      entry: v4Entry,
-      makeCurrent: true,
-      expected: payload.expected,
-      expectedFolderRevisions: [{ path: folder, revision: payload.expectedFolderRevision }],
-      expectedDraftRevision: savedDraftRevision,
-    })
-    activeHistoryId.value = result.entry.id
-    setEditorBasis(result.entry.id, result.schemeRevision)
-    acceptWorkspaceRevision(result.draftRevision)
-    if (draft) {
-      lastPersistedDraft = cloneDraftAsPlainJson({ ...draft, loadedSchemeId: result.entry.id, loadedSchemeRevision: result.schemeRevision })
-      if (draft.panelState) lastSavedPanelState = cloneDraftAsPlainJson(draft.panelState)
+  return runWorkspaceChange(async () => {
+    // 捕获用户确认时的页面内容；等方案事务成功后才改当前项与提示。
+    const folder = payload.folder?.trim() || ''
+    const name = payload.name.trim()
+    if (!name) return { ok: false, message: '请先输入方案命名' }
+    // 同名保护：「保存为新方案」只新建；覆盖走方案卡片上的「覆盖此方案」。
+    if (schemeList.value.some((item) => item.folder === folder && item.name === name)) {
+      const message = `已存在同名方案「${name}」；覆盖请点击该方案上的「覆盖此方案」按钮`
+      historyMessage.value = message
+      return { ok: false, message }
     }
-    const refreshed = await refreshCatalogSnapshot(true).then(() => true, () => false)
-    const message = !refreshed ? '已保存，但目录刷新失败，请点「刷新目录」' : `已保存「${name}」${folder ? `（${folder}）` : ''}`
-    historyMessage.value = message
-    return { ok: true, message }
-  } catch (error) {
-    if (error instanceof StorageVersionConflictError ||
-      (error instanceof CalculatorV4WriteRejectedError && error.reason === 'target-folder-missing')) {
-      await refreshCatalogSnapshot()
+    const v4Entry = captureSchemeEntry({ id: '', name, folder, order: Date.now() })
+    if (!v4Entry) {
+      const message = '保存失败：当前页面面板尚未就绪，请稍后重试'
+      historyMessage.value = message
+      return { ok: false, message }
     }
-    const message =
-      error instanceof CalculatorV4WriteRejectedError && error.reason === 'location-conflict'
-        ? `已存在同名方案「${name}」；覆盖请点击该方案上的「覆盖此方案」按钮`
-        : `保存失败：${describeStorageFailure(error)}`
-    historyMessage.value = message
-    return { ok: false, message }
-  }
+    const draft = captureWorkingDraft()
+    try {
+      const result = await createCatalogSchemeV4({
+        entry: v4Entry,
+        makeCurrent: true,
+        expected: payload.expected,
+        expectedFolderRevisions: [{ path: folder, revision: payload.expectedFolderRevision }],
+        expectedDraftRevision: savedDraftRevision,
+      })
+      activeHistoryId.value = result.entry.id
+      setEditorBasis(result.entry.id, result.schemeRevision)
+      acceptWorkspaceRevision(result.draftRevision)
+      if (draft) {
+        lastPersistedDraft = cloneDraftAsPlainJson({ ...draft, loadedSchemeId: result.entry.id, loadedSchemeRevision: result.schemeRevision })
+        if (draft.panelState) lastSavedPanelState = cloneDraftAsPlainJson(draft.panelState)
+      }
+      const refreshed = await refreshCatalogSnapshot(true).then(() => true, () => false)
+      const message = !refreshed ? '已保存，但目录刷新失败，请点「刷新目录」' : `已保存「${name}」${folder ? `（${folder}）` : ''}`
+      historyMessage.value = message
+      return { ok: true, message }
+    } catch (error) {
+      if (error instanceof StorageVersionConflictError ||
+        (error instanceof CalculatorV4WriteRejectedError && error.reason === 'target-folder-missing')) {
+        await refreshCatalogSnapshot()
+      }
+      const message =
+        error instanceof CalculatorV4WriteRejectedError && error.reason === 'location-conflict'
+          ? `已存在同名方案「${name}」；覆盖请点击该方案上的「覆盖此方案」按钮`
+          : `保存失败：${describeStorageFailure(error)}`
+      historyMessage.value = message
+      return { ok: false, message }
+    }
+  })
 }
 
 function applySchemeConflict(
@@ -2698,7 +2728,7 @@ function applySchemeConflict(
   revision: number,
   candidate: DamageCalcHistoryEntry,
   error: unknown,
-  v4Draft?: { draft: DamageCalcWorkingDraft; revision: number },
+  v4Draft?: { draft: DamageCalcWorkingDraft; epoch: number },
 ): SchemeSaveOutcome {
   if (!(error instanceof StorageVersionConflictError)) {
     const message = `覆盖失败：${describeStorageFailure(error)}`
@@ -2727,8 +2757,7 @@ async function loadHistoryEntryV4(
   let previousDraft: DamageCalcWorkingDraft | null = null
   let appliedTarget = false
   try {
-    previousDraft = captureWorkingDraft()
-    await waitForDraftWrites()
+    previousDraft = captureDraftForPersistence()
     if (generation !== schemeLoadGeneration) return { ok: false, message: '已取消加载' }
     const record = await readCatalogScheme(id, storage)
     if (generation !== schemeLoadGeneration) return { ok: false, message: '已取消加载' }
@@ -2781,7 +2810,6 @@ async function loadHistoryEntryV4(
     return { ok: false, message }
   } finally {
     if (generation === schemeLoadGeneration) {
-      resumeDraftWrites()
       void refreshCatalogSnapshot()
     }
   }
@@ -2790,10 +2818,8 @@ async function loadHistoryEntryV4(
 /** 加载方案：读一份 IDB 正文，应用后提交 currentSchemeId；序号防快速切换 */
 async function loadHistoryEntry(id: string): Promise<SchemeSaveOutcome> {
   const generation = ++schemeLoadGeneration
-  if (!draftHydrated) return { ok: false, message: draftSaveWarning.value || '草稿尚未就绪' }
-  pauseDraftWrites()
   const storage = getDefaultCalculatorStorage()
-  const next = schemeLoadV4Chain.then(() => loadHistoryEntryV4(id, storage, generation))
+  const next = schemeLoadV4Chain.then(() => runWorkspaceChange(() => loadHistoryEntryV4(id, storage, generation)))
   // 上一笔应用或恢复面板并提交之前，下一笔不能抓取中间态。
   schemeLoadV4Chain = next.then(() => {}, () => {})
   return next
@@ -2801,60 +2827,62 @@ async function loadHistoryEntry(id: string): Promise<SchemeSaveOutcome> {
 
 /** 用当前页面配置覆盖指定方案（保留其 id / 名称 / 目录） */
 async function overwriteHistoryEntry(id: string, expectedSchemeRevision?: number, expected?: ExpectedStorageVersions): Promise<SchemeSaveOutcome> {
-  const existing = schemeList.value.find((item) => item.id === id)
-  if (!existing) {
-    const message = '覆盖失败：方案不存在或已被删除'
-    historyMessage.value = message
-    return { ok: false, message }
-  }
-  // 卡片点击时冻结的 revision 优先；没有冻结值时退回当前展示快照，不能先读最新版本再覆盖。
-  const revision = expectedSchemeRevision ?? catalogSnapshot.value?.schemeRevisions[id] ?? 0
-  const candidate = captureSchemeEntry({
-    id,
-    name: existing.name,
-    folder: existing.folder,
-    order: existing.order,
-  })
-  if (!candidate) {
-    const message = '覆盖失败：当前页面面板尚未就绪，请稍后重试'
-    historyMessage.value = message
-    return { ok: false, message }
-  }
-  const draft = captureWorkingDraft()
-  const draftRevision = savedDraftRevision
-  try {
-    const result = await overwriteCatalogSchemeV4({
-      schemeId: id,
-      expected,
-      entry: candidate,
-      expectedSchemeRevision: revision,
-      ...(editorBasis?.id === id ? { expectedEditingSourceRevision: editorBasis.revision } : {}),
-      makeCurrent: true,
-      expectedDraftRevision: draftRevision,
-    })
-    schemeSaveConflict.value = null
-    activeHistoryId.value = result.entry.id
-    setEditorBasis(result.entry.id, result.schemeRevision)
-    acceptWorkspaceRevision(result.draftRevision)
-    if (draft) {
-      lastPersistedDraft = cloneDraftAsPlainJson({ ...draft, loadedSchemeId: id, loadedSchemeRevision: result.schemeRevision })
-      if (draft.panelState) lastSavedPanelState = cloneDraftAsPlainJson(draft.panelState)
-    }
-    const refreshed = await refreshCatalogSnapshot(true).then(() => true, () => false)
-    const message = !refreshed ? '已保存，但目录刷新失败，请点「刷新目录」'
-      : props.arcade ? `已更新「${existing.name}」` : `已用当前配置覆盖「${existing.name}」`
-    historyMessage.value = message
-    return { ok: true, message }
-  } catch (error) {
-    if (error instanceof CalculatorV4WriteRejectedError && error.reason === 'scheme-missing') {
-      await refreshCatalogSnapshot()
-      const message = `「${existing.name}」已不在方案库中，本次编辑仍保留在当前页面。`
+  return runWorkspaceChange(async () => {
+    const existing = schemeList.value.find((item) => item.id === id)
+    if (!existing) {
+      const message = '覆盖失败：方案不存在或已被删除'
       historyMessage.value = message
       return { ok: false, message }
     }
-    return applySchemeConflict(id, existing.name, revision, candidate, error,
-      draft ? { draft, revision: draftRevision } : undefined)
-  }
+    // 卡片点击时冻结的 revision 优先；没有冻结值时退回当前展示快照，不能先读最新版本再覆盖。
+    const revision = expectedSchemeRevision ?? catalogSnapshot.value?.schemeRevisions[id] ?? 0
+    const candidate = captureSchemeEntry({
+      id,
+      name: existing.name,
+      folder: existing.folder,
+      order: existing.order,
+    })
+    if (!candidate) {
+      const message = '覆盖失败：当前页面面板尚未就绪，请稍后重试'
+      historyMessage.value = message
+      return { ok: false, message }
+    }
+    const draft = captureWorkingDraft()
+    const draftRevision = savedDraftRevision
+    try {
+      const result = await overwriteCatalogSchemeV4({
+        schemeId: id,
+        expected,
+        entry: candidate,
+        expectedSchemeRevision: revision,
+        ...(editorBasis?.id === id ? { expectedEditingSourceRevision: editorBasis.revision } : {}),
+        makeCurrent: true,
+        expectedDraftRevision: draftRevision,
+      })
+      schemeSaveConflict.value = null
+      activeHistoryId.value = result.entry.id
+      setEditorBasis(result.entry.id, result.schemeRevision)
+      acceptWorkspaceRevision(result.draftRevision)
+      if (draft) {
+        lastPersistedDraft = cloneDraftAsPlainJson({ ...draft, loadedSchemeId: id, loadedSchemeRevision: result.schemeRevision })
+        if (draft.panelState) lastSavedPanelState = cloneDraftAsPlainJson(draft.panelState)
+      }
+      const refreshed = await refreshCatalogSnapshot(true).then(() => true, () => false)
+      const message = !refreshed ? '已保存，但目录刷新失败，请点「刷新目录」'
+        : props.arcade ? `已更新「${existing.name}」` : `已用当前配置覆盖「${existing.name}」`
+      historyMessage.value = message
+      return { ok: true, message }
+    } catch (error) {
+      if (error instanceof CalculatorV4WriteRejectedError && error.reason === 'scheme-missing') {
+        await refreshCatalogSnapshot()
+        const message = `「${existing.name}」已不在方案库中，本次编辑仍保留在当前页面。`
+        historyMessage.value = message
+        return { ok: false, message }
+      }
+      return applySchemeConflict(id, existing.name, revision, candidate, error,
+        draft ? { draft, epoch: workspaceEpoch } : undefined)
+    }
+  })
 }
 
 // 重新读取只绑定这次展示的名称、路径和正文版本，不改变编辑器已加载的版本。
@@ -2880,54 +2908,56 @@ async function reloadSchemeSaveConflict(): Promise<void> {
 }
 
 async function retrySchemeSaveConflict(): Promise<SchemeSaveOutcome> {
-  const pending = schemeSaveConflict.value
-  if (!pending) return { ok: false, message: '没有待重试的覆盖' }
-  if (!pending.confirmed) return { ok: false, message: '请先重新读取并核对方案名称、目录和版本。' }
-  const liveDraft = captureWorkingDraft()
-  const frozen = pending.v4Draft
-  const keepPageEdits = !liveDraft || !frozen || savedDraftRevision !== frozen.revision
-    || JSON.stringify({ ...liveDraft, savedAt: 0 }) !== JSON.stringify({ ...frozen.draft, savedAt: 0 })
-  const draft = keepPageEdits || !frozen ? undefined : cloneDraftAsPlainJson(frozen.draft)
-  try {
-    const result = await overwriteCatalogSchemeV4({
-      schemeId: pending.view.id,
-      entry: cloneDraftAsPlainJson(pending.candidate),
-      expectedSchemeRevision: pending.expectedRevision,
-      expected: pending.confirmed,
-      makeCurrent: Boolean(draft),
-      ...(draft && frozen ? { expectedDraftRevision: frozen.revision } : {}),
-    })
-    schemeSaveConflict.value = null
-    const refreshed = await refreshCatalogSnapshot(true).then(() => true, () => false)
-    if (draft) {
-      acceptWorkspaceRevision(result.draftRevision)
-      activeHistoryId.value = result.entry.id
-      setEditorBasis(result.entry.id, result.schemeRevision)
-      lastPersistedDraft = cloneDraftAsPlainJson({ ...draft, loadedSchemeId: result.entry.id, loadedSchemeRevision: result.schemeRevision })
-      if (draft.panelState) lastSavedPanelState = cloneDraftAsPlainJson(draft.panelState)
-    }
-    const message = !refreshed ? '已保存，但目录刷新失败，请点「刷新目录」' : keepPageEdits
-      ? `已用上次确认的配置覆盖「${pending.view.name}」；当前编辑保持不变`
-      : `已用当前配置覆盖「${pending.view.name}」`
-    historyMessage.value = message
-    return { ok: true, message }
-  } catch (error) {
-    if (error instanceof CalculatorV4WriteRejectedError && error.reason === 'scheme-missing') {
+  return runWorkspaceChange(async () => {
+    const pending = schemeSaveConflict.value
+    if (!pending) return { ok: false, message: '没有待重试的覆盖' }
+    if (!pending.confirmed) return { ok: false, message: '请先重新读取并核对方案名称、目录和版本。' }
+    const liveDraft = captureWorkingDraft()
+    const frozen = pending.v4Draft
+    const keepPageEdits = !liveDraft || !frozen || workspaceEpoch !== frozen.epoch
+      || JSON.stringify({ ...liveDraft, savedAt: 0 }) !== JSON.stringify({ ...frozen.draft, savedAt: 0 })
+    const draft = keepPageEdits || !frozen ? undefined : cloneDraftAsPlainJson(frozen.draft)
+    try {
+      const result = await overwriteCatalogSchemeV4({
+        schemeId: pending.view.id,
+        entry: cloneDraftAsPlainJson(pending.candidate),
+        expectedSchemeRevision: pending.expectedRevision,
+        expected: pending.confirmed,
+        makeCurrent: Boolean(draft),
+        ...(draft && frozen ? { expectedDraftRevision: savedDraftRevision } : {}),
+      })
       schemeSaveConflict.value = null
-      await refreshCatalogSnapshot()
-      const message = `「${pending.view.name}」已不在方案库中，本次编辑仍保留在当前页面。`
+      const refreshed = await refreshCatalogSnapshot(true).then(() => true, () => false)
+      if (draft) {
+        acceptWorkspaceRevision(result.draftRevision)
+        activeHistoryId.value = result.entry.id
+        setEditorBasis(result.entry.id, result.schemeRevision)
+        lastPersistedDraft = cloneDraftAsPlainJson({ ...draft, loadedSchemeId: result.entry.id, loadedSchemeRevision: result.schemeRevision })
+        if (draft.panelState) lastSavedPanelState = cloneDraftAsPlainJson(draft.panelState)
+      }
+      const message = !refreshed ? '已保存，但目录刷新失败，请点「刷新目录」' : keepPageEdits
+        ? `已用上次确认的配置覆盖「${pending.view.name}」；当前编辑保持不变`
+        : `已用当前配置覆盖「${pending.view.name}」`
       historyMessage.value = message
-      return { ok: false, message }
+      return { ok: true, message }
+    } catch (error) {
+      if (error instanceof CalculatorV4WriteRejectedError && error.reason === 'scheme-missing') {
+        schemeSaveConflict.value = null
+        await refreshCatalogSnapshot()
+        const message = `「${pending.view.name}」已不在方案库中，本次编辑仍保留在当前页面。`
+        historyMessage.value = message
+        return { ok: false, message }
+      }
+      return applySchemeConflict(
+        pending.view.id,
+        pending.view.name,
+        pending.expectedRevision,
+        pending.candidate,
+        error,
+        frozen,
+      )
     }
-    return applySchemeConflict(
-      pending.view.id,
-      pending.view.name,
-      pending.expectedRevision,
-      pending.candidate,
-      error,
-      frozen,
-    )
-  }
+  })
 }
 
 /** 导入和取用时只传官方预设，目标方案自带自建定义 */
@@ -3032,43 +3062,36 @@ async function applyEmptySchemeState(): Promise<void> {
 }
 
 async function resetPageSchemeConfig(): Promise<SchemeSaveOutcome> {
-  if (!draftHydrated || draftSavePaused) {
-    return { ok: false, message: draftSaveWarning.value || '草稿尚未就绪' }
-  }
-  // 清空当前编辑也走同一草稿写入闸门：先作废旧页面捕获，等在途事务结束再应用空白状态。
-  pauseDraftWrites()
-  await waitForDraftWrites()
-  cancelPendingDraftSaves()
-  const previousDraft = captureWorkingDraft()
-  const previousActiveId = activeHistoryId.value
-  try {
-    await applyEmptySchemeState()
-    const draft = captureWorkingDraft()
-    if (draft) {
-      draft.loadedSchemeId = ''
-      delete draft.loadedSchemeRevision
+  return runWorkspaceChange(async () => {
+    const previousDraft = captureDraftForPersistence()
+    const previousActiveId = activeHistoryId.value
+    try {
+      await applyEmptySchemeState()
+      const draft = captureWorkingDraft()
+      if (draft) {
+        draft.loadedSchemeId = ''
+        delete draft.loadedSchemeRevision
+      }
+      const result = await selectCatalogSchemeV4({
+        schemeId: null,
+        expectedDraftRevision: savedDraftRevision,
+      })
+      acceptWorkspaceRevision(result.draftRevision)
+      if (draft) lastPersistedDraft = cloneDraftAsPlainJson(draft)
+      lastSavedPanelState = draft?.panelState ?? null
+      comparisonSession.value++
+      activeHistoryId.value = ''
+      setEditorBasis('', null)
+      await refreshCatalogSnapshot()
+      return { ok: true, message: '已清空当前页面配置' }
+    } catch (error) {
+      if (previousDraft) await applyWorkingState({ ...previousDraft })
+      activeHistoryId.value = previousActiveId
+      const message = `清空当前方案引用失败：${describeStorageFailure(error)}`
+      historyMessage.value = message
+      return { ok: false, message }
     }
-    const result = await selectCatalogSchemeV4({
-      schemeId: null,
-      expectedDraftRevision: savedDraftRevision,
-    })
-    acceptWorkspaceRevision(result.draftRevision)
-    if (draft) lastPersistedDraft = cloneDraftAsPlainJson(draft)
-    lastSavedPanelState = draft?.panelState ?? null
-    comparisonSession.value++
-    activeHistoryId.value = ''
-    setEditorBasis('', null)
-    await refreshCatalogSnapshot()
-    resumeDraftWrites()
-    return { ok: true, message: '已清空当前页面配置' }
-  } catch (error) {
-    if (previousDraft) await applyWorkingState({ ...previousDraft })
-    activeHistoryId.value = previousActiveId
-    const message = `清空当前方案引用失败：${describeStorageFailure(error)}`
-    historyMessage.value = message
-    resumeDraftWrites()
-    return { ok: false, message }
-  }
+  })
 }
 
 /** 已提交的替换/预设只重读原子快照；不会再次写入，也不会把较新的草稿改回预设。 */
@@ -3098,9 +3121,7 @@ async function restoreCommittedSchemePack(): Promise<SchemePackOutcome> {
         await applyEmptySchemeState()
         if (outcome.kind === 'shared') notice = '当前没有可恢复的草稿，未重新创建预设。'
       }
-      savedDraftRevision = live.draftRevision
-      draftSaveConflict.value = null
-      draftSaveWarning.value = ''
+      acceptWorkspaceRevision(live.draftRevision)
       lastPersistedDraft = captureWorkingDraft()
       if (lastPersistedDraft?.panelState) lastSavedPanelState = lastPersistedDraft.panelState
     }
@@ -3128,14 +3149,16 @@ async function executeSchemePackAction(
     return { ok: false, message: '上次存档已更新，请先重试读取', kind: action.kind, conflict: true }
   }
   const replacesWorkspace = action.kind === 'shared' || action.mode !== 'merge'
-  if (replacesWorkspace && (draftSavePaused || !draftHydrated)) {
-    return { ok: false, message: draftSaveWarning.value || '草稿尚未就绪', kind: action.kind }
-  }
-  if (replacesWorkspace) pauseDraftWrites()
-  let expected = expectedOverride ?? pageSeenPackExpected()
+  const commit = () => commitSchemePackAction(action, expectedOverride)
+  return replacesWorkspace ? runWorkspaceChange(commit) : commit()
+}
+
+async function commitSchemePackAction(
+  action: PendingSchemePackAction,
+  expectedOverride?: ExpectedStorageVersions,
+): Promise<SchemePackOutcome> {
+  const expected = expectedOverride ?? pageSeenPackExpected()
   try {
-    if (replacesWorkspace) await waitForDraftWrites()
-    if (!expectedOverride) expected = pageSeenPackExpected()
     if (action.kind === 'import') {
       const report = await importDamageCalcHistoryIntoStorage(action.json ?? '', {
         mode: action.mode,
@@ -3145,11 +3168,10 @@ async function executeSchemePackAction(
       if (report.errors.length) {
         if (report.quarantinedCount) await refreshCatalogSnapshot()
         clearSchemePackState()
-        if (replacesWorkspace) resumeDraftWrites()
         return { ok: false, report, kind: 'import', message: report.errors.join('；') }
       }
       clearSchemePackState()
-      committedSchemePack.value = { outcome: { ok: true, report, kind: 'import' }, restoreTarget: replacesWorkspace }
+      committedSchemePack.value = { outcome: { ok: true, report, kind: 'import' }, restoreTarget: action.mode !== 'merge' }
     } else {
       const report = await useSharedSchemeIntoStorage(action.preset as SharedSchemeDoc, {
         ...presetsForPack(),
@@ -3164,13 +3186,11 @@ async function executeSchemePackAction(
       }
       clearSchemePackState()
       if (report.errors.length) {
-        if (replacesWorkspace) resumeDraftWrites()
         return { ...outcome, message: report.errors.join('；') }
       }
       committedSchemePack.value = { outcome, restoreTarget: true }
     }
   } catch (error) {
-    if (replacesWorkspace) resumeDraftWrites()
     if (error instanceof StorageVersionConflictError) {
       pendingSchemePackAction.value = { ...action, expected: packConflictExpected(expected, error) }
       const message = describePackConflict(error, action)

@@ -298,13 +298,15 @@ await check('草稿正文不可读时导出、预览、合并和覆盖仍可用'
   const db=await new Promise(resolve=>{const r=factory.open(databaseName);r.onsuccess=()=>resolve(r.result)})
   const prototype=Object.getPrototypeOf(db.transaction('draft').objectStore('draft'))
   const get=prototype.get
+  let denyMeta=true
   try {
     prototype.get=function(key) {
-      if(this.name==='draft' && key!=='meta') throw Error('方案操作读取了草稿正文')
+      if(this.name==='draft' && (key!=='meta' || denyMeta)) throw Error('方案操作读取了草稿正文')
       return get.call(this,key)
     }
     assert.equal(Object.keys(JSON.parse(await exportDamageCalcHistoryFromStorage(options)).schemes).length,1)
     for(const mode of ['merge','replace']){
+      denyMeta=mode==='merge'
       const data=JSON.stringify(pack(mode,400))
       assert.deepEqual((await previewSchemeImport(data,{...options,mode})).errors,[])
       const report=await importDamageCalcHistoryIntoStorage(data,{...options,mode})

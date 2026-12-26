@@ -558,7 +558,7 @@ interface MergedPackPreparationV4 {
  * v4 合并准备：外来条目只按目录/内容匹配本机现有方案，外来 ID 不参与主键或覆盖判断。
  */
 function prepareIncomingMerge(
-  pack: ParsedImportPack, snapshot: Omit<CalculatorStorageSnapshot, 'draft'>,
+  pack: ParsedImportPack, snapshot: SchemeSnapshot,
   source: 'file' | 'upgrade' | { presetId: string },
 ): MergedPackPreparationV4 {
   const directoryPuts: MergedPackPreparationV4['directoryPuts'] = []
@@ -691,8 +691,10 @@ interface ParsedImportPack {
   currentId?: string | null
 }
 
+type SchemeSnapshot = Omit<CalculatorStorageSnapshot, 'draft' | 'draftRevision'> & { draftRevision?: number }
+
 function packExpectedVersions(
-  snapshot: Omit<CalculatorStorageSnapshot, 'draft'>,
+  snapshot: SchemeSnapshot,
   explicit: ExpectedStorageVersions | undefined,
   checksDraft: boolean,
 ): ExpectedStorageVersions {
@@ -802,9 +804,9 @@ async function runSchemeImport(
   const issue = schemePackFormatError(root)
   if (issue) return emptyImportResult([issue], mode)
   const storage = options.storage ?? getDefaultCalculatorStorage()
-  const snapshot = await storage.readSchemeSnapshot()
-  const presetSkills = options.presetSkills ?? storage.presetSkillsForExport()
   const checksDraft = mode === 'replace' || !!options.transformBatch
+  const snapshot = await storage.readSchemeSnapshot({ checkRevision: checksDraft })
+  const presetSkills = options.presetSkills ?? storage.presetSkillsForExport()
   if ((preview || options.expected?.presetSnapshot !== undefined) && options.expected) {
     const seen = options.expected
     if (seen.storeRevision != null && seen.storeRevision !== snapshot.storeRevision)
@@ -900,7 +902,7 @@ async function useSharedSchemeIntoStorageV4(input: {
   preset: SharedSchemePackInput
   pack: ParsedImportPack
   storage: CalculatorStorage
-  snapshot: Omit<CalculatorStorageSnapshot, 'draft'>
+  snapshot: SchemeSnapshot
   options: DamageCalcHistorySharedSchemeOptions
 }): Promise<DamageCalcHistorySharedSchemeResult> {
   const { preset, pack, storage, snapshot, options } = input
@@ -979,6 +981,6 @@ export async function useSharedSchemeIntoStorage(
   const storage = options.storage ?? getDefaultCalculatorStorage()
   const pack = prepareImportPack(data, 'merge', options.presetSkills ?? storage.presetSkillsForExport(), true)
   if ('error' in pack) return { ...pack.error, reusedExisting: false }
-  const snapshot = await storage.readSchemeSnapshot()
+  const snapshot = await storage.readSchemeSnapshot({ checkRevision: true })
   return useSharedSchemeIntoStorageV4({ preset, pack, storage, snapshot, options })
 }

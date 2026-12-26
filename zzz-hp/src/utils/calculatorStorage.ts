@@ -166,6 +166,8 @@ interface DraftSlotsRecord {
 }
 
 interface DraftMetaRecord {
+  /** 删除来源后，正文仍可恢复，但不得按原编号重新关联。 */
+  detached?: true
   part: typeof DRAFT_META_PART
   savedAt: number
   revision: number
@@ -359,7 +361,7 @@ function assembleDraft(
     if (!(error instanceof Error) || error instanceof TypeError || error instanceof DOMException) throw error
     throw new InvalidDraftError(error.message, [bodyRecord, slotsRecord, metaRecord].filter(Boolean), metaRecord?.revision ?? 0)
   }
-  return inspectStoredFlows(draft)
+  return inspectStoredFlows(metaRecord?.detached ? withDraftSchemeBasis(draft, '') : draft)
 }
 
 class InvalidDraftError extends Error {
@@ -462,7 +464,7 @@ async function projectedDirectories(tx: IDBTransaction) {
 async function collectVersionConflicts(
   tx: IDBTransaction,
   expected: ExpectedStorageVersions | undefined,
-  state: { storeRevision: number; draftRevision: number },
+  state: { storeRevision: number },
 ): Promise<StorageVersionConflictDetail[]> {
   if (!expected) return []
   const conflicts: StorageVersionConflictDetail[] = []
@@ -474,12 +476,13 @@ async function collectVersionConflicts(
       actual: state.storeRevision,
     })
   }
-  if (expected.draftRevision != null && expected.draftRevision !== state.draftRevision) {
+  const draftRevision = expected.draftRevision == null ? undefined : await readDraftRevision(tx)
+  if (draftRevision != null && expected.draftRevision != null && expected.draftRevision !== draftRevision) {
     conflicts.push({
       scope: 'draft',
       key: '',
       expected: expected.draftRevision,
-      actual: state.draftRevision,
+      actual: draftRevision,
     })
   }
   for (const item of expected.locations ?? []) {
@@ -552,7 +555,8 @@ function writeDraftRecords(
       store.delete(DRAFT_SLOTS_PART)
     }
   }
-  store.put({ part: DRAFT_META_PART, savedAt, revision } satisfies DraftMetaRecord)
+  const detached = writeMode === 'slots-only' && !previousDraft?.loadedSchemeId
+  store.put({ part: DRAFT_META_PART, savedAt, revision, ...(detached ? { detached: true as const } : {}) } satisfies DraftMetaRecord)
   return { savedAt, revision }
 }
 
@@ -579,12 +583,11 @@ async function unlinkDraftSource(tx: IDBTransaction, ids: Set<string>): Promise<
   const record = await requestToPromise(store.get(DRAFT_BODY_PART)) as DraftBodyRecord | undefined
   const schemeId = record?.body?.loadedSchemeId
   if (!record || !schemeId || !ids.has(schemeId)) return
-  const previousDraftRevision = await readDraftRevision(tx)
+  const meta = await requestToPromise(store.get(DRAFT_META_PART)) as DraftMetaRecord | undefined
+  if (meta?.detached) return
+  const previousDraftRevision = meta?.revision ?? 0
   const draftRevision = nextRevision(previousDraftRevision)
-  record.body.loadedSchemeId = ''
-  delete record.body.loadedSchemeRevision
-  store.put(record)
-  store.put({ part: DRAFT_META_PART, savedAt: Date.now(), revision: draftRevision } satisfies DraftMetaRecord)
+  store.put({ part: DRAFT_META_PART, savedAt: meta?.savedAt ?? Date.now(), revision: draftRevision, detached: true } satisfies DraftMetaRecord)
   return { schemeId, previousDraftRevision, draftRevision }
 }
 
@@ -915,7 +918,7 @@ function createSchemeInV4Transaction(
       throw new CalculatorV4WriteRejectedError('invalid-location', '新建方案缺少名称，未写入')
     }
     if (input.expected) throwIfConflicts(await collectVersionConflicts(tx, input.expected, {
-      storeRevision: await readStoreRevision(tx), draftRevision: await readDraftRevision(tx),
+      storeRevision: await readStoreRevision(tx),
     }))
     for (const expected of input.expectedFolderRevisions ?? []) {
       assertV4ExpectedFolderRevision(
@@ -1019,7 +1022,7 @@ function overwriteSchemeInV4Transaction(
       throwV4SchemeRevisionConflict(input.schemeId, input.expectedSchemeRevision, existing.revision)
     }
     if (input.expected) throwIfConflicts(await collectVersionConflicts(tx, input.expected, {
-      storeRevision: await readStoreRevision(tx), draftRevision: await readDraftRevision(tx),
+      storeRevision: await readStoreRevision(tx),
     }))
     for (const expected of input.expectedFolderRevisions ?? []) {
       assertV4ExpectedFolderRevision(
@@ -1246,7 +1249,7 @@ export interface CatalogDraftUnlink {
 
 export interface CalculatorV4BatchCommitResult {
   storeRevision: number
-  draftRevision: number
+  draftRevision?: number
   directoryIds: Record<string, string>
   created: CalculatorV4BatchCreatedScheme[]
   updated: CalculatorV4BatchUpdatedScheme[]
@@ -1264,9 +1267,6 @@ function commitV4IdentityBatchInTransaction(
 ): Promise<CalculatorV4BatchCommitResult> {
   return (async () => {
     const storeRevision = await readStoreRevision(tx)
-    const draftRead = input.draft?.draft
-      ? await readDraftRecords(tx)
-      : { revision: await readDraftRevision(tx), draft: null }
     const guards = input.expected
     if (guards?.storeRevision == null) {
       const protectedIds = new Set(guards?.locations?.filter(row => row.kind === 'scheme').map(row => row.id))
@@ -1286,14 +1286,13 @@ function commitV4IdentityBatchInTransaction(
     throwIfConflicts(
       await collectVersionConflicts(tx, input.expected, {
         storeRevision,
-        draftRevision: draftRead.revision,
       }),
     )
     if (!input.createSchemes?.length && !input.updateSchemes?.length && !input.deleteSchemes?.length &&
         !input.directories?.put?.length && !input.directories?.delete?.length && !input.relocateSchemes?.length &&
         !input.draft && input.currentSchemeId === undefined && !input.currentSchemeClientKey &&
         !input.upgradeArchive && !input.quarantine?.length) {
-      return { storeRevision, draftRevision: draftRead.revision, created: [], updated: [], deleted: [], folderRevisions: {}, directoryIds: {} }
+      return { storeRevision, draftRevision: input.expected?.draftRevision, created: [], updated: [], deleted: [], folderRevisions: {}, directoryIds: {} }
     }
     const nextStoreRevision = storeRevision + 1
     const folderRevisions: Record<string, number> = {}
@@ -1502,10 +1501,11 @@ function commitV4IdentityBatchInTransaction(
       await bump(folder, record.entry.savedAt)
       created.push({ clientKey: item.clientKey, entry: record.entry, schemeRevision: record.revision })
     }
-    let draftRevision = draftRead.revision
+    let draftRevision = input.expected?.draftRevision
     let draftSchemeUnlinked = false
     let draftUnlink: CatalogDraftUnlink | undefined
     if (input.draft) {
+      const draftRead = input.draft.draft ? await readDraftRecords(tx) : { revision: await readDraftRevision(tx), draft: null }
       draftRevision = nextRevision(draftRead.revision)
       if (input.draft.draft === null) {
         clearDraftRecords(tx, draftRevision)
@@ -2020,17 +2020,22 @@ export class CalculatorStorage {
     return repaired
   }
 
-  /** 方案操作只查看工作区版本和有无草稿，不读取编辑内容。 */
-  async readSchemeSnapshot(options?: { checkDraftPresence: boolean }) {
-    const { draft: _draft, ...snapshot } = await this.readSnapshot(false, options?.checkDraftPresence)
-    return snapshot
+  /** 纯目录与方案操作不读取工作区。只有需要替换或升级时才核对版本。 */
+  async readSchemeSnapshot(options?: { checkDraftPresence?: boolean; checkRevision?: boolean }) {
+    return this.readSnapshot(async tx => ({
+      draftRevision: options?.checkRevision || options?.checkDraftPresence ? await readDraftRevision(tx) : undefined,
+      hasDraft: options?.checkDraftPresence ? await hasDraftContent(tx) : undefined,
+    }))
   }
 
   async readFullSnapshot(): Promise<CalculatorStorageSnapshot> {
-    return this.readSnapshot(true)
+    return this.readSnapshot(async tx => {
+      const { draft, revision } = await readDraftRecords(tx)
+      return { draft, draftRevision: revision }
+    })
   }
 
-  private async readSnapshot(includeDraft: boolean, checkDraftPresence = false): Promise<CalculatorStorageSnapshot & { hasDraft?: boolean }> {
+  private async readSnapshot<T extends object>(workspace: (tx: IDBTransaction) => Promise<T>) {
     return this.readWithQuarantine(ALL_STORAGE_STORES, async (tx, isolate) => {
       const [schemeRecords, listRecords, directoryRecords] =
         await Promise.all([
@@ -2038,10 +2043,10 @@ export class CalculatorStorage {
         ])
       if (!isolate && schemeRecords.some(storedSchemeReason)) return null
       const isolated = isolate ? await isolateDamagedStoredSchemes(tx, schemeRecords) : new Set<string>()
-      const [storeRevision, currentSchemeId, draftRead] = await Promise.all([
+      const [storeRevision, currentSchemeId, workspaceState] = await Promise.all([
         readStoreRevision(tx),
         readCurrentSchemeId(tx),
-        includeDraft ? readDraftRecords(tx) : readDraftRevision(tx).then(revision => ({ revision, draft: null })),
+        workspace(tx),
       ])
       const dirs: Record<string, SchemeFolderMeta> = {}
       for (const record of directoryRecords) {
@@ -2057,9 +2062,7 @@ export class CalculatorStorage {
         schemeList: listRecords.filter((record) => !isolated.has(record.id)),
         directories: dirs,
         currentSchemeId,
-        draft: draftRead.draft,
-        ...(checkDraftPresence ? { hasDraft: await hasDraftContent(tx) } : {}),
-        draftRevision: draftRead.revision,
+        ...workspaceState,
         storeRevision,
       }
     })

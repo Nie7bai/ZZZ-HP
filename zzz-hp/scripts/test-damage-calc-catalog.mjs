@@ -540,7 +540,7 @@ console.log('[R4] v4 目录操作保留 UUID；只在真实删除时原子解绑
   const originalPut = IDBObjectStore.prototype.put
   let injected = false
   IDBObjectStore.prototype.put = function (value, ...args) {
-    if (this.name === 'draft' && value.part === 'body') {
+    if (this.name === 'draft' && value.part === 'meta' && value.detached) {
       injected = true
       throw new Error('注入草稿解绑写失败')
     }

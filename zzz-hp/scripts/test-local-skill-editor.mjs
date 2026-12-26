@@ -1,6 +1,6 @@
 // 在 zzz-hp 运行 vite-node scripts/test-local-skill-editor.mjs
 import assert from 'node:assert/strict'
-import { IDBFactory } from 'fake-indexeddb'
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 import { createPinia, disposePinia } from 'pinia'
 import { nextTick } from 'vue'
 import { mountVueSetup, loadVueSetupImports } from './_vueSetupHarness.mjs'
@@ -144,7 +144,8 @@ try {
   const secondId = b.created[0].entry.id
   page = mountVueSetup(pageUrl, {
     plugins: [pinia], imports: pageImports,
-    expose: ['restoreWorkingState', 'loadHistoryEntry', 'resetPageSchemeConfig', 'hits', 'captureWorkingDraft',
+    expose: ['onCatalogItemsDeleted', 'saveHistoryEntry', 'overwriteHistoryEntry', 'catalogSnapshot', 'refreshCatalogSnapshot',
+      'retrySchemeSaveConflict', 'reloadSchemeSaveConflict', 'restoreWorkingState', 'loadHistoryEntry', 'resetPageSchemeConfig', 'hits', 'captureWorkingDraft',
       'captureSchemeEntry', 'persistWorkingDraftNow', 'panelCalcSectionRef', 'draftSaveWarning', 'activeHistoryId'],
   })
   const model = page.vm
@@ -220,6 +221,92 @@ try {
   await storage.saveWorkingDraftV4({expectedDraftRevision:clearedDraft.revision, draft:different})
   await model.restoreWorkingState()
   check('N3 换方案后不能借上一份草稿的面板', model.draftSaveWarning.includes('缺少面板'), true)
+
+  const recovered = await model.loadHistoryEntry(savedId)
+  check('N3 不完整草稿不阻止明确加载健康方案', recovered.ok, true)
+  if (!recovered.ok) {
+    await storage.saveWorkingDraftV4({draft: baseline, expectedDraftRevision:(await storage.readVersion()).draftRevision})
+    await model.restoreWorkingState()
+  }
+  await model.refreshCatalogSnapshot()
+  const editing = mult => store.upsertCustomSkillDoc({...edited, baseMult:mult})
+  const startSave = async mult => {
+    editing(mult)
+    const pending = model.persistWorkingDraftNow()
+    await Promise.resolve()
+    return {pending}
+  }
+  const firstWrite = await startSave(500)
+  editing(900)
+  const overwritten = await model.overwriteHistoryEntry(savedId)
+  await firstWrite.pending
+  check('N1 本页在途写入与覆盖不会发生版本冲突', overwritten.ok, true)
+  if (!overwritten.ok) {
+    await model.reloadSchemeSaveConflict()
+    await model.retrySchemeSaveConflict()
+  }
+  await model.restoreWorkingState()
+  check('N2 覆盖成功后重开不恢复较旧编辑', model.hits[0]?.skill.baseMult, 900)
+  await model.loadHistoryEntry(savedId)
+  const secondWrite = await startSave(600)
+  const created = await model.saveHistoryEntry({name:'新副本',folder:'',expected:{},
+    expectedFolderRevision:model.catalogSnapshot.folderRevisions['']})
+  await secondWrite.pending
+  check('N1 另存也等待本页在途写入', created.ok, true)
+
+  await model.loadHistoryEntry(savedId)
+  const record = await storage.readScheme(savedId)
+  await storage.overwriteSchemeV4({schemeId:savedId, entry:record.entry,expectedSchemeRevision:record.revision})
+  editing(750)
+  check('真实正文冲突仍须确认', (await model.overwriteHistoryEntry(savedId)).ok, false)
+  await model.persistWorkingDraftNow()
+  await model.reloadSchemeSaveConflict()
+  check('确认后覆盖成功', (await model.retrySchemeSaveConflict()).ok, true)
+  check('N2 重试成功也须作废本页旧草稿', (await storage.readWorkingDraft()).draft, null)
+  await model.restoreWorkingState()
+  check('N2 重试后下一次正常覆盖', (await model.overwriteHistoryEntry(savedId)).ok, true)
+
+  const latest = await storage.readScheme(savedId)
+  await storage.overwriteSchemeV4({schemeId:savedId,entry:latest.entry,expectedSchemeRevision:latest.revision})
+  editing(700)
+  check('N2 第二次正文冲突', (await model.overwriteHistoryEntry(savedId)).ok, false)
+  editing(800)
+  await model.persistWorkingDraftNow()
+  await model.reloadSchemeSaveConflict()
+  check('N2 继续编辑后允许确认之前的正文', (await model.retrySchemeSaveConflict()).ok, true)
+  const later = await storage.readRestoreSnapshot()
+  check('N2 重试只提交确认内容，保留后续编辑',
+    [later.scheme.customSkills[0].baseMult,later.draft?.customSkills[0].baseMult],[700,800])
+  await model.restoreWorkingState()
+  check('N2 重开恢复后续编辑', model.hits[0]?.skill.baseMult, 800)
+
+  await model.loadHistoryEntry(secondId)
+  editing(700)
+  await model.persistWorkingDraftNow()
+  const {deleteCatalogItems}=await import('@/utils/damageCalcCatalog')
+  const put=IDBObjectStore.prototype.put
+  try {
+    IDBObjectStore.prototype.put=function(...args) {
+      if(this.name==='draft' && args[0].part==='body') throw Error('draft quota')
+      return put.apply(this,args)
+    }
+    const deleted=await deleteCatalogItems({storage,targets:[{kind:'scheme',id:secondId}]}).catch(()=>null)
+    check('N5 删除不重写草稿正文', Boolean(deleted), true)
+    if (deleted) model.onCatalogItemsDeleted(deleted.deletedSchemeIds, deleted.draftUnlink)
+    const retained=await storage.readWorkingDraft()
+    check('N5 仅解除关联', [retained.draft.loadedSchemeId,retained.draft.customSkills[0].baseMult],['',700])
+    await storage.saveWorkingDraftV4({draft:retained.draft, expectedDraftRevision:retained.revision, writeMode:'slots-only'})
+    storage.close()
+    const reopened = await storage.readRestoreSnapshot()
+    check('N5 只写流程后重开仍然解绑', [reopened.draft.loadedSchemeId, reopened.draft.loadedSchemeRevision], ['',undefined])
+    await model.restoreWorkingState()
+  } finally {IDBObjectStore.prototype.put=put}
+  panel={...panel,extraGains:[{effects:[{effectTemplate:'bad-template'}]}]}
+  await model.persistWorkingDraftNow()
+  const reset=await model.resetPageSchemeConfig().catch(()=>null)
+  check('N4 无法捕获原编辑仍可清空',reset?.ok,true)
+  panel=entry.panelState
+  check('N4 后续操作不被锁死',(await model.resetPageSchemeConfig()).ok,true)
 } finally {
   page?.unmount()
   editor?.unmount()

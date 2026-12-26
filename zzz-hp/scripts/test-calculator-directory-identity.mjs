@@ -414,6 +414,7 @@ for (const version of [1, 2, 3, 4]) {
       refreshCatalogSnapshot: async () => {
         catalogSnapshot.value = await a.readCatalogSnapshot()
       },
+      runWorkspaceChange: operation => operation(),
       captureWorkingDraft: () => null,
       cloneDraftAsPlainJson: structuredClone,
       savedDraftRevision: 1,

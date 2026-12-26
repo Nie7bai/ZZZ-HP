@@ -73,9 +73,9 @@ check('已提交后恢复失败不再提交且暂停旧草稿', /committedScheme
   && /schemePackConflict\.value = \{ message, readOnly: true \}/.test(recovery))
 check('再次提交与重试读取分开', /if \(committedSchemePack\.value\) return restoreCommittedSchemePack\(\)/.test(page)
   && /packConflict\.readOnly \? '重试读取' : '再次提交'/.test(section))
-check('恢复只采用同一快照版本，不另写草稿', /savedDraftRevision = live\.draftRevision/.test(recovery) && !/persistWorkingDraftNow\(/.test(recovery)
+check('恢复只采用同一快照版本，不另写草稿', /acceptWorkspaceRevision\(live\.draftRevision\)/.test(recovery) && !/persistWorkingDraftNow\(/.test(recovery)
   && /await getDefaultCalculatorStorage\(\)\.readRestoreSnapshot\(\)/.test(recovery))
-check('提交前失败释放挂起', /} catch \(error\) \{\s+if \(replacesWorkspace\) resumeDraftWrites\(\)/.test(page))
+check('\u5de5\u4f5c\u533a\u5199\u5165\u7edf\u4e00\u91ca\u653e\u6302\u8d77', /finally \{\s+workspaceBusy = false\s+resumeDraftWrites\(\)/.test(page))
 check(
   '共用方案不重复提交选中项',
   !/setCatalogCurrentSchemeId\(\{ currentSchemeId: shared\.loadedId/.test(page),
@@ -255,6 +255,7 @@ async function playCommittedRecovery({ kind, retry, draftRevision, currentScheme
     {
       committedSchemePack, committedSchemePackBusy: { value: false }, activeHistoryId, comparisonSession,
       historyMessage: { value: '' }, schemePackConflict: { value: null },
+      acceptWorkspaceRevision: () => {},
       savedDraftRevision: 0, savedDraftStoreRevision: null, lastPersistedDraft: null, lastSavedPanelState: null,
       draftSaveConflict: { value: null }, draftSaveWarning: { value: '' },
       refreshCatalogSnapshot: async () => {},
