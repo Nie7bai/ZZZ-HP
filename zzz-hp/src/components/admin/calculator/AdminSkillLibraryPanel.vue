@@ -30,7 +30,7 @@ import { PUBLIC_ANOMALY_ELEMENTS } from '@/utils/publicAnomalySkills'
 import { AGENT_ELEMENTS } from '@/constants/agentElements'
 import { skillNeedsDualAgents } from '@/utils/resolvedHit'
 
-import { isCustomSkillGroup, sortSkillGroupMembers } from '@/utils/skillGroup'
+import { sortSkillGroupMembers } from '@/utils/skillGroup'
 import { SKILL_TYPE_OPTIONS } from '@/utils/skillTypes'
 import { SKILL_MULTIPLIER_MODE_LABELS, skillEventMultiplierSource } from '@/utils/skillMultiplierDisplay'
 import { SKILL_TALENT_LEVEL_KEYS, SKILL_TALENT_LEVEL_LABELS } from '@/utils/skillTalentLevels'
@@ -44,11 +44,7 @@ import {
 } from '@shared/skillDefinition.js'
 
 const store = useCalculatorBuffStore()
-const { agents, presetSkills, localArchiveStatus, localArchiveError } = storeToRefs(store)
-const presetSkillGroups = computed(() =>
-  store.skillGroups.filter((item) => !isCustomSkillGroup(item)),
-)
-
+const { agents, presetSkills, presetSkillGroups, localArchiveStatus, localArchiveError } = storeToRefs(store)
 onMounted(() => {
   // 管理端独立于计算页启动；自建目录尚未 ready 时接 P4A1 的统一初始化入口。
   if (store.localArchiveStatus === 'waiting') void store.initializeLocalArchive()
