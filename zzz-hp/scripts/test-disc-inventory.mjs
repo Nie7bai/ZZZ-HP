@@ -131,4 +131,24 @@ try {
   IDBObjectStore.prototype.put = prev
 }
 assert.deepEqual(await a.read(), next)
+// 标签外层可选字段：读写、导入导出往返、非法拦截、冲突校验、锁定保护及与方案快照隔离
+const tagged = { piece: { ...piece, id: 'tagged-1' }, locked: false, tag: '扫盘' }
+const taggedSaved = await a.save(next.revision, mergeInventory(next.items, [tagged]).items)
+assert.equal(taggedSaved.items.find((x) => x.piece.id === 'tagged-1')?.tag, '扫盘')
+const taggedPack = encodeInventory(taggedSaved.items)
+assert.deepEqual(decodeInventory(taggedPack), taggedSaved.items)
+assert.equal('tag' in equipDisc(build, tagged.piece).pieces[0], false)
+assert.throws(() => mergeInventory([], [{ ...tagged, tag: '' }]))
+assert.throws(() => mergeInventory([], [{ ...tagged, tag: '   ' }]))
+assert.throws(() => mergeInventory([], [{ ...tagged, tag: '一二三四五六七八九十一二三四五六七八九十一' }]))
+assert.throws(() => mergeInventory([], [{ ...tagged, tag: 123 }]))
+assert.throws(() => mergeInventory(taggedSaved.items, [{ ...tagged, tag: '自定义' }]))
+const lockedTagged = changeInventory(taggedSaved.items, 'tagged-1', { ...tagged, locked: true })
+assert.throws(() => changeInventory(lockedTagged, 'tagged-1', { ...tagged, locked: true, tag: '改标' }), /解锁/)
+const unlockedTagged = changeInventory(lockedTagged, 'tagged-1', { ...tagged, locked: false })
+const renamedTagged = changeInventory(unlockedTagged, 'tagged-1', { ...tagged, locked: false, tag: '雅专属' })
+assert.equal(renamedTagged.find((x) => x.piece.id === 'tagged-1')?.tag, '雅专属')
+const clearedItem = { piece: tagged.piece, locked: false }
+const clearedTagged = changeInventory(renamedTagged, 'tagged-1', clearedItem)
+assert.equal(clearedTagged.find((x) => x.piece.id === 'tagged-1')?.tag, undefined)
 console.log('inventory OK', trial)

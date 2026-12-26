@@ -5,6 +5,7 @@ export interface InventoryItem {
   piece: DriveDiscPiece
   locked: boolean
   source?: { provider: string; externalId: string }
+  tag?: string
 }
 export interface InventorySnapshot {
   revision: number
@@ -45,6 +46,9 @@ function sourceKey(item: InventoryItem) {
 function onlyKeys(obj: object, keys: string[]) {
   return Object.keys(obj).every((k) => keys.includes(k))
 }
+function normalizeTag(tag: unknown) {
+  return typeof tag === 'string' ? tag.trim() : ''
+}
 function validate(items: InventoryItem[]) {
   if (!Array.isArray(items)) throw Error('库存列表格式错误')
   const ids = new Set<string>(),
@@ -55,8 +59,10 @@ function validate(items: InventoryItem[]) {
     if (
       !p ||
       typeof item.locked !== 'boolean' ||
-      !onlyKeys(item, ['piece', 'locked', 'source']) ||
+      !onlyKeys(item, ['piece', 'locked', 'source', 'tag']) ||
       !onlyKeys(p, ['id', 'setId', 'slot', 'level', 'rank', 'main', 'mainValue', 'element', 'subs']) ||
+      (item.tag !== undefined &&
+        (typeof item.tag !== 'string' || !item.tag.trim() || item.tag.trim().length > 20)) ||
       (item.source !== undefined &&
         (!item.source ||
           !onlyKeys(item.source, ['provider', 'externalId']) ||
@@ -87,7 +93,8 @@ export function mergeInventory(items: InventoryItem[], incoming: InventoryItem[]
       if (
         discSignature(known.piece) !== signature ||
         known.locked !== item.locked ||
-        sourceKey(known) !== sourceKey(item)
+        sourceKey(known) !== sourceKey(item) ||
+        normalizeTag(known.tag) !== normalizeTag(item.tag)
       )
         throw Error('ID ' + item.piece.id + ' 与库存内容冲突，未写入。请核对原盘和文件。')
       continue
@@ -109,7 +116,12 @@ export function changeInventory(items: InventoryItem[], id: string, next: Invent
     (next.piece.id !== id || next.piece.slot !== old.piece.slot || sourceKey(old) !== sourceKey(next))
   )
     throw Error('不能更改盘的身份、来源或位置')
-  if (old.locked && (!next || discSignature(next.piece) !== discSignature(old.piece)))
+  if (
+    old.locked &&
+    (!next ||
+      discSignature(next.piece) !== discSignature(old.piece) ||
+      normalizeTag(next.tag) !== normalizeTag(old.tag))
+  )
     throw Error('请先解锁')
   const result = next
     ? items.map((item) => (item === old ? next : item))
