@@ -576,6 +576,7 @@ let schemeLoadV4Chain = Promise.resolve()
 /** 版本冲突详情：供「再次提交」只核对当时发现冲突的版本 */
 const draftSaveConflict = ref<StorageVersionConflictDetail[] | null>(null)
 /** 草稿保存异常提示（写失败 / 被别的标签页抢先）—— 绝不静默丢数据 */
+const isolatedDraftNotice = ref('')
 const draftSaveWarning = ref('')
 /** 草稿读取失败：保留当前编辑、暂停写入，等用户修复存储后重试读取 */
 const draftReadFailed = ref(false)
@@ -2451,6 +2452,7 @@ async function performRestoreWorkingState(generation: number): Promise<void> {
   draftReadFailed.value = false
   draftSaveConflict.value = null
   draftSaveWarning.value = ''
+  if (snapshot.isolatedDraftReason) isolatedDraftNotice.value = snapshot.isolatedDraftReason
   savedDraftRevision = snapshot.draftRevision
   lastPersistedDraft = null
   lastSavedPanelState = null
@@ -3571,6 +3573,10 @@ defineExpose({ scrollToSection })
 
 <template>
   <div ref="pageRootRef" class="damage-page">
+    <div v-if="isolatedDraftNotice" class="draft-save-warning" role="alert">
+      <span>工作草稿已隔离（{{ isolatedDraftNotice }}）。可在方案库「已隔离（损坏）」中导出原件。</span>
+      <button type="button" class="draft-save-retry" @click="isolatedDraftNotice = ''">知道了</button>
+    </div>
     <div v-if="draftSaveWarning" class="draft-save-warning" role="alert">
       <span>{{ draftSaveWarning }}</span>
       <template v-if="draftSaveConflict">

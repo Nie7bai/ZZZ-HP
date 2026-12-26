@@ -411,13 +411,21 @@ function boundTargetIds(effect) {
     : concreteTargets(effect)
 }
 
+// 只接受效果本身或 effectTemplate.spec.conditions 上的限制。错层限制不能当作无限制。
+function misplacedTarget(value) {
+  return record(value) && ['skillTargets', 'skillTargetsPendingReview', 'pendingCustomSkillRefs']
+    .some(key => value[key] !== undefined)
+}
+
 export function reviewGainTargets(panel, directory, notices, options = {}) {
   if (panel?.extraGains === undefined) return panel
   if (!Array.isArray(panel.extraGains)) throw new Error('额外增益列表无效')
   const extraGains = panel.extraGains.map((gain, gi) => {
+    if (misplacedTarget(gain) || gain?.effectTemplate !== undefined || misplacedTarget(gain?.conditions)) {
+      throw new Error('额外增益 ' + gi + ' 招式限制必须写在效果内')
+    }
     // 平铺旧条目保留到面板统一提示跳过，不把损坏的目标转换为全局。
-    if (record(gain) && gain.effects === undefined && typeof gain.stat === 'string' &&
-        gain.skillTargets === undefined && !gain.effectTemplate) return gain
+    if (record(gain) && gain.effects === undefined && typeof gain.stat === 'string') return gain
     if (!record(gain) || !Array.isArray(gain.effects)) throw new Error('额外增益格式错误 ' + gi)
     const effects = gain.effects.map((effect, ei) => {
       const where = '额外增益 ' + (gain.name || gi) + ' 效果 ' + (effect?.id || ei)
@@ -426,6 +434,9 @@ export function reviewGainTargets(panel, directory, notices, options = {}) {
       const template = effect.effectTemplate
       if (template !== undefined && !record(template)) fail('模板格式错误')
       if (template?.spec !== undefined && !record(template.spec)) fail('模板规格格式错误')
+      if ([effect.conditions, template, template?.conditions, template?.spec].some(misplacedTarget)) {
+        fail('招式限制位置错误，请使用效果字段或模板规格中的条件')
+      }
       const conditions = template?.spec?.conditions
       const prior = effect.pendingCustomSkillRefs
       if (options.legacyCustomIds && prior !== undefined) fail('增益含旧自建招式引用，请自行核对')
@@ -444,12 +455,8 @@ export function reviewGainTargets(panel, directory, notices, options = {}) {
           if (target.kind !== 'skill') return target
           const id = target.skillId
           ids.add(id)
-          if (!directory) {
-            if (raw.skillSource !== undefined && !['custom', 'preset'].includes(raw.skillSource)) fail('招式来源无效 ' + id)
-            return { ...target, skillSource: raw.skillSource }
-          }
-          const known = directory.available.has(id)
-          const expected = directory.isPreset(id) ? 'preset' : 'custom'
+          const known = directory?.available.has(id)
+          const expected = directory?.isPreset(id) ? 'preset' : 'custom'
           let source = raw.skillSource
           if (options.legacyCustomIds) {
             if (source === 'custom' || (source === undefined && options.legacyCustomIds.has(id))) fail('增益涉及旧自建招式 ' + id + '，请自行重建')
@@ -464,7 +471,9 @@ export function reviewGainTargets(panel, directory, notices, options = {}) {
             missing = true
             return target
           }
-          if (known && source === 'preset' && expected === 'custom') fail('招式来源冲突 ' + id)
+          if (source === 'preset' && (options.localIds?.has(id) || (known && expected === 'custom'))) fail('招式来源冲突 ' + id)
+          // 目录未就绪的草稿仍须校验来源字段，只有存在性留到恢复时判断。
+          if (!directory) return { ...target, skillSource:source }
           if (!known || expected !== source) missing = true
           else if (source === 'custom' && (!wasPending || prior?.some(r => r?.skillId === id))) confirmed.add(id)
           return { ...target, skillSource:source }

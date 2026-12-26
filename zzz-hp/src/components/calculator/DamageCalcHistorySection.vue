@@ -1548,7 +1548,7 @@ defineExpose({
             <template v-else>共 {{ schemeCountTotal }} 个方案</template>
           </span>
           <span v-if="catalogSnapshot?.quarantinedSchemes.length" class="history-summary-status">
-            已隔离 {{ catalogSnapshot.quarantinedSchemes.length }} 条损坏方案
+            已隔离 {{ catalogSnapshot.quarantinedSchemes.length }} 条损坏记录
           </span>
           <span v-if="message" class="history-summary-status">{{ message }}</span>
         </div>
@@ -1656,7 +1656,7 @@ defineExpose({
         </details>
         <details v-if="catalogSnapshot?.quarantinedSchemes.length" class="scheme-quarantine">
           <summary>已隔离（损坏） · {{ catalogSnapshot.quarantinedSchemes.length }} 条</summary>
-          <p>隔离方案只读，不影响其他方案。可导出原始记录和已知依赖，用于离线追溯。</p>
+          <p>隔离的草稿和方案只读，不影响其他方案。可导出原始记录和已知依赖，用于离线追溯。</p>
           <ul>
             <li v-for="item in catalogSnapshot.quarantinedSchemes" :key="item.id">
               <span>

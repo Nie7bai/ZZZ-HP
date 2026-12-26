@@ -175,3 +175,16 @@ test('N2 共用发布拒绝字符串模板，不能由数据库层二次解释',
     panelState: panel({ effectTemplate }),
   }))), {code:'INVALID_SHARED_SCHEME'})
 })
+
+test('共用发布拒绝错层的招式限制和旧组目录', async t => {
+  mockPublication(t)
+  const conditions = { skillTargets: [target('x')] }
+  for (const effectTemplate of [{conditions}, {spec:conditions}]) {
+    await assert.rejects(importSharedSchemes(pack(scheme('错误条件', [skill('x')], {
+      panelState: panel({ effectTemplate }),
+    }))), {code:'INVALID_SHARED_SCHEME'})
+  }
+  const data=pack(scheme('旧目录', [skill('x')]))
+  data.customGroups=[{id:'old'}]
+  await assert.rejects(importSharedSchemes(data))
+})

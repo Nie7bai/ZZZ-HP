@@ -29,11 +29,15 @@ export function retiredExecutionField(value) {
   return ''
 }
 
+function hasGroupDirectory(value) {
+  return 'skillGroups' in value || 'customGroups' in value
+}
+
 /** 只判断整包能否解析，不在这里清洗、丢弃条目或改写追溯原文。 */
 export function schemePackFormatError(data) {
   const issue = schemeVersionIssue(data?.version)
   if (issue) return issue
-  if (isSchemeRecord(data) && ('customSkills' in data || 'skillGroups' in data)) return '新版方案禁止顶层共享招式或技能组'
+  if (isSchemeRecord(data) && ('customSkills' in data || hasGroupDirectory(data))) return '新版方案禁止顶层共享招式或技能组'
   return schemeEnvelopeIssue(data)
 }
 
@@ -141,6 +145,10 @@ function retiredConversionField(value) {
 }
 
 export function selectionStructureIssue(value) {
+  if (hasGroupDirectory(value)) return '新版方案禁止旧组库'
+  if (value.panelState !== undefined && !isSchemeRecord(value.panelState)) return '面板配置格式无效'
+  if (value.slots !== undefined && value.flowVariants !== undefined) return '方案不能同时携带单套与多套流程'
+  if (value.flowVariants === undefined && !validSingleSlots(value.slots)) return '招式流程格式无效'
   if (!validPreparation(value.preparation)) return '准备列表含无效或重复招式'
   const field = retiredConversionField(value)
   if (field) return '含旧字段 ' + field + '，' + INCOMPATIBLE_SCHEME
@@ -156,14 +164,12 @@ export function schemeStructureIssue(value) {
   if (retired) return '含旧字段 ' + retired + '，' + INCOMPATIBLE_SCHEME
   const selectionIssue = selectionStructureIssue(value)
   if (selectionIssue) return selectionIssue
-  if (value.slots !== undefined && value.flowVariants !== undefined) return '方案不能同时携带单套与多套流程'
   if (typeof value.id !== 'string' || typeof value.name !== 'string') return '方案编号或名称格式无效'
   if (!Number.isFinite(value.savedAt)) return '方案保存时间无效'
   if (value.folder != null && typeof value.folder !== 'string') return '方案目录格式无效'
   if (!Array.isArray(value.teamSlots) || invalidObjects(value.teamSlots)) return '队伍槽位格式无效'
   if (!value.teamSlots.every(validSlotDiscs) || !uniqueEquippedDiscs(value.teamSlots)) return '队伍驱动盘配置无效'
-  if (!isSchemeRecord(value.panelState)) return '面板配置格式无效'
-  if (value.flowVariants === undefined && !validSingleSlots(value.slots)) return '招式流程格式无效'
+  if (value.panelState === undefined) return '面板配置格式无效'
   return ''
 }
 
@@ -213,7 +219,7 @@ export function collectRecoveryDependencies(pack, raw) {
 
 /** 只解析一份正文。调用者负责整包路径及目录冲突。 */
 export function localSkillDefinitions(entry, presetSkills = []) {
-  if (!Array.isArray(entry?.customSkills) || 'skillGroups' in entry || 'dependencies' in entry) throw new Error('缺少本方案自建招式列表或含旧组库')
+  if (!Array.isArray(entry?.customSkills) || hasGroupDirectory(entry) || 'dependencies' in entry) throw new Error('缺少本方案自建招式列表或含旧组库')
   const ids = new Set(presetSkills.map(s => s.id))
   return entry.customSkills.map(raw => {
     if (!isSchemeRecord(raw) || raw.source !== 'custom' || raw.ownerGroupId || containsRetiredSkillData(raw)) {

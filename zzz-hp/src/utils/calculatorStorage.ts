@@ -229,6 +229,7 @@ export interface CalculatorCatalogSnapshot {
 
 /** 恢复草稿：草稿、当前方案 ID，以及草稿或当前 ID 引用的方案正文（同一只读事务） */
 export interface RestoreSnapshot {
+  isolatedDraftReason?: string
   draft: DamageCalcWorkingDraft | null
   draftRevision: number
   storeRevision: number
@@ -331,7 +332,7 @@ function splitDraft(draft: DamageCalcWorkingDraft): SplitDraftResult {
   return {
     body: body as WorkingDraftBody,
     savedAt,
-    // 只有明确的数组才算「有 slots」：缺省（含 undefined 自有属性）保持缺省，交给恢复端从命名方案补齐。
+    // 只有明确的数组才算「有 slots」：缺省（含 undefined 自有属性）保持缺省，恢复时须与显式空流程区分。
     slotsPresent: flowVariants !== undefined || Array.isArray(draft.slots),
     ...(flowVariants !== undefined ? { flowVariants } : { slots: Array.isArray(draft.slots) ? draft.slots : [] }),
   }
@@ -350,10 +351,26 @@ function assembleDraft(
     if (slotsRecord.flowVariants !== undefined) draft.flowVariants = slotsRecord.flowVariants
     else draft.slots = slotsRecord.slots
   }
-  validateDraftBody(draft)
-  const issue = selectionStructureIssue(draft)
-  if (issue) throw new Error(issue)
+  try {
+    validateStoredBody(draft)
+    const issue = selectionStructureIssue(draft)
+    if (issue) throw new Error(issue)
+  } catch (error) {
+    if (!(error instanceof Error) || error instanceof TypeError || error instanceof DOMException) throw error
+    throw new InvalidDraftError(error.message, [bodyRecord, slotsRecord, metaRecord].filter(Boolean), metaRecord?.revision ?? 0)
+  }
   return inspectStoredFlows(draft)
+}
+
+class InvalidDraftError extends Error {
+  constructor(message: string, readonly raw: unknown[], readonly revision: number) {
+    super(message)
+  }
+}
+
+async function readDraftRevision(tx: IDBTransaction) {
+  const meta = await requestToPromise(tx.objectStore('draft').get(DRAFT_META_PART)) as DraftMetaRecord | undefined
+  return meta?.revision ?? 0
 }
 
 async function readDraftRecords(tx: IDBTransaction): Promise<WorkingDraftReadResult> {
@@ -494,10 +511,10 @@ function throwIfConflicts(conflicts: StorageVersionConflictDetail[]): void {
   if (conflicts.length > 0) throw new StorageVersionConflictError(conflicts)
 }
 
-function validateDraftBody(draft: DamageCalcWorkingDraft) {
-  localSkillDefinitions(draft)
-  // 草稿可在目录就绪前读写。这里只校验结构，恢复时再用实际目录核对来源。
-  reviewGainTargets(draft.panelState, null, [])
+function validateStoredBody(entry: DamageCalcWorkingDraft | DamageCalcHistoryEntry) {
+  const definitions: Skill[] = localSkillDefinitions(entry)
+  // 存档先检查本方案能够独立确认的归属，恢复时再核对实时官方目录。
+  reviewGainTargets(entry.panelState, null, [], { localIds: new Set(definitions.map(skill => skill.id)) })
 }
 
 function writeDraftRecords(
@@ -509,11 +526,11 @@ function writeDraftRecords(
 ): { savedAt: number; revision: number } {
   // 首次保存需要主体与流程。只写流程在已有主体时才足以恢复完整草稿。
   const writeMode = previousDraft ? requestedMode : 'full'
-  const snapshot = draft.panelState == null && previousDraft?.panelState != null
+  const snapshot = draft.panelState === undefined && previousDraft?.panelState != null
     && draft.loadedSchemeId === previousDraft.loadedSchemeId
     ? { ...draft, panelState: previousDraft.panelState }
     : draft
-  if (writeMode !== 'slots-only' || !previousDraft) validateDraftBody(snapshot)
+  if (writeMode !== 'slots-only' || !previousDraft) validateStoredBody(snapshot)
   const issue = selectionStructureIssue(writeMode === 'slots-only'
     ? { slots: snapshot.slots, flowVariants: snapshot.flowVariants }
     : snapshot)
@@ -547,7 +564,7 @@ function putQuarantine(tx: IDBTransaction, record: SchemeQuarantineRecord): void
 }
 
 function storedSchemeReason(record: StoredSchemeRecord) {
-  try { localSkillDefinitions(record.entry) } catch { return 'invalid-record' }
+  try { validateStoredBody(record.entry) } catch { return 'invalid-record' }
   const reason = schemeQuarantineReason(record.entry)
   if (reason) return reason
   if (record.entry.id !== record.id || typeof record.entry.folder !== 'string'
@@ -870,7 +887,7 @@ function createSchemeInV4Transaction(
       throw new CalculatorV4WriteRejectedError('invalid-location', '新建方案缺少名称，未写入')
     }
     if (input.expected) throwIfConflicts(await collectVersionConflicts(tx, input.expected, {
-      storeRevision: await readStoreRevision(tx), draftRevision: (await readDraftRecords(tx)).revision,
+      storeRevision: await readStoreRevision(tx), draftRevision: await readDraftRevision(tx),
     }))
     for (const expected of input.expectedFolderRevisions ?? []) {
       assertV4ExpectedFolderRevision(
@@ -972,7 +989,7 @@ function overwriteSchemeInV4Transaction(
       throwV4SchemeRevisionConflict(input.schemeId, input.expectedSchemeRevision, existing.revision)
     }
     if (input.expected) throwIfConflicts(await collectVersionConflicts(tx, input.expected, {
-      storeRevision: await readStoreRevision(tx), draftRevision: (await readDraftRecords(tx)).revision,
+      storeRevision: await readStoreRevision(tx), draftRevision: await readDraftRevision(tx),
     }))
     for (const expected of input.expectedFolderRevisions ?? []) {
       assertV4ExpectedFolderRevision(
@@ -1745,8 +1762,8 @@ export class CalculatorStorage {
   async readVersion(): Promise<{ storeRevision: number; draftRevision: number }> {
     return this.runTransaction(['meta', 'draft'], 'readonly', async (tx) => {
       const storeRevision = await readStoreRevision(tx)
-      const draft = await readDraftRecords(tx)
-      return { storeRevision, draftRevision: draft.revision }
+      const draftRevision = await readDraftRevision(tx)
+      return { storeRevision, draftRevision }
     })
   }
 
@@ -1759,7 +1776,7 @@ export class CalculatorStorage {
       'readonly',
       async (tx) => {
         const storeRevision = await readStoreRevision(tx)
-        const draft = await readDraftRecords(tx)
+        const draftRevision = await readDraftRevision(tx)
         const schemeRevisions: Record<string, number | null> = {}
         for (const id of input.schemeIds ?? []) {
           const record = (await requestToPromise(tx.objectStore('schemes').get(id))) as
@@ -1774,7 +1791,7 @@ export class CalculatorStorage {
         }
         return {
           storeRevision,
-          draftRevision: draft.revision,
+          draftRevision,
           schemeRevisions,
           folderRevisions,
         }
@@ -1938,16 +1955,42 @@ export class CalculatorStorage {
         schemeRevision,
       }
     }
-    return this.readWithQuarantine(['draft', 'meta', 'schemes'], read)
+    let isolatedDraftReason: string | undefined
+    const snapshot = await this.readWithQuarantine(['draft', 'meta', 'schemes'], read, reason => {
+      isolatedDraftReason = reason
+    })
+    return isolatedDraftReason ? { ...snapshot, isolatedDraftReason } : snapshot
   }
 
   private async readWithQuarantine<T>(
     stores: StorageStoreName[],
     read: (tx: IDBTransaction, isolate: boolean) => Promise<T | null>,
+    onDraftIsolated?: (reason: string) => void,
   ): Promise<T> {
-    const snapshot = await this.runTransaction(stores, 'readonly', (tx) => read(tx, false))
-    if (snapshot !== null) return snapshot
-    const repaired = await this.runTransaction(ALL_STORAGE_STORES, 'readwrite', (tx) => read(tx, true))
+    try {
+      const snapshot = await this.runTransaction(stores, 'readonly', (tx) => read(tx, false))
+      if (snapshot !== null) return snapshot
+    } catch (error) {
+      if (!(error instanceof InvalidDraftError)) throw error
+    }
+    const repaired = await this.runTransaction(ALL_STORAGE_STORES, 'readwrite', async tx => {
+      // 重新读取以免隔离另一标签页已经修复的草稿。原件、索引和版本同事务提交。
+      try {
+        await readDraftRecords(tx)
+      } catch (error) {
+        if (!(error instanceof InvalidDraftError)) throw error
+        const revision = nextRevision(error.revision)
+        const storeRevision = nextRevision(await readStoreRevision(tx))
+        putQuarantine(tx, makeQuarantineRecord({
+          id: `draft:${storeRevision}:${revision}`, sourceKey: '工作草稿',
+          source: 'storage', reason: 'invalid-record', detail: error.message, raw: error.raw,
+        }))
+        clearDraftRecords(tx, revision)
+        onDraftIsolated?.(error.message)
+        tx.objectStore('meta').put({ key: META_STORE_REVISION, value: storeRevision })
+      }
+      return read(tx, true)
+    })
     if (repaired === null) throw new StorageTransactionError('隔离损坏方案后无法读取存档')
     return repaired
   }
