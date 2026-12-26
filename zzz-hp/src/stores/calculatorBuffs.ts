@@ -71,6 +71,7 @@ import { invalidateBuffCatalogCache } from '@/utils/panelBuffCalc'
 import { presetDefinitionConflicts, privateSkillOwnerConflicts, schemePresetIndex } from '@shared/schemeValidation.js'
 import { getDefaultCalculatorStorage, type CalculatorStorageChanges } from '@/utils/calculatorStorage'
 import { checkCalculatorStorage } from '@/utils/calculatorStorageMigration'
+import { autoUpgradeLegacySchemeLibrary } from '@/utils/schemeAutoUpgrade'
 
 export type CalculatorLocalArchiveStatus =
   | 'waiting'
@@ -557,7 +558,28 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
           },
         })
         if (generation !== localArchiveGeneration) return
-        localArchiveNotice.value = result.notice
+        const presetLoader = async () => {
+          await ensureLoaded()
+          if (!skillTargetCatalogReady.value) throw new Error('预设目录尚未核实')
+        }
+        const autoUpgrade = await autoUpgradeLegacySchemeLibrary({
+          async readPresetSkills() {
+            await presetLoader()
+            return presetSkills.value
+          },
+          async readPresetGroups() {
+            await presetLoader()
+            return presetSkillGroups.value
+          },
+          async readPresetAgents() {
+            await presetLoader()
+            return agents.value.map((agent) => ({ id: agent.id, profession: agent.profession }))
+          },
+        })
+        if (generation !== localArchiveGeneration) return
+        localArchiveNotice.value = autoUpgrade?.upgraded
+          ? autoUpgrade.message
+          : [autoUpgrade?.message, result.notice].filter(Boolean).join(' ')
         legacyArchiveSource.value = result.legacySource
         const catalog = await readCustomCatalogFromIndexedDb()
         if (generation !== localArchiveGeneration) return
