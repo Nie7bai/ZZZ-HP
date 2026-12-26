@@ -14,6 +14,15 @@ const customSkills = [{
   skillTypes: ['basic'], source: 'custom', multiplierMode: 'fixed', baseMult: 120,
 }]
 
+const memory = new Map()
+globalThis.localStorage = {
+  getItem: (key) => (memory.has(key) ? memory.get(key) : null),
+  setItem: (key, value) => { memory.set(key, String(value)) },
+  removeItem: (key) => { memory.delete(key) },
+  clear: () => { memory.clear() },
+}
+const resetMarkers = () => memory.clear()
+
 function legacyScheme() {
   return {
     id: 's:/旧目录/旧方案', name: '旧方案', folder: '/旧目录', order: 0, savedAt: 1,
@@ -35,6 +44,7 @@ function legacyScheme() {
 
 // 1) 旧浏览器原件（旧 localStorage + 旧库键）自动转换导入
 {
+  resetMarkers()
   const factory = new IDBFactory()
   const storage = createCalculatorStorage({ factory, databaseName: 'auto-upgrade-legacy-' + Date.now() })
   const values = {
@@ -76,6 +86,7 @@ function legacyScheme() {
 
 // 2) v6 浏览器方案库自动升级
 {
+  resetMarkers()
   const factory = new IDBFactory()
   const storage = createCalculatorStorage({ factory, databaseName: 'auto-upgrade-v6-' + Date.now() })
   const source = {
@@ -133,8 +144,9 @@ function legacyScheme() {
   storage.close()
 }
 
-// 3) 新库已有方案时不做自动合并
+// 3) 新库已有方案时仍按合并方式自动导入，已有方案保留，且只自动处理一次
 {
+  resetMarkers()
   const factory = new IDBFactory()
   const storage = createCalculatorStorage({ factory, databaseName: 'auto-upgrade-nonfresh-' + Date.now() })
   const existing = {
@@ -148,7 +160,19 @@ function legacyScheme() {
     [CALCULATOR_LEGACY_STORAGE_KEYS.schemeStore]: JSON.stringify({
       version: 4, dirs: {}, schemes: { 's:/旧方案': legacyScheme() },
     }),
+    [CALCULATOR_LEGACY_STORAGE_KEYS.customSkills]: JSON.stringify(customSkills),
   }
+  const result = await autoUpgradeLegacySchemeLibrary({
+    storage,
+    factory,
+    getLegacyItem: (key) => values[key] ?? null,
+    readPresetSkills: async () => presetSkills,
+    readPresetGroups: async () => [],
+    readPresetAgents: async () => presetAgents,
+  })
+  assert.equal(result?.upgraded, true, result?.message)
+  const names = Object.values((await storage.readFullSnapshot()).store.schemes).map((entry) => entry.name).sort()
+  assert.deepEqual(names, ['已有方案', '旧方案'])
   assert.equal(await autoUpgradeLegacySchemeLibrary({
     storage,
     factory,
@@ -157,12 +181,12 @@ function legacyScheme() {
     readPresetGroups: async () => [],
     readPresetAgents: async () => presetAgents,
   }), null)
-  assert.equal(Object.keys((await storage.readFullSnapshot()).store.schemes).length, 1)
   storage.close()
 }
 
 // 4) 新库只有自动保存的草稿时仍自动合并，草稿保留
 {
+  resetMarkers()
   const factory = new IDBFactory()
   const storage = createCalculatorStorage({ factory, databaseName: 'auto-upgrade-draft-' + Date.now() })
   const draft = { savedAt: 9, teamSlots: [], activeSlot: 0, selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'panel', panelState: {}, slots: [] }

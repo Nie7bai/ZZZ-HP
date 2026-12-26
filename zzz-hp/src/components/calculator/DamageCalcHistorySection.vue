@@ -8,6 +8,7 @@ import {
   detectLegacyArchiveSources,
   downloadArchiveJson,
   exportOriginalArchive,
+  markLegacyAutoUpgradeDone,
 } from '@/utils/calculatorStorageMigration'
 import { convertLegacySchemeInput } from '@shared/legacySchemeConversion.js'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -150,6 +151,7 @@ function upgradeV6Browser() {
       importPreview: true,
     }, () => withUpgradeStatus(async () => {
       const report = await upgrade.commit()
+      if (!report.errors.length) markLegacyAutoUpgradeDone('v6')
       reportAction(formatImportResult(report) + '。请刷新页面读取升级后的方案和草稿。')
     }))
   })
@@ -183,7 +185,10 @@ function upgradeLegacyBrowserArchive() {
     }, () => { void withUpgradeStatus(async () => {
       const outcome = await props.importSchemePack({ json, mode: 'merge', expected: preview.expected })
       applyPackOutcome(outcome, 'import')
-      if (outcome.ok && !outcome.conflict) await reloadCatalogSnapshot()
+      if (outcome.ok && !outcome.conflict) {
+        markLegacyAutoUpgradeDone('legacy')
+        await reloadCatalogSnapshot()
+      }
     }) })
   })
 }

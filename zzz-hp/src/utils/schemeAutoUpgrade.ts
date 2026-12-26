@@ -1,7 +1,12 @@
 import type { Skill, SkillGroup } from '@/types/calculator'
 import { convertLegacySchemeInput } from '@shared/legacySchemeConversion.js'
 import { getDefaultCalculatorStorage, type CalculatorStorage } from '@/utils/calculatorStorage'
-import { exportOriginalArchive, V6_DATABASE } from '@/utils/calculatorStorageMigration'
+import {
+  detectLegacyArchiveSources,
+  exportOriginalArchive,
+  markLegacyAutoUpgradeDone,
+  readLegacyAutoUpgradeState,
+} from '@/utils/calculatorStorageMigration'
 import { previewV6Upgrade } from '@/utils/calculatorV6Upgrade'
 import { importDamageCalcHistoryIntoStorage } from '@/utils/damageCalcHistory'
 
@@ -23,43 +28,24 @@ function errorText(error: unknown) {
   return error instanceof Error && error.message ? error.message : String(error)
 }
 
-function hasNoSavedSchemes(snapshot: {
-  schemeList?: unknown[]
-  store?: { schemes?: Record<string, unknown> }
-}) {
-  return (
-    (snapshot.schemeList?.length ?? 0) === 0 &&
-    Object.keys(snapshot.store?.schemes ?? {}).length === 0
-  )
-}
-
 /**
- * 新库为空时自动把浏览器里的旧方案迁入新版库，免去手动取回原件再导入。
+ * 把浏览器里的旧方案迁入新版库（v6 方案库优先于更早的旧版原件）。
  *
- * - 原库 / 旧 localStorage 都保持原样，不自动删除；
- * - 目标库已有方案时不做自动合并，留给「方案库 → 更多 → 旧版方案升级…」里的手动入口；
- *   只有目录 / 草稿 / 自建招式 / 当前项时仍按合并方式自动升级，保留这些内容。
+ * - 新版库已有方案时按合并方式导入（相同内容跳过，已有方案保留）；
+ * - 每类旧数据只自动处理一次，成功后记标记，避免刷新时重复合并；
+ * - 原库 / 旧 localStorage 都保持原样，不自动删除。
  */
 export async function autoUpgradeLegacySchemeLibrary(
   options: LegacySchemeAutoUpgradeOptions,
 ): Promise<LegacySchemeAutoUpgradeResult | null> {
   const storage = options.storage ?? getDefaultCalculatorStorage()
   const factory = options.factory ?? globalThis.indexedDB
-  try {
-    if (!hasNoSavedSchemes(await storage.readFullSnapshot())) return null
-  } catch {
-    return null
-  }
+  const sources = await detectLegacyArchiveSources({ factory, getLegacyItem: options.getLegacyItem }).catch(() => null)
+  if (!sources) return null
+  const done = readLegacyAutoUpgradeState()
 
-  let hasV6 = false
-  try {
-    if (factory && typeof factory.databases === 'function') {
-      hasV6 = (await factory.databases()).some((db) => db.name === V6_DATABASE)
-    }
-  } catch {
-    /* 无法枚举原库时按旧档原件路径尝试 */
-  }
-  if (hasV6) {
+  if (sources.hasV6) {
+    if (done.v6) return null
     try {
       const presetSkills = await options.readPresetSkills()
       const presetGroups = await options.readPresetGroups()
@@ -79,10 +65,13 @@ export async function autoUpgradeLegacySchemeLibrary(
           message: `检测到 v6 方案库，自动升级未完成：${report.errors.join('；')}。可在「方案库 → 更多 → 旧版方案升级…」手动升级。`,
         }
       }
+      markLegacyAutoUpgradeDone('v6')
+      // v6 已是最新一代旧库；更早的旧版原件不再自动并入，只提醒可备份/清理。
+      if (sources.hasLegacy) markLegacyAutoUpgradeDone('legacy')
       const detail = upgrade.notices.length ? `（${upgrade.notices.slice(0, 4).join('；')}）` : ''
       return {
         upgraded: true,
-        message: `已自动升级 v6 方案库：${upgrade.count} 份方案${detail}。v6 原件仍保留，可在「方案库 → 更多 → 旧版方案升级…」取回。`,
+        message: `已自动升级 v6 方案库：处理 ${upgrade.count} 份方案${detail}。v6 原件仍保留，可在「方案库 → 更多 → 旧版方案升级…」取回。`,
       }
     } catch (error) {
       return {
@@ -92,6 +81,7 @@ export async function autoUpgradeLegacySchemeLibrary(
     }
   }
 
+  if (!sources.hasLegacy || done.legacy) return null
   let archiveJson: string
   try {
     archiveJson = await exportOriginalArchive({ factory, getLegacyItem: options.getLegacyItem })
@@ -125,10 +115,11 @@ export async function autoUpgradeLegacySchemeLibrary(
         message: `检测到旧版方案库，自动转换未完成：${report.errors.join('；')}。可在「方案库 → 更多 → 旧版方案升级…」取回旧版原件后手动导入。`,
       }
     }
+    markLegacyAutoUpgradeDone('legacy')
     const summary = conversion.notices.slice(0, 5).join('；')
     return {
       upgraded: true,
-      message: `已自动转换旧版方案库并导入：${report.added} 份方案${summary ? `（${summary}）` : ''}。旧原件仍保留，可在「方案库 → 更多 → 旧版方案升级…」取回。`,
+      message: `已自动转换旧版方案库并导入：新增 ${report.added} 份方案${summary ? `（${summary}）` : ''}。旧原件仍保留，可在「方案库 → 更多 → 旧版方案升级…」取回。`,
     }
   } catch (error) {
     return {
