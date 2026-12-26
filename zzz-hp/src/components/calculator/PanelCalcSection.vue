@@ -36,10 +36,7 @@ import {
 } from '@/utils/enemyResistance'
 import type { ResolvedHit } from '@/utils/resolvedHit'
 
-import {
-  normalizeExtraGains,
-  serializeExtraGains,
-} from '@/utils/extraBuffCalc'
+import { serializeExtraGains } from '@/utils/extraBuffCalc'
 
 
 const MB_PROFESSION = '命破'
@@ -521,21 +518,14 @@ function dismissExtraGainsNotice() {
 
 function loadSnapshot(
   snapshot: DamageCalcPanelSnapshot | DamageCalcSchemePanelSnapshot,
-  options?: { isRestoreReplay?: boolean },
+  options: { isRestoreReplay: boolean; discardedCount: number },
 ) {
   Object.assign(externalPanel, createDefaultExternalPanel(), snapshot.externalPanel)
   loadAffixFromCurrentSlot()
-  // 恢复是**唯一的丢弃点**：一次归一化同时拿到合法卡片与丢弃数（Spec §6 第 3、6 项）
-  const normalizedExtraGains = normalizeExtraGains(snapshot.extraGains)
-  extraGains.value = normalizedExtraGains.gains
-  // 同次恢复的 nextTick 重放只恢复数据；提示沿用首次加载或用户关闭后的状态。
-  if (!options?.isRestoreReplay) {
-    extraGainsDiscardedCount.value = normalizedExtraGains.discardedCount
-  }
-  Object.assign(enemyInput.value, normalizeDamageEnemyInput(snapshot.enemyInput))
-  if (!Number.isFinite(enemyInput.value.level) || enemyInput.value.level < 1) {
-    enemyInput.value.level = 60
-  }
+  // 装载与重放消费工作区同一份面板，提示只在首次装载时更新。
+  extraGains.value = serializeExtraGains(snapshot.extraGains ?? [])
+  if (!options.isRestoreReplay) extraGainsDiscardedCount.value = options.discardedCount
+  Object.assign(enemyInput.value, snapshot.enemyInput)
 }
 
 /** 导入草稿等场景：用指定局外 + 当前增益上下文实时算局内 */

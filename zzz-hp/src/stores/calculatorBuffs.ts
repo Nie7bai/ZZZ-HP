@@ -415,6 +415,11 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   const presetSkillGroups = ref<SkillGroup[]>([])
   const presetSkillGroupsError = ref('')
   let groupRequest = 0
+  async function refreshPresetSkills() {
+    presetSkills.value = mergePublicAnomalyPresets(await fetchPresetSkills(), false)
+    skillTargetCatalogReady.value = true
+  }
+
   async function refreshPresetSkillGroups({ refreshSkills = false } = {}) {
     const request = ++groupRequest
     try {
@@ -519,7 +524,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     })
     const task = (async () => {
       try {
-        await getDefaultCalculatorStorage().readVersion()
+        await getDefaultCalculatorStorage().readLibraryRevision()
         const result = await checkCalculatorStorage()
         if (generation !== localArchiveGeneration) return
         localArchiveNotice.value = result.notice
@@ -582,8 +587,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
           damageEventModes.value = []
         }
         try {
-          presetSkills.value = mergePublicAnomalyPresets(await fetchPresetSkills(), false)
-          skillTargetCatalogReady.value = true
+          await refreshPresetSkills()
         } catch (err) {
           // 未切换的旧招式库是待迁移状态，不能当空目录继续计算；其它网络异常仍走公共回退。
           if (isSkillLibraryMigrationRequiredError(err)) throw err
@@ -594,7 +598,6 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
         } catch {
           // 预设组单独报告读取错误，不影响普通出招。
         }
-        // 个人招式与技能组由本地存档初始化入口从 IndexedDB 恢复，后端资料加载不再读旧键。
         invalidateBuffCatalogCache()
         loaded.value = true
         error.value = ''
@@ -845,6 +848,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     presetSkillGroups,
     presetSkillGroupsError,
     refreshPresetSkillGroups,
+    refreshPresetSkills,
     skillTargetCatalogReady,
     customSkills,
     skills,

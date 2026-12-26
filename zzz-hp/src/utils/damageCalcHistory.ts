@@ -522,6 +522,7 @@ export async function exportDamageCalcHistoryFromStorage(
     presetSkills: storage.presetSkillsForExport(),
     schemeIds: options.schemeIds,
   })
+  if (snapshot.isolationWarning) payload.warnings = [snapshot.isolationWarning, ...payload.warnings ?? []]
   return JSON.stringify(stripInertRetiredSkillFields(payload), null, 2)
 }
 
@@ -586,7 +587,7 @@ function prepareIncomingMerge(
     let set = namesByFolder.get(folder)
     if (!set) {
       set = new Set(
-        Object.values(localSchemes)
+        snapshot.schemeList
           .filter((item) => normFolder(item.folder || '') === folder)
           .map((item) => item.name),
       )
@@ -784,6 +785,7 @@ export async function previewSchemeImport(json: string, options: DamageCalcHisto
   const preview: SchemeImportPreview = { expected: {}, notices: [], errors: [] }
   const result = await runSchemeImport(json, options, preview)
   preview.errors = result.errors
+  if (result.isolationWarning) preview.notices.push(result.isolationWarning)
   preview.notices.push(...result.isolatedFlowWarnings ?? [])
   return preview
 }
@@ -824,6 +826,7 @@ async function runSchemeImport(
   if ('error' in parsed) return parsed.error
   if (mode === 'merge') {
     const prepared = prepareIncomingMerge(parsed, snapshot, options.transformBatch ? 'upgrade' : 'file')
+    if (snapshot.isolationWarning) prepared.report.isolationWarning = snapshot.isolationWarning
     const batch = buildMergedV4BatchInput(prepared)
     const changes = options.transformBatch?.(batch) ?? batch
     if (preview) return prepared.report

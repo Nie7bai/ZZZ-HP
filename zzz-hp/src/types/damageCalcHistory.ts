@@ -352,6 +352,7 @@ export interface DamageCalcHistoryImportResult {
   added: number
   skipped: number
   quarantinedCount?: number
+  isolationWarning?: string
   /** 方案内隔离流程的位置及原因，与整条方案隔离分开提示 */
   isolatedFlowWarnings?: string[]
   errors: string[]

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { reserveFlowId } from '@/utils/flowIds'
 import { reviewGainTargets } from '@shared/skillFlowArchive.js'
-import { inspectLocalScheme } from '@shared/schemeValidation.js'
+import { inspectLocalScheme, teamSlotStructureIssue } from '@shared/schemeValidation.js'
+import { normalizeExtraGains, serializeExtraGains } from '@/utils/extraBuffCalc'
 import type { InventoryBridge } from '@/utils/inventoryOptimizer'
 import { applyDiscTeam, compareEquippedDiscs, type DiscTrial } from '@/utils/discTrial'
 import { buildTheoryEquipment, type PrepareTheory, type TheorySelection } from '@/utils/theoryEquipment'
@@ -148,7 +149,6 @@ import {
   applySchemeEnvironmentBuffChecks,
   captureSchemeEnvironmentBuffChecks,
   type SchemeEnvironmentBuffApplyResult,
-  type SchemeEnvironmentBuffChecks,
 } from '@/utils/schemeEnvironmentBuff'
 import {
   schemeSlotPanels,
@@ -211,32 +211,7 @@ const {
 } = storeToRefs(calculatorBuffStore)
 provide(discCatalogKey, driveDiscs)
 
-const teamSlots = reactive<TeamSlot[]>([
-  {
-    agentId: '',
-    rank: 0,
-    wengineId: 'none',
-    wengineRefine: 1,
-    twoPieceDriveDiscId: 'none',
-    fourPieceDriveDiscId: 'none',
-  },
-  {
-    agentId: '',
-    rank: 0,
-    wengineId: 'none',
-    wengineRefine: 1,
-    twoPieceDriveDiscId: 'none',
-    fourPieceDriveDiscId: 'none',
-  },
-  {
-    agentId: '',
-    rank: 0,
-    wengineId: 'none',
-    wengineRefine: 1,
-    twoPieceDriveDiscId: 'none',
-    fourPieceDriveDiscId: 'none',
-  },
-])
+const teamSlots = reactive<TeamSlot[]>(cloneTeamSlots([]))
 
 const activeSlot = ref(0)
 const selectedBangbooId = ref('none')
@@ -330,7 +305,10 @@ const activeSlotPanels = computed<Record<string, PanelStats>>(() => {
 })
 const skillTalentLevelsByAgent = reactive<Record<string, SkillTalentLevels>>({})
 const extraGains = ref<ExtraBuffGain[]>([])
-const flowArchive = ref<SkillFlowVariantArchive>(normalizeSingleFlow(undefined))
+function emptyFlowSlots() {
+  return Array.from({ length: 3 }, () => ({ flow: [] }))
+}
+const flowArchive = ref<SkillFlowVariantArchive>(normalizeSingleFlow(emptyFlowSlots()))
 const flowPreparation = ref<SharedPreparation>([[], [], []])
 const currentFlow = computed(() => activeFlowVariant(flowArchive.value))
 function setFlowBlankRows(rows: FlowBlankRow[]) {
@@ -548,6 +526,9 @@ const deductionPeriods = ref<DeductionPeriod[]>([])
 const envBuffLoadError = ref('')
 let syncingBossFieldBuff = false
 let syncingEnemyFromEnv = false
+// 工作区替换时作废上一份编辑发起的异步回写。与是否仍选中同一个方案无关。
+const workspaceGeneration = ref(0)
+let pendingBoss: { sourceKey: string } | null = null
 let applyingTarget = false
 // 读不到正文时仍可编辑；配置应用到一半时只允许重新读取。
 type WorkspaceState = 'opening' | 'ready' | 'read-error' | 'unread' | 'incomplete'
@@ -873,13 +854,24 @@ const envBuffFilterHint = computed(() => {
     return `节点：${nodeHint} · 临界 Buff ${nodeCount} 条 · Boss 场地 Buff ${fieldCount} 条（仅含已录入结构化效果；默认不勾选；临界 / Boss 场地均为单选）。`
   }
   if (!envBuffFrontierId.value) return '请选择防线后显示该防线全部房间 Buff。'
+  if (selectedDefenseSeason.value && !defenseFrontierOptions.value.some(option => option.id === envBuffFrontierId.value)) {
+    return '方案记录的防线已不可用，请重新选择防线。'
+  }
   const count = activeEnvironmentBuffs.value.length
   return count
     ? `已加载该防线 ${count} 条 Buff（全部房间）。勾选时展示对应房间 Boss，并同步到敌方与环境。`
     : '该防线暂无已录入结构化效果的 Buff。'
 })
 
-async function loadEnvironmentBuffCatalogs() {
+let environmentRequest: Promise<void> | null = null
+function loadEnvironmentBuffCatalogs() {
+  // 首次进入和打开选择器共用同一轮读取，避免重复回包打断已选场地的怪物查询。
+  environmentRequest ??= fetchEnvironmentBuffCatalogs().finally(() => { environmentRequest = null })
+  return environmentRequest
+}
+
+async function fetchEnvironmentBuffCatalogs() {
+  const generation = workspaceGeneration.value
   envBuffLoadError.value = ''
   const errors: string[] = []
 
@@ -939,6 +931,7 @@ async function loadEnvironmentBuffCatalogs() {
     envBuffLoadError.value = `部分数据加载失败：${errors.join('；')}`
   }
 
+  if (generation !== workspaceGeneration.value) return
   if (envBuffMode.value !== 'none' && !envBuffPhaseId.value) {
     envBuffPhaseId.value = pickLatestEnvPhaseId(envBuffMode.value)
     if (envBuffMode.value === 'defense') applyDefaultDefenseFrontier()
@@ -983,16 +976,7 @@ watch(envBuffFrontierId, () => {
   clearEnvironmentBuffSelections()
 })
 
-watch(defenseFrontierOptions, (options) => {
-  if (restoringWorkingState) return
-  // 目录还没加载完（options 为空）时**不能清**：否则已存的环境筛选会被加载时序清成空串。
-  if (!options.length) return
-  if (!envBuffFrontierId.value) return
-  if (!options.some((opt) => opt.id === envBuffFrontierId.value)) {
-    envBuffFrontierId.value = options[0]?.id ?? ''
-  }
-})
-
+// 目录返回时只更新可选项。只在用户选择模式或期数时设置默认防线。
 watch(buffPickerOpen, (open) => {
   if (!open) return
   if (crisisPhases.value.length || defenseSeasons.value.length || deductionPeriods.value.length) {
@@ -1037,6 +1021,7 @@ function notifyWorkspaceLeave() {
 // 卸载**前**抓快照：Vue 在父组件 beforeUnmount 之后才拆子树（模板 ref 那时才被清空），
 // 所以这一次落盘拿得到完整、最新的面板状态；等到 onUnmounted 再抓，子组件已拆、只能沿用旧快照。
 onBeforeUnmount(() => {
+  workspaceGeneration.value++
   stopObservingIsolation?.()
   clearDraftSaveTimer()
   const finalWrite = persistWorkingDraftNow()
@@ -1109,22 +1094,38 @@ function clearEnvironmentBuffSelections() {
   }
 }
 
-async function applyEnemyBossByName(bossName: string, meta?: { version?: string; phase?: string }) {
+async function applyEnemyBossByName(
+  sourceKey: string,
+  bossName: string,
+  meta?: EnvironmentBuffEntry,
+) {
   const name = bossName.trim()
-  if (!name || syncingEnemyFromEnv) return
-  syncingEnemyFromEnv = true
+  if (pendingBoss?.sourceKey === sourceKey) return
+  pendingBoss = null
+  if (!name || name === enemyInput.value.bossName) return
+  const generation = workspaceGeneration.value
+  const previousName = enemyInput.value.bossName
+  const request = { sourceKey }
+  pendingBoss = request
+  const isCurrent = () => generation === workspaceGeneration.value && pendingBoss === request
   try {
     const info = await lookupBossInfo(name)
-    if (!info) return
+    if (!info || !isCurrent() || previousName !== enemyInput.value.bossName) return
     const next = mapBossInfoToDamageEnemyInput(info, enemyInput.value)
     if (meta?.version && meta?.phase) {
       next.bossRecordLabel = `${meta.version} 第${meta.phase}期 · ${name}`
     }
-    Object.assign(enemyInput.value, normalizeDamageEnemyInput(next))
+    syncingEnemyFromEnv = true
+    try {
+      Object.assign(enemyInput.value, normalizeDamageEnemyInput(next))
+      await nextTick()
+    } finally {
+      syncingEnemyFromEnv = false
+    }
+  } catch (error) {
+    if (isCurrent()) envSchemeNotice.value = '怪物资料读取失败：' + describeStorageFailure(error)
   } finally {
-    // pre-flush 的 bossName watch 在本函数返回后才跑；须拖到 nextTick 再清标志，避免刚勾选的场地 Buff 被清掉
-    await nextTick()
-    syncingEnemyFromEnv = false
+    if (isCurrent()) pendingBoss = null
   }
 }
 
@@ -1577,12 +1578,14 @@ watch(
 )
 
 watch(
-  // 资料刷新会重建对象。只有默认值或归属实际改变时才向编辑内容补入默认勾选。
-  [() => JSON.stringify([
-    buildDefaultBuffSelection(collectedEffectsForPicker.value),
-    collectedEffectsForPicker.value.map(({ effect, providerSlot }) =>
-      [providerSlot, effect.applyTarget, effect.teamProfession]),
-  ]), buffPickerViewSlotIndex],
+  // 纯目录更新只改变可选项。场地的默认值在用户切换环境时同步，缺省按未勾选求值。
+  [() => {
+    const effects = collectedEffectsForPicker.value.filter(item => !isEnvironmentBuffSourceKey(item.sourceKey))
+    return JSON.stringify([
+      buildDefaultBuffSelection(effects),
+      effects.map(({ effect, providerSlot }) => [providerSlot, effect.applyTarget, effect.teamProfession]),
+    ])
+  }, buffPickerViewSlotIndex],
   () => {
     if (restoringWorkingState) return
     syncBuffDefaultsForSlot(buffPickerViewSlotIndex.value)
@@ -1615,9 +1618,11 @@ watch(
 
 watch(
   [activeEnvironmentBuffs, () => multiSlotBuffSelection, buffPickerViewSlotIndex],
-  async () => {
-    if (syncingBossFieldBuff || restoringWorkingState || applyingTarget || (props.arcade && linkedTarget.value)) return
-    const catalog = activeEnvironmentBuffs.value
+  ([catalog], [previousCatalog]) => {
+    // 只响应新的勾选，目录加载和方案恢复仅记录已选项。无关增益变更不能中断当前查询。
+    const reading = restoringWorkingState || applyingTarget || catalog !== previousCatalog
+    if (syncingBossFieldBuff || (props.arcade && linkedTarget.value)) return
+    if (reading || !catalog.length) pendingBoss = null
     if (!catalog.length) return
     const effects = collectAllBuffEffects(buildBuffCollectContext(buffPickerViewSlotIndex.value))
     const enabledBossFieldKeys = new Set<string>()
@@ -1634,7 +1639,7 @@ watch(
       if (enabled) enabledBossFieldKeys.add(item.sourceKey)
     }
 
-    if (enabledBossFieldKeys.size > 1) {
+    if (!reading && enabledBossFieldKeys.size > 1) {
       syncingBossFieldBuff = true
       try {
         const current = [...enabledBossFieldKeys]
@@ -1650,6 +1655,7 @@ watch(
         syncingBossFieldBuff = false
       }
     }
+    const newlyEnabledBoss = [...enabledBossFieldKeys].find(key => !prevEnabledBossFieldKeys.value.includes(key))
     prevEnabledBossFieldKeys.value = [...enabledBossFieldKeys]
 
     // 临界节点 Buff：只能勾选一个（后点覆盖先前）
@@ -1665,7 +1671,7 @@ watch(
       )
       if (enabled) enabledDeductionNodeKeys.add(item.sourceKey)
     }
-    if (enabledDeductionNodeKeys.size > 1) {
+    if (!reading && enabledDeductionNodeKeys.size > 1) {
       const current = [...enabledDeductionNodeKeys]
       const newly = current.filter((key) => !prevEnabledDeductionNodeKeys.value.includes(key))
       const keepKey = newly[0] ?? current[current.length - 1]!
@@ -1677,19 +1683,6 @@ watch(
       enabledDeductionNodeKeys.add(keepKey)
     }
     prevEnabledDeductionNodeKeys.value = [...enabledDeductionNodeKeys]
-
-    if (enabledBossFieldKeys.size === 1) {
-      const sourceKey = [...enabledBossFieldKeys][0]!
-      const entry = catalog.find((item) => item.sourceKey === sourceKey)
-      const bossName = entry?.bossName ?? parseBossFieldBossName(sourceKey)
-      const currentBoss = enemyInput.value.bossName
-      if (bossName && bossName !== currentBoss) {
-        await applyEnemyBossByName(bossName, {
-          version: entry?.version,
-          phase: entry?.phase,
-        })
-      }
-    }
 
     const enabledDefenseKeys = catalog
       .filter((entry) => {
@@ -1706,22 +1699,21 @@ watch(
         })
       })
       .map((entry) => entry.sourceKey)
+    const previousSingleRoom = prevEnabledDefenseKeys.value.length === 1 ? prevEnabledDefenseKeys.value[0] : null
     const newlyDefense = enabledDefenseKeys.filter(
       (key) => !prevEnabledDefenseKeys.value.includes(key),
     )
     prevEnabledDefenseKeys.value = enabledDefenseKeys
-    const defenseKey =
-      newlyDefense[0] ?? (enabledDefenseKeys.length === 1 ? enabledDefenseKeys[0] : null)
-    if (!defenseKey) return
-    const defenseEntry = catalog.find((entry) => entry.sourceKey === defenseKey)
-    const roomBoss = defenseEntry?.roomBosses?.[0]
-    const currentBoss = enemyInput.value.bossName
-    if (roomBoss?.name && !linkedTarget.value?.sources.has(defenseKey) && roomBoss.name !== currentBoss) {
-      await applyEnemyBossByName(roomBoss.name, {
-        version: defenseEntry?.version,
-        phase: defenseEntry?.phase,
-      })
+    if (reading) return
+    if (pendingBoss && !enabledBossFieldKeys.has(pendingBoss.sourceKey) && !enabledDefenseKeys.includes(pendingBoss.sourceKey)) {
+      pendingBoss = null
     }
+    const sourceKey = newlyEnabledBoss ?? newlyDefense[0] ??
+      (enabledDefenseKeys.length === 1 && enabledDefenseKeys[0] !== previousSingleRoom ? enabledDefenseKeys[0] : null)
+    if (!sourceKey || linkedTarget.value?.sources.has(sourceKey)) return
+    const entry = catalog.find(item => item.sourceKey === sourceKey)
+    const name = entry?.roomBosses?.[0]?.name ?? entry?.bossName ?? parseBossFieldBossName(sourceKey)
+    if (name) void applyEnemyBossByName(sourceKey, name, entry)
   },
   { deep: true },
 )
@@ -1988,37 +1980,25 @@ function applySlotPanelPatch(patch: Record<string, AgentPanelSources>) {
   }
 }
 
-function cloneTeamSlots(): DamageCalcHistoryEntry['teamSlots'] {
-  return teamSlots.map((slot) => ({
-    agentId: slot.agentId,
-    rank: slot.rank,
-    wengineId: slot.wengineId,
-    wengineRefine: slot.wengineRefine,
-    ...(slot.discBuild ? { discBuild: JSON.parse(JSON.stringify(slot.discBuild)) } : {}),
-    twoPieceDriveDiscId: slot.twoPieceDriveDiscId || 'none',
-    fourPieceDriveDiscId: slot.fourPieceDriveDiscId || 'none',
-  }))
+/** 加载是整队替换。存档允许少于三槽，缺席的位置和初次打开使用同一份空槽定义。 */
+function cloneTeamSlots(slots: DamageCalcHistoryEntry['teamSlots']): TeamSlot[] {
+  return Array.from({ length: 3 }, (_, index) => {
+    const slot = slots[index]
+    return {
+      rank: slot?.rank ?? 0,
+      wengineId: slot?.wengineId ?? 'none',
+      wengineRefine: slot?.wengineRefine ?? 1,
+      discBuild: slot?.discBuild ? cloneDraftAsPlainJson(slot.discBuild) : undefined,
+      twoPieceDriveDiscId: slot?.twoPieceDriveDiscId || 'none',
+      fourPieceDriveDiscId: slot?.fourPieceDriveDiscId || 'none',
+      // 最后换人，保证换人侦听读取到同一配置的装备。
+      agentId: slot?.agentId ?? '',
+    }
+  })
 }
 
-function applyTeamSlots(slots: DamageCalcHistoryEntry['teamSlots']) {
-  slots.forEach((slot, index) => {
-    const target = teamSlots[index]
-    if (!target) return
-    // 先写装备/词条，再改 agentId：换人 watch 若仍跑到，读到的是方案里的盘，而不是空槽默认。
-    target.rank = slot.rank
-    target.wengineId = slot.wengineId
-    target.wengineRefine = slot.wengineRefine
-    target.discBuild = slot.discBuild ? JSON.parse(JSON.stringify(slot.discBuild)) : undefined
-    target.twoPieceDriveDiscId =
-      typeof slot.twoPieceDriveDiscId === 'string' && slot.twoPieceDriveDiscId
-        ? slot.twoPieceDriveDiscId
-        : 'none'
-    target.fourPieceDriveDiscId =
-      typeof slot.fourPieceDriveDiscId === 'string' && slot.fourPieceDriveDiscId
-        ? slot.fourPieceDriveDiscId
-        : 'none'
-    target.agentId = slot.agentId
-  })
+function applyTeamSlots(slots: TeamSlot[]) {
+  teamSlots.forEach((target, index) => Object.assign(target, slots[index]))
 }
 
 /** 两份面板一起深拷贝，并剥掉不进方案的内部字段（异化系数等） */
@@ -2033,11 +2013,7 @@ function captureSchemeSlotPanels(panels = slotPanels): Record<string, AgentPanel
   return cloned
 }
 
-function applySlotPanels(panels?: Record<string, AgentPanelSources>) {
-  for (const key of Object.keys(slotPanels)) {
-    delete slotPanels[key]
-  }
-  if (!panels) return
+function prepareSlotPanels(panels: Record<string, AgentPanelSources>, team: TeamSlot[]) {
   const cloned = JSON.parse(JSON.stringify(panels)) as Record<string, AgentPanelSources>
   for (const sources of Object.values(cloned)) {
     for (const key of ['importedPanel', 'affixDerivedPanel'] as const) {
@@ -2048,7 +2024,7 @@ function applySlotPanels(panels?: Record<string, AgentPanelSources>) {
       sources.affixDriveDiscMainStats = normalizeAffixDriveDiscMainStats(sources.affixDriveDiscMainStats)
     }
   }
-  for (const slot of teamSlots) {
+  for (const slot of team) {
     const sources = cloned[slot.agentId]
     if (sources?.affixDerivedPanel) {
       const owner = agents.value.find(agent => agent.id === slot.agentId)
@@ -2060,7 +2036,7 @@ function applySlotPanels(panels?: Record<string, AgentPanelSources>) {
       overrideAffix: { affixCounts: sources.affixCounts, affixDriveDiscMainStats: normalizeAffixDriveDiscMainStats(sources.affixDriveDiscMainStats) },
     }, sources.affixDerivedPanel)
   }
-  Object.assign(slotPanels, cloned)
+  return cloned
 }
 
 function describeEnvironmentRestore(
@@ -2081,76 +2057,119 @@ function applyWorkingSelection(selection: { id: string; revision?: number | null
   setEditorBasis(selection.id, selection.revision)
 }
 
-async function applyWorkingState(entry: {
-  customSkills: DamageCalcHistoryEntry['customSkills']
-  teamSlots: DamageCalcHistoryEntry['teamSlots']
-  activeSlot: number
-  selectedBangbooId: string
-  bangbooRefine: number
-  panelCalcMode: PanelCalcMode
-  /** 双来源结构（新）：每人的两份面板 + 激活那份 */
-  slotPanels?: Record<string, AgentPanelSources>
-  /** @deprecated 老草稿：一份面板（读取时按 panelCalcMode 归位） */
-  anomalySlotPanels?: Record<string, PanelStats>
-  slots?: FlowSlot[]
-  preparation?: SharedPreparation
-  flowVariants?: SkillFlowVariantArchive
-  loadedSchemeId?: string
-  staggerPhase?: StaggerPhase
-  multiSlotBuffSelection?: MultiSlotBuffSelection
-  panelState?: DamageCalcHistoryEntry['panelState'] | null
-  envBuffMode?: EnvironmentBuffFilterMode
-  envBuffVersion?: string
-  envBuffPhaseId?: string
-  envBuffFrontierId?: string
-  envBuffNodeId?: string
-  /** 命名方案及首次载入的草稿按当前效果身份恢复环境 Buff 勾选。 */
-  envBuffChecks?: SchemeEnvironmentBuffChecks
-}, selection?: { id: string; revision?: number | null }): Promise<void> {
-  const archive = entry.flowVariants !== undefined
-    ? normalizeFlowVariantArchive(cloneDraftAsPlainJson(entry.flowVariants))
-    : normalizeSingleFlow(entry.slots)
+/** 正式依据与实际装载共用一次面板整理，同次重放沿用已生成的效果编号。 */
+function prepareWorkspacePanel(snapshot: DamageCalcSchemePanelSnapshot) {
+  const { gains, discardedCount } = normalizeExtraGains(snapshot.extraGains)
+  const enemyInput = normalizeDamageEnemyInput(snapshot.enemyInput)
+  if (!Number.isFinite(enemyInput.level) || enemyInput.level < 1) enemyInput.level = 60
+  return {
+    discardedCount,
+    panelState: {
+      externalPanel: snapshot.externalPanel,
+      extraGains: gains,
+      enemyInput,
+    },
+  }
+}
+
+type WorkspaceInput = Omit<DamageCalcWorkingDraft, 'savedAt' | 'loadedSchemeId' | 'loadedSchemeRevision'>
+
+/** 页面恢复和正式方案对比共用同一表示，单流程与等价的多流程不会产生虚假修改。 */
+function prepareWorkspaceState<T extends WorkspaceInput>(input: T) {
+  if (input.flowVariants === undefined && !Array.isArray(input.slots)) throw new Error('草稿缺少流程，请检查原件')
+  if (!input.panelState) throw new Error('缺少面板，请检查原件')
   if (!calculatorBuffStore.skillTargetCatalogReady) throw new Error('招式目录尚未核实，请重新加载')
+  const teamIssue = teamSlotStructureIssue(input)
+  if (teamIssue) throw new Error(teamIssue)
+  const { slots, ...entry } = input
+  delete entry.anomalySlotPanels
+  const team = cloneTeamSlots(entry.teamSlots)
+  const levels = Object.fromEntries(Object.entries(input.panelState?.skillTalentLevelsByAgent ?? {}).map(
+    ([agentId, values]) => [agentId, fillSkillTalentLevels(values, team.find(slot => slot.agentId === agentId)?.rank ?? 0)],
+  ))
+  // 旧面板补足转模和默认属性，五号位的属性同步写入本次构造的队伍副本。
+  const panels = prepareSlotPanels(backfillImportedConvertBaked({
+    slotPanels: schemeSlotPanels(input),
+    teamSlots: team,
+    agents: agents.value,
+    wengines: wengines.value,
+    driveDiscs: driveDiscs.value,
+    skillTalentLevelsByAgent: input.panelState?.skillTalentLevelsByAgent,
+  }), team)
+  const selection = cloneDraftAsPlainJson(input.multiSlotBuffSelection ?? createEmptyMultiSlotBuffSelection())
+  pruneRecipients(selection.team, team)
   const inspected = inspectLocalScheme({
-    customSkills: entry.customSkills, panelState: entry.panelState, teamSlots: entry.teamSlots,
-    flowVariants: archive, preparation: entry.preparation,
+    customSkills: entry.customSkills,
+    panelState: input.panelState,
+    teamSlots: team,
+    flowVariants: entry.flowVariants !== undefined
+      ? normalizeFlowVariantArchive(cloneDraftAsPlainJson(entry.flowVariants))
+      : normalizeSingleFlow(slots),
+    preparation: Array.from({ length: 3 }, (_, i) => cloneDraftAsPlainJson(input.preparation?.[i] ?? [])),
   }, calculatorBuffStore.presetSkills)
+  const { panelState, discardedCount } = prepareWorkspacePanel(inspected.entry.panelState)
+  const prepared = {
+    ...entry,
+    customSkills: inspected.entry.customSkills,
+    activeSlot: entry.activeSlot ?? 0,
+    teamSlots: team,
+    panelCalcMode: panelCalcMode.value,
+    panelState: { ...panelState, skillTalentLevelsByAgent: levels },
+    flowVariants: inspected.editableArchive as SkillFlowVariantArchive,
+    slotPanels: panels,
+    preparation: inspected.entry.preparation as SharedPreparation,
+    staggerPhase: input.staggerPhase ?? 'stagger',
+    multiSlotBuffSelection: selection,
+    ...resolveWorkspaceEnvironment(input),
+  }
+  return { entry: prepared, discardedCount, notice: [inspected.reason, ...inspected.notices].filter(Boolean).join('；') }
+}
+
+/** 仅生成比较副本。原件未给编号的效果不应因再次加载产生的新编号而被误判为修改。 */
+function prepareFormalBaseline(scheme: DamageCalcHistoryEntry, draft: DamageCalcWorkingDraft) {
+  const { entry } = prepareWorkspaceState(draftFromScheme(scheme))
+  const gains = serializeExtraGains(entry.panelState.extraGains)
+  for (const gain of gains) {
+    const raw = scheme.panelState?.extraGains?.find(card => card.id === gain.id)
+    const saved = draft.panelState?.extraGains?.find(card => card.id === gain.id)
+    if (raw?.effects?.length !== gain.effects.length || saved?.effects?.length !== gain.effects.length) continue
+    // 仅对同卡、同一位置缺省的编号消除随机差异。配置值和已显式指定的编号仍逐项比较。
+    gain.effects.forEach((effect, index) => {
+      const savedId = saved.effects[index]?.id
+      if (!raw.effects[index]?.id && savedId) effect.id = savedId
+    })
+  }
+  return { ...entry, panelState: { ...entry.panelState, extraGains: gains } }
+}
+
+async function applyWorkingState(
+  { entry, notice, discardedCount }: ReturnType<typeof prepareWorkspaceState>,
+  selection?: { id: string; revision?: number | null },
+): Promise<void> {
+  workspaceGeneration.value++
+  pendingBoss = null
   restoringWorkingState = true
   comparisonRestoring.value = true
   try {
-    calculatorBuffStore.replaceWorkingSkills(inspected.entry.customSkills)
+    calculatorBuffStore.replaceWorkingSkills(entry.customSkills)
     envSchemeNotice.value = ''
     panelCalcSectionRef.value?.beginRestore()
-    const restoredBuff = entry.multiSlotBuffSelection
-      ? (JSON.parse(JSON.stringify(entry.multiSlotBuffSelection)) as MultiSlotBuffSelection)
-      : createEmptyMultiSlotBuffSelection()
     activeSlot.value = entry.activeSlot
     applyTeamSlots(entry.teamSlots)
     selectedBangbooId.value = entry.selectedBangbooId
     bangbooRefine.value = entry.bangbooRefine
     // 计算方式恒为「最优词条分配」（2026-09-13 起常驻）：方案加载不再改动它。
 
-    const restoredSlotPanels = schemeSlotPanels(entry)
-    // 老数据的「面板导入」没记过折算：按当前角色文档补算一次，避免旧方案继续二次转模
-    applySlotPanels(
-      backfillImportedConvertBaked({
-        slotPanels: restoredSlotPanels,
-        teamSlots: entry.teamSlots,
-        agents: agents.value,
-        wengines: wengines.value,
-        driveDiscs: driveDiscs.value,
-        skillTalentLevelsByAgent: entry.panelState?.skillTalentLevelsByAgent,
-      }),
-    )
+    for (const key of Object.keys(slotPanels)) delete slotPanels[key]
+    Object.assign(slotPanels, entry.slotPanels)
     flowSwitchGeneration++
     finishFlowSwitch()
     flowSwitchNotice.value = ''
     resetFlowResults()
-    const prepared = inspected.entry.preparation
-    flowSwitchNotice.value = [inspected.reason, ...inspected.notices].filter(Boolean).join('；')
-    flowPreparation.value = Array.from({ length: 3 }, (_, i) => cloneDraftAsPlainJson(prepared?.[i] ?? []))
-    flowArchive.value = inspected.editableArchive
-    staggerPhase.value = entry.staggerPhase ?? 'stagger'
+    flowSwitchNotice.value = notice
+    flowPreparation.value = entry.preparation
+    flowArchive.value = entry.flowVariants
+    staggerPhase.value = entry.staggerPhase
     Object.assign(environment, resolveWorkspaceEnvironment(entry))
     // 方案记录的期数在当前目录里找不到（下架 / 重导）：说清楚，别只留一个空下拉。
     // 目录还没加载完时不判定，避免把「正在加载」误报成「期数不可用」。
@@ -2168,24 +2187,15 @@ async function applyWorkingState(entry: {
       !envPhaseOptions.value.some((option) => option.id === entry.envBuffPhaseId)
 
     const applyPanelSnapshot = (isRestoreReplay = false) => {
-      if (!entry.panelState) return
       const panelState = {
-        ...inspected.entry.panelState,
+        ...entry.panelState,
         externalPanel: resetSchemeExcludedPanelFields({
           ...entry.panelState.externalPanel,
         }),
       }
-      panelCalcSectionRef.value?.loadSnapshot(panelState, {
-        isRestoreReplay,
-      })
+      panelCalcSectionRef.value?.loadSnapshot(panelState, { isRestoreReplay, discardedCount })
       for (const key of Object.keys(skillTalentLevelsByAgent)) delete skillTalentLevelsByAgent[key]
-      const talentMap = entry.panelState.skillTalentLevelsByAgent
-      if (talentMap) {
-        for (const [agentId, levels] of Object.entries(talentMap)) {
-          const rank = teamSlots.find((slot) => slot.agentId === agentId)?.rank ?? 0
-          skillTalentLevelsByAgent[agentId] = fillSkillTalentLevels(levels, rank)
-        }
-      }
+      Object.assign(skillTalentLevelsByAgent, entry.panelState.skillTalentLevelsByAgent)
     }
     // 必须在换人 watch 同一轮里写回快照，不能拖到 nextTick：
     // 否则新角色的面板要等下一帧才进快照，槽位卡片与预览会先用旧角色的面板渲染一帧。
@@ -2195,9 +2205,8 @@ async function applyWorkingState(entry: {
     // 返回的 Promise 在恢复（含面板快照与 Buff 重放）真正结束后才 resolve：
     // 调用方必须等它再取比较用面板，避免与恢复内部的 nextTick 同一拍拿到尚未恢复的面板。
     await nextTick()
-    multiSlotBuffSelection.team = restoredBuff.team
-    multiSlotBuffSelection.bySlot = restoredBuff.bySlot
-    pruneRecipients(multiSlotBuffSelection.team, teamSlots)
+    multiSlotBuffSelection.team = entry.multiSlotBuffSelection.team
+    multiSlotBuffSelection.bySlot = entry.multiSlotBuffSelection.bySlot
     if (entry.envBuffChecks) {
       const restored = applySchemeEnvironmentBuffChecks(
         multiSlotBuffSelection,
@@ -2255,7 +2264,7 @@ function captureWorkingDraft(): DamageCalcWorkingDraft | null {
     // 捕获草稿不读旧本机键：只用当前页面已登记的方案 ID
     loadedSchemeId: activeHistoryId.value,
     ...(editorBasis?.id === activeHistoryId.value ? { loadedSchemeRevision: editorBasis.revision } : {}),
-    teamSlots: cloneTeamSlots(),
+    teamSlots: cloneTeamSlots(teamSlots),
     activeSlot: activeSlot.value,
     selectedBangbooId: selectedBangbooId.value,
     bangbooRefine: bangbooRefine.value,
@@ -2337,6 +2346,7 @@ async function runWorkspaceChange<T extends SchemeSaveOutcome>(
   pauseDraftWrites()
   try {
     await waitForDraftWrites()
+    if (mode !== 'restore') await ensureWorkspaceCatalog()
     return await operation()
   } catch (error) {
     return { ok: false, message: describeStorageFailure(error) }
@@ -2354,7 +2364,9 @@ async function commitCapturedDraft(
   writeMode: DraftWriteMode,
   expectedDraftRevision: number,
 ) {
-  const result = await getDefaultCalculatorStorage().saveWorkingDraftV4({ draft, expectedDraftRevision, writeMode })
+  const result = await getDefaultCalculatorStorage().saveWorkingDraftV4({
+    draft, expectedDraftRevision, writeMode, detached: sourceRemoved && !draft.loadedSchemeId,
+  })
   if (result.draftSchemeUnlinked) {
     if (activeHistoryId.value === draft.loadedSchemeId) {
       unlinkWorkspace()
@@ -2468,12 +2480,6 @@ function onDraftVisibilityChange() {
   if (document.visibilityState === 'hidden') void persistWorkingDraftNow()
 }
 
-function requireRestorableDraft(draft: DamageCalcWorkingDraft) {
-  if (draft.flowVariants === undefined && !Array.isArray(draft.slots)) throw new Error('草稿缺少流程，请检查原件')
-  if (!draft.panelState) throw new Error('草稿缺少面板，请检查原件')
-  return draft
-}
-
 function describeStorageFailure(error: unknown): string {
   if (error instanceof Error && error.message) return error.message
   const text = String(error ?? '').trim()
@@ -2496,7 +2502,11 @@ async function reportWorkspaceReadFailure(error: unknown) {
   const hint = saveCopyOnly.value
     ? '可在方案库中仅另存副本，不替换未读草稿。'
     : '当前编辑仍保留，可手动保存。'
-  draftSaveWarning.value = '草稿读取失败：' + describeStorageFailure(error) + '。已暂停自动保存。' + hint + '请重试读取。'
+  draftSaveWarning.value = '工作区读取失败：' + describeStorageFailure(error) + '。已暂停自动保存。' + hint + '请重试读取。'
+}
+
+async function ensureWorkspaceCatalog() {
+  if (!calculatorBuffStore.skillTargetCatalogReady) await calculatorBuffStore.refreshPresetSkills()
 }
 
 // 冷启动和重读也独占工作区，避免先读出的快照覆盖后提交的选择。
@@ -2508,6 +2518,7 @@ async function restoreWorkingState(): Promise<void> {
         const initial = captureWorkingDraft()
         if (initial) formalContent = emptyContent = businessContent(initial)
       }
+      if (draftReadFailed.value) await ensureWorkspaceCatalog()
       const snapshot = await getDefaultCalculatorStorage().readRestoreSnapshot()
       if (snapshot.isolatedDraftReason) isolatedDraftNotice.value = snapshot.isolatedDraftReason
       await restoreSnapshot(snapshot)
@@ -2521,30 +2532,53 @@ async function restoreWorkingState(): Promise<void> {
 
 async function restoreSnapshot(snapshot: RestoreSnapshot) {
   const { draft, scheme, currentSchemeId, schemeRevision, draftRevision } = snapshot
-  if (draft) {
-    // 缺项的草稿只能经明确替换作废。已读出的版本不能授权覆盖当前方案。
-    try {
-      requireRestorableDraft(draft)
-    } catch (error) {
-      if (!selectionNeedsRead.value) {
+  let prepared: ReturnType<typeof prepareWorkspaceState> | undefined
+  let baseline: DamageCalcWorkingDraft | null = null
+  let sourceIssue = ''
+  try {
+    if (!calculatorBuffStore.skillTargetCatalogReady) throw new Error('招式目录尚未核实，请重试读取')
+    if (draft) {
+      prepared = prepareWorkspaceState(draft)
+      if (scheme && draft.loadedSchemeRevision === schemeRevision) {
+        // 来源单独核对，正式方案无法应用时不能阻止已通过检查的草稿恢复。
+        try {
+          baseline = prepareFormalBaseline(scheme, draft)
+        } catch (error) {
+          sourceIssue = '无法核实草稿来源（' + describeStorageFailure(error) + '）'
+        }
+      }
+    } else if (currentSchemeId) {
+      if (!scheme) throw new Error('当前方案不可用，请检查方案库')
+      prepared = prepareWorkspaceState(draftFromScheme(scheme))
+    } else if (workspaceState.value !== 'opening' || calculatorBuffStore.customSkills.length) {
+      prepared = prepareEmptySchemeState()
+    }
+  } catch (error) {
+    // 已读出但不可应用的草稿版本只供明确替换，不能授权更新当前编辑。
+    if (!selectionNeedsRead.value) {
+      if (draft) {
         savedDraftRevision = draftRevision
         workspaceState.value = 'unread'
+      } else {
+        savedDraftRevision ??= draftRevision
+        workspaceState.value = 'read-error'
       }
-      throw error
     }
-    const id = scheme && draft.loadedSchemeRevision === schemeRevision ? draft.loadedSchemeId || '' : ''
-    return applyWorkspaceSnapshot(draftRevision, () =>
-      applyWorkingState(draft, { id, revision: draft.loadedSchemeRevision }), snapshot)
+    throw error
   }
-  if (currentSchemeId) {
-    if (!scheme) throw new Error('当前方案不可用，请检查方案库')
-    return applyWorkspaceSnapshot(draftRevision, () =>
-      applyWorkingState(scheme, { id: currentSchemeId, revision: schemeRevision }))
-  }
+
   await applyWorkspaceSnapshot(draftRevision, async () => {
-    if (workspaceState.value !== 'opening' || calculatorBuffStore.customSkills.length) await applyEmptySchemeState()
-    applyWorkingSelection({ id: '' })
-  })
+    if (!prepared || (!draft && !currentSchemeId)) {
+      if (prepared) await applyEmptySchemeState(prepared)
+      applyWorkingSelection({ id: '' })
+      return
+    }
+    const id = draft ? (baseline ? draft.loadedSchemeId : '') : currentSchemeId || ''
+    await applyWorkingState(prepared, { id, revision: schemeRevision })
+  }, draft ? {
+    baseline,
+    detachedReason: sourceIssue || (snapshot.detached || (draft.loadedSchemeId && !baseline) ? '草稿来源已删除或版本不符' : ''),
+  } : undefined)
 }
 
 /** 方案要记住的环境筛选 + 勾选快照（草稿另走自己的 envBuff* 字段，不抓 checks） */
@@ -2576,7 +2610,7 @@ function captureSchemeEntry(fields: {
     id: fields.id,
     name: fields.name,
     savedAt: Date.now(),
-    teamSlots: cloneTeamSlots(),
+    teamSlots: cloneTeamSlots(teamSlots),
     activeSlot: activeSlot.value,
     selectedBangbooId: selectedBangbooId.value,
     bangbooRefine: bangbooRefine.value,
@@ -2755,14 +2789,14 @@ async function loadHistoryEntryV4(
     if (discardRevision !== undefined && discardRevision !== record.revision) {
       return { ok: false, message: '正式方案版本已变化，请先另存编辑，再重新加载。' }
     }
-    const draft = requireRestorableDraft(draftFromScheme(record.entry, record.revision))
+    const prepared = prepareWorkspaceState(draftFromScheme(record.entry))
     const selection = await storage.selectSchemeV4({
       schemeId: id,
       expectedSchemeRevision: record.revision,
       expectedDraftRevision: confirmedWorkspaceRevision(),
     })
     await applyWorkspaceSnapshot(selection.draftRevision, () =>
-      applyWorkingState({ ...draft }, { id, revision: record.revision }))
+      applyWorkingState(prepared, { id, revision: record.revision }))
     const message = `已加载「${record.entry.name}」`
     if (generation === schemeLoadGeneration) historyMessage.value = message
     void nextTick(() => {
@@ -2863,35 +2897,6 @@ function pageSeenPackExpected(replace = true): ExpectedStorageVersions {
   return expected
 }
 
-function blankTeamSlots(): TeamSlot[] {
-  return [
-    {
-      agentId: '',
-      rank: 0,
-      wengineId: 'none',
-      wengineRefine: 1,
-      twoPieceDriveDiscId: 'none',
-      fourPieceDriveDiscId: 'none',
-    },
-    {
-      agentId: '',
-      rank: 0,
-      wengineId: 'none',
-      wengineRefine: 1,
-      twoPieceDriveDiscId: 'none',
-      fourPieceDriveDiscId: 'none',
-    },
-    {
-      agentId: '',
-      rank: 0,
-      wengineId: 'none',
-      wengineRefine: 1,
-      twoPieceDriveDiscId: 'none',
-      fourPieceDriveDiscId: 'none',
-    },
-  ]
-}
-
 function defaultEnemyInput(): DamageEnemyInput {
   return createDefaultDamageEnemyInput()
 }
@@ -2910,21 +2915,24 @@ function emptySchemePanelState(): DamageCalcSchemePanelSnapshot {
   }
 }
 
-/** 应用空白页面状态；不写当前方案引用，由调用方在事务成功后调用 */
-async function applyEmptySchemeState(): Promise<void> {
-  await applyWorkingState({
+function prepareEmptySchemeState() {
+  return prepareWorkspaceState({
     customSkills: [],
-    teamSlots: blankTeamSlots(),
+    teamSlots: [],
     activeSlot: 0,
     selectedBangbooId: 'none',
     bangbooRefine: 1,
     panelCalcMode: 'panel',
     slotPanels: {},
-    slots: Array.from({ length: 3 }, () => ({ flow: [] })),
+    slots: emptyFlowSlots(),
     staggerPhase: 'stagger',
     multiSlotBuffSelection: createEmptyMultiSlotBuffSelection(),
     panelState: emptySchemePanelState(),
   })
+}
+
+async function applyEmptySchemeState(prepared: ReturnType<typeof prepareWorkspaceState>) {
+  await applyWorkingState(prepared)
   for (const key of Object.keys(skillTalentLevelsByAgent)) delete skillTalentLevelsByAgent[key]
   extraGains.value = []
   enemyInput.value = defaultEnemyInput()
@@ -2934,7 +2942,7 @@ async function applyEmptySchemeState(): Promise<void> {
 async function applyWorkspaceSnapshot(
   revision: number | null,
   apply: () => Promise<void>,
-  restored?: RestoreSnapshot,
+  restored?: { baseline: DamageCalcWorkingDraft | null; detachedReason: string },
 ) {
   try {
     await apply()
@@ -2942,15 +2950,17 @@ async function applyWorkspaceSnapshot(
     const current = captureWorkingDraft()
     if (!current?.panelState) throw new Error('面板尚未就绪')
     acceptWorkspaceRevision(revision)
-    if (restored?.draft) {
+    if (restored) {
       lastPersistedDraft = current
-      const linked = activeHistoryId.value && restored.scheme
-      markFormalContent(linked ? draftFromScheme(linked) : null)
-      sourceRemoved = Boolean(restored.detached || (restored.draft.loadedSchemeId && !linked))
+      markFormalContent(restored.baseline)
+      sourceRemoved = Boolean(restored.detachedReason)
       updateEditStatus(current)
-      recoveryNotice.value = sourceRemoved ? '草稿来源已删除或版本不符，已保留独立编辑，请另存。'
+      recoveryNotice.value = sourceRemoved ? restored.detachedReason + '，已保留独立编辑，请另存。'
         : hasUnsavedChanges.value ? '已恢复上次未保存的编辑' : ''
-    } else markFormalContent(current)
+    } else {
+      markFormalContent(current)
+      if (!activeHistoryId.value) emptyContent = formalContent
+    }
   } catch (error) {
     applyWorkingSelection({ id: '' })
     workspaceState.value = 'incomplete'
@@ -2963,12 +2973,13 @@ async function applyWorkspaceSnapshot(
 
 async function resetPageSchemeConfig(): Promise<SchemeSaveOutcome> {
   return runWorkspaceChange(async () => {
+    const prepared = prepareEmptySchemeState()
     const result = await selectCatalogSchemeV4({
       schemeId: null,
       expectedDraftRevision: confirmedWorkspaceRevision(),
     })
     await applyWorkspaceSnapshot(result.draftRevision, async () => {
-      await applyEmptySchemeState()
+      await applyEmptySchemeState(prepared)
       applyWorkingSelection({ id: '' })
     })
     void refreshCatalogSnapshot()
@@ -2986,6 +2997,7 @@ async function restoreCommittedSchemePack(): Promise<SchemePackOutcome> {
   try {
     await refreshCatalogSnapshot(true)
     if (restoreTarget) {
+      await ensureWorkspaceCatalog()
       const live = await getDefaultCalculatorStorage().readRestoreSnapshot()
       if (report.committedDraftRevision !== live.draftRevision) {
         throw new Error('工作区已变化，请刷新页面重新核对，未覆盖当前存档')
@@ -3396,17 +3408,17 @@ function onClearLoadedScheme(): Promise<SchemeSaveOutcome> {
   return resetPageSchemeConfig()
 }
 
-/** 仅本次删除命中本页实际编辑来源；普通目录变更与 UUID 无关。 */
 function onCatalogItemsDeleted(ids: readonly string[], unlink?: CatalogDraftUnlink) {
+  // 删除事务也可能只解绑存储中的草稿。只推进确实承接本页已知版本的那一笔。
+  if (unlink && ids.includes(unlink.schemeId) && savedDraftRevision === unlink.previousDraftRevision) {
+    savedDraftRevision = unlink.draftRevision
+  }
   const id = activeHistoryId.value
   if (!id || !ids.includes(id)) return
   unlinkWorkspace()
   if (lastPersistedDraft?.loadedSchemeId === id) {
     lastPersistedDraft = { ...lastPersistedDraft, loadedSchemeId: '' }
     delete lastPersistedDraft.loadedSchemeRevision
-  }
-  if (unlink?.schemeId === id && savedDraftRevision === unlink.previousDraftRevision) {
-    savedDraftRevision = unlink.draftRevision
   }
   cancelPendingDraftSaves()
   clearDraftSaveTimer()
@@ -3795,6 +3807,7 @@ defineExpose({ scrollToSection, notifyWorkspaceLeave })
 
     <section v-if="!arcade" id="damage-enemy" class="calc-mode-section enemy-env-section damage-anchor">
       <EnemyEnvironmentSection
+        :key="workspaceGeneration"
         v-model="enemyInput"
         title="敌方与环境"
         description="选择 Boss 或手动录入防御、抗性与失衡倍率，供面板导入与最优词条共用。"

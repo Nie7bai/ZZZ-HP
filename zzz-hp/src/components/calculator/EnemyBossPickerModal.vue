@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { fetchBossInfoList, lookupBossInfo, type BossInfoRecord } from '@/api/bossInfo'
 import { searchBossRecords, type BossRecord } from '@/api/admin'
 import { fetchCrisisAssaultPhases } from '@/api/crisisAssault'
@@ -150,7 +150,7 @@ async function openRecordTab() {
 watch(
   () => props.open,
   (isOpen) => {
-    if (!isOpen) return
+    if (!isOpen) return cancelApply()
     catalogError.value = ''
     recordError.value = ''
     brokenCatalogIds.value = new Set()
@@ -225,21 +225,39 @@ function markRecordImageBroken(id: number) {
   brokenRecordIds.value = new Set([...brokenRecordIds.value, id])
 }
 
-async function applyCatalogItem(item: BossInfoRecord) {
+let request = 0
+function cancelApply() {
+  request++
+  applying.value = false
+}
+onBeforeUnmount(cancelApply)
+
+async function applyEnemy(name: string, record?: BossRecord) {
+  const token = ++request
+  const message = record ? recordError : catalogError
   applying.value = true
+  message.value = ''
   try {
-    const info = await lookupBossInfo(item.boss_name)
-    if (!info) {
-      catalogError.value = '怪物数据不存在'
+    const info = await lookupBossInfo(name)
+    if (token !== request || !props.open) return
+    if (record) {
+      emit('apply', mapBossRecordToDamageEnemyInput(record, info, props.currentInput))
+    } else if (info) {
+      emit('apply', mapBossInfoToDamageEnemyInput(info, props.currentInput))
+    } else {
+      message.value = '怪物数据不存在'
       return
     }
-    emit('apply', mapBossInfoToDamageEnemyInput(info, props.currentInput))
-    emit('close')
+    close()
   } catch (error) {
-    catalogError.value = error instanceof Error ? error.message : '应用失败'
+    if (token === request) message.value = error instanceof Error ? error.message : '应用失败'
   } finally {
-    applying.value = false
+    if (token === request) applying.value = false
   }
+}
+
+function applyCatalogItem(item: BossInfoRecord) {
+  return applyEnemy(item.boss_name)
 }
 
 async function searchRecords() {
@@ -275,21 +293,12 @@ async function searchRecords() {
   }
 }
 
-async function applyRecord(record: BossRecord) {
-  applying.value = true
-  recordError.value = ''
-  try {
-    const info = await lookupBossInfo(record.boss_name)
-    emit('apply', mapBossRecordToDamageEnemyInput(record, info, props.currentInput))
-    emit('close')
-  } catch (error) {
-    recordError.value = error instanceof Error ? error.message : '应用失败'
-  } finally {
-    applying.value = false
-  }
+function applyRecord(record: BossRecord) {
+  return applyEnemy(record.boss_name, record)
 }
 
 function close() {
+  cancelApply()
   emit('close')
 }
 

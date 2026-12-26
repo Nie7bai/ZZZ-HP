@@ -64,7 +64,7 @@ const flowPreparation = ref(initial.map(slot => slot.prepared))
 const catalogSnapshot = ref(await readCatalogSnapshot(storage))
 let savedId
 const page = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
-  ['prepareTheory', 'applyUnifiedImport', 'applySlotPanels', 'applyTeamSlots', 'cloneTeamSlots',
+  ['prepareTheory', 'applyUnifiedImport', 'prepareSlotPanels', 'applyTeamSlots', 'cloneTeamSlots',
     'captureSchemeEntry', 'captureSchemeSlotPanels', 'cloneDraftAsPlainJson', 'refreshCatalogSnapshot'], {
     calculatorBuffStore: {customSkills:[]}, reviewGainTargets: panel => panel,
     teamSlots, slotPanels, flowArchive, flowPreparation,
@@ -109,8 +109,11 @@ async function reopen(id) {
   storage = open()
   const { entry } = await storage.readScheme(id)
   const original = JSON.stringify(entry)
-  page.applyTeamSlots(entry.teamSlots)
-  page.applySlotPanels(entry.slotPanels)
+  const team = page.cloneTeamSlots(entry.teamSlots)
+  const restored = page.prepareSlotPanels(entry.slotPanels, team)
+  page.applyTeamSlots(team)
+  for (const key of Object.keys(slotPanels)) delete slotPanels[key]
+  Object.assign(slotPanels, restored)
   assert.equal(JSON.stringify(entry), original)
   return entry
 }

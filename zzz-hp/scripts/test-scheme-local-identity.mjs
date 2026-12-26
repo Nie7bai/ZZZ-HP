@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { IDBFactory } from 'fake-indexeddb'
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 import { SCHEME_PACK_VERSION } from '@shared/schemeValidation.js'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 import { previewSchemeImport, importDamageCalcHistoryIntoStorage, exportDamageCalcHistoryFromStorage } from '../src/utils/damageCalcHistory.ts'
@@ -237,9 +237,34 @@ await check('损坏方案中的限制不妨碍导出其他健康方案',async()=
   const row=(await req(store.getAll())).find(r=>r.entry.name==='损坏')
   row.entry.panelState.extraGains=[{effects:[{effectTemplate:JSON.stringify(template)}]}]
   await req(store.put(row))
-  db.close()
+  // 暂时无法核对解绑版本时，损坏原件留在原位，健康条目仍可导出和合并。
+  const get = IDBObjectStore.prototype.get
+  try {
+    IDBObjectStore.prototype.get = function(key) {
+      if (this.name === 'draft' && key === 'meta') throw Error('持续读取草稿版本失败')
+      return get.call(this, key)
+    }
+    const data = JSON.parse(await exportDamageCalcHistoryFromStorage({storage:dbStore}))
+    assert.deepEqual(Object.values(data.schemes).map(s => s.name), ['健康'])
+    assert.match(data.warnings.join(' '), /暂未隔离/)
+    const incoming = JSON.stringify(pack('损坏', 400))
+    const preview = await previewSchemeImport(incoming, {storage:dbStore, mode:'merge'})
+    assert.deepEqual(preview.errors, [])
+    assert.match(preview.notices.join(' '), /暂未隔离/)
+    const result = await importDamageCalcHistoryIntoStorage(incoming, {storage:dbStore, mode:'merge', expected:preview.expected})
+    assert.deepEqual([result.added, result.renamed], [1, 1])
+    assert.match(result.isolationWarning, /暂未隔离/)
+    assert.deepEqual(await req(db.transaction('schemes').objectStore('schemes').get(row.id)),row)
+    assert.equal((await dbStore.readCatalogSnapshot()).quarantinedSchemes.length,0)
+    await assert.rejects(dbStore.readSchemeSnapshot({checkRevision:true}), /持续读取草稿版本失败/)
+  } finally {
+    IDBObjectStore.prototype.get = get
+    db.close()
+  }
   const data=JSON.parse(await exportDamageCalcHistoryFromStorage({storage:dbStore}))
-  assert.deepEqual(Object.values(data.schemes).map(s=>s.name),['健康'])
+  assert.equal(Object.keys(data.schemes).length,2)
+  assert.ok(Object.values(data.schemes).some(s=>s.name==='健康'))
+  assert.ok(!data.warnings?.some(w => w.includes('暂未隔离')))
   const history=(await dbStore.readCatalogSnapshot()).quarantinedSchemes
   assert.equal(history.length,1)
   assert.deepEqual((await dbStore.readQuarantineRecord(history[0].id)).raw.entry.panelState,row.entry.panelState)

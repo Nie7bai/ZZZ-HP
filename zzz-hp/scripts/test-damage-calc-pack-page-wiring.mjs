@@ -253,6 +253,7 @@ async function playCommittedRecovery({ kind, retry, draftRevision, currentScheme
       committedSchemePack, committedSchemePackBusy: { value: false }, activeHistoryId, comparisonSession,
       historyMessage: { value: '' }, packReadError: { value: null },
       acceptWorkspaceRevision: revision => calls.push(['revision', revision]), markFormalContent: () => {},
+      emptyContent: '', formalContent: '',
       workspaceState: { value: 'ready' }, nextTick: async () => {}, applyWorkingSelection,
       draftSaveWarning: { value: '' }, recoveryNotice: { value: '' }, lastPersistedDraft: null,
       refreshCatalogSnapshot: async () => {},
@@ -263,7 +264,11 @@ async function playCommittedRecovery({ kind, retry, draftRevision, currentScheme
         draft: hasDraft ? { loadedSchemeId: 's:/另一页的方案', count } : null,
       }) }),
       setEditorBasis: () => {},
-      requireRestorableDraft: (draft) => draft,
+      calculatorBuffStore: { skillTargetCatalogReady: true },
+      ensureWorkspaceCatalog: async () => {},
+      draftFromScheme: entry => entry,
+      prepareWorkspaceState: entry => entry,
+      prepareEmptySchemeState: () => ({}),
       applyWorkingState: async (data, selection) => {
         applyWorkingSelection(selection)
         calls.push(data.count == null ? ['target', selection.id] : ['draft', data.count])

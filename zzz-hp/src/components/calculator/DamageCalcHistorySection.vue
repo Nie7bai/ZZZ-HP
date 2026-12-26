@@ -1138,8 +1138,15 @@ function clearLoadedScheme() {
 }
 
 // ============ 导出 / 导入 ============
+function exportMessage(json: string) {
+  const { schemes, warnings } = JSON.parse(json) as { schemes: Record<string, unknown>; warnings?: string[] }
+  const summary = `已导出 ${Object.keys(schemes).length} 个方案及各自的自建招式`
+  return warnings?.length ? `${summary}。${warnings[0]}（共 ${warnings.length} 条提示，详见文件 warnings）` : summary
+}
+
 function pendingImportHint(result: DamageCalcHistoryImportResult): string {
   const pending: string[] = []
+  if (result.isolationWarning) pending.push(result.isolationWarning)
   if (result.pendingSkillTargetCount) pending.push(result.pendingSkillTargetCount + ' 条增益的招式目标待补')
   if (result.isolatedFlowWarnings?.length) {
     pending.unshift(...result.isolatedFlowWarnings, '载入对应方案，在流程列表的「不可用」处导出原文并自行重建')
@@ -1212,11 +1219,7 @@ function exportAll() {
       try {
         const json = await exportDamageCalcHistoryFromStorage()
         downloadJsonFile(json, exportFileName())
-        const parsed = JSON.parse(json) as { warnings?: string[] }
-        const n = parsed.warnings?.length ?? 0
-        formMessage.value = n
-          ? `已导出全部方案及各自的自建招式（有 ${n} 条引用缺口，见文件 warnings）`
-          : '已导出全部方案及各自的自建招式'
+        formMessage.value = exportMessage(json)
       } catch (error) {
         formMessage.value = `导出失败：${describePackFailure(error)}`
       } finally {
@@ -1261,11 +1264,7 @@ function exportSelected() {
           schemeIds: ids,
         })
         downloadJsonFile(json, exportFileName('schemes-selected'))
-        const parsed = JSON.parse(json) as { warnings?: string[] }
-        const n = parsed.warnings?.length ?? 0
-        formMessage.value = n
-          ? `已导出所选 ${ids.length} 个方案（有 ${n} 条引用缺口，见文件 warnings）`
-          : `已导出所选 ${ids.length} 个方案`
+        formMessage.value = exportMessage(json)
       } catch (error) {
         formMessage.value = `导出失败：${describePackFailure(error)}`
       } finally {

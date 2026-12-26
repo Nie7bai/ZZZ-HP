@@ -157,18 +157,29 @@ export function selectionStructureIssue(value) {
   return ''
 }
 
-/** 方案外层只在这里定义。多流程按套隔离，单流程允许省略空数组。 */
-export function schemeStructureIssue(value) {
+/** 工作区有三个槽位。空数组和短队伍合法，损坏的容器及槽位不能被补成空队。 */
+export function teamSlotStructureIssue({ teamSlots: slots, activeSlot }) {
+  if (activeSlot !== undefined && (!Number.isInteger(activeSlot) || activeSlot < 0 || activeSlot > 2)) return '查看槽位无效'
+  if (!Array.isArray(slots) || slots.length > 3 || invalidObjects(Array.from(slots))) return '队伍槽位格式无效'
+  if (!slots.every(validSlotDiscs) || !uniqueEquippedDiscs(slots)) return '队伍驱动盘配置无效'
+  return ''
+}
+
+/** 正式写入和外部方案共用正文校验。本机编号及目录由事务分配。 */
+export function schemeContentIssue(value) {
   if (!isSchemeRecord(value)) return '方案记录不是对象'
   const retired = retiredExecutionField(value)
   if (retired) return '含旧字段 ' + retired + '，' + INCOMPATIBLE_SCHEME
-  const selectionIssue = selectionStructureIssue(value)
-  if (selectionIssue) return selectionIssue
+  return selectionStructureIssue(value) || teamSlotStructureIssue(value)
+}
+
+/** 方案外层只在这里定义。多流程按套隔离，单流程允许省略空数组。 */
+export function schemeStructureIssue(value) {
+  const issue = schemeContentIssue(value)
+  if (issue) return issue
   if (typeof value.id !== 'string' || typeof value.name !== 'string') return '方案编号或名称格式无效'
   if (!Number.isFinite(value.savedAt)) return '方案保存时间无效'
   if (value.folder != null && typeof value.folder !== 'string') return '方案目录格式无效'
-  if (!Array.isArray(value.teamSlots) || invalidObjects(value.teamSlots)) return '队伍槽位格式无效'
-  if (!value.teamSlots.every(validSlotDiscs) || !uniqueEquippedDiscs(value.teamSlots)) return '队伍驱动盘配置无效'
   if (value.panelState === undefined) return '面板配置格式无效'
   return ''
 }

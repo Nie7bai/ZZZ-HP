@@ -1,5 +1,5 @@
 import { reviewGainTargets } from '@shared/skillFlowArchive.js'
-import { inspectLocalScheme, localSkillDefinitions, retiredExecutionField, selectionStructureIssue, INCOMPATIBLE_SCHEME } from '@shared/schemeValidation.js'
+import { inspectLocalScheme, localSkillDefinitions, schemeContentIssue, selectionStructureIssue, teamSlotStructureIssue } from '@shared/schemeValidation.js'
 import { SCHEME_PACK_VERSION, schemeVersionIssue } from '@shared/schemeValidation.js'
 import { requireSkillDamageType } from '@shared/skillDefinition.js'
 import { inspectStoredFlows, normalizeStoredFlows } from './skillFlowVariants'
@@ -546,7 +546,11 @@ function writeDraftRecords(
     && draft.loadedSchemeId === previousDraft.loadedSchemeId
     ? { ...draft, panelState: previousDraft.panelState }
     : draft
-  if (writeMode !== 'slots-only' || !previousDraft) validateStoredBody(snapshot)
+  if (writeMode !== 'slots-only') {
+    const teamIssue = teamSlotStructureIssue(snapshot)
+    if (teamIssue) throw new Error(teamIssue)
+    validateStoredBody(snapshot)
+  }
   const issue = selectionStructureIssue(writeMode === 'slots-only'
     ? { slots: snapshot.slots, flowVariants: snapshot.flowVariants }
     : snapshot)
@@ -757,6 +761,8 @@ export interface CalculatorV4SelectSchemeResult {
   storeRevision: number
 }
 export interface CalculatorV4SaveDraftInput {
+  /** 当前编辑已与原方案解绑，即使此前没有成功写过草稿也要保留这个事实。 */
+  detached?: boolean
   draft: DamageCalcWorkingDraft
   expectedDraftRevision: number
   writeMode?: DraftWriteMode
@@ -874,19 +880,22 @@ async function resolveV4DraftSource(
 async function writeV4Draft(
   tx: IDBTransaction,
   identity: SchemeIdentityModule,
-  draft: DamageCalcWorkingDraft,
-  mode: DraftWriteMode,
+  input: CalculatorV4SaveDraftInput,
   revision: number,
   previousDraft: DamageCalcWorkingDraft | null,
   previouslyDetached: boolean,
 ) {
-  // 仅保存流程时，来源仍属于已落盘的草稿正文，不能被本次流程写入改绑。
+  const { draft, writeMode: mode = 'full' } = input
+  // 仅保存流程时，来源仍属于已落盘的草稿正文，只能显式解除，不能改绑。
+  const detach = input.detached === true && !draft.loadedSchemeId
   const slotsOnly = mode === 'slots-only' && previousDraft !== null
-  const source = await resolveV4DraftSource(tx, identity, slotsOnly ? previousDraft : draft)
+  const body = slotsOnly ? previousDraft : draft
+  const source = await resolveV4DraftSource(tx, identity,
+    detach && body.loadedSchemeId ? withDraftSchemeBasis(body, '') : body)
   const unlinked = source.status === 'unlinked-missing' || source.status === 'unlinked-invalid-id'
-  const detached = unlinked || (previouslyDetached && !source.loadedSchemeId)
+  const detached = unlinked || detach || (previouslyDetached && !source.loadedSchemeId)
   const saved = writeDraftRecords(tx, slotsOnly ? draft : source.draft, mode, revision, slotsOnly ? source.draft : previousDraft, detached)
-  if (slotsOnly && source.draft !== previousDraft) {
+  if (slotsOnly && unlinked) {
     const { body } = splitDraft(source.draft)
     tx.objectStore('draft').put({ part: DRAFT_BODY_PART, body } satisfies DraftBodyRecord)
   }
@@ -1077,7 +1086,7 @@ function saveDraftInV4Transaction(
     }
     const revision = nextRevision(draftRead.revision)
     const { savedAt, source, unlinked } = await writeV4Draft(
-      tx, identity, input.draft, input.writeMode ?? 'full', revision, draftRead.draft, summary.detached)
+      tx, identity, input, revision, draftRead.draft, summary.detached)
     return {
       savedAt,
       draftRevision: revision,
@@ -1518,10 +1527,8 @@ export class CalculatorStorage {
   ) {
     if (!entries.length) return entries
     for (const entry of entries) {
-      const issue = selectionStructureIssue(entry)
+      const issue = schemeContentIssue(entry)
       if (issue) throw new Error(issue)
-      const field = retiredExecutionField(entry)
-      if (field) throw new Error(field + ' ' + INCOMPATIBLE_SCHEME)
     }
     return entries.map(entry => {
       const report = inspectLocalScheme(entry, this.checkedCatalog()?.presetSkills ?? presetSkills)
@@ -1680,6 +1687,11 @@ export class CalculatorStorage {
   async readUpgradeArchive(version: 6 | 7): Promise<UpgradeArchive | undefined> {
     return this.runTransaction(['meta'], 'readonly', tx =>
       requestToPromise(tx.objectStore('meta').get('upgrade-v' + version)))
+  }
+
+  /** 入口仅确认正式库可读。工作区自行判断草稿能否恢复。 */
+  async readLibraryRevision(): Promise<number> {
+    return this.runTransaction(['meta'], 'readonly', readStoreRevision)
   }
 
   async readVersion(): Promise<{ storeRevision: number; draftRevision: number }> {
@@ -1936,10 +1948,11 @@ export class CalculatorStorage {
 
   /** 纯目录与方案操作不读取工作区。只有需要替换或升级时才核对版本。 */
   async readSchemeSnapshot(options?: { checkDraftPresence?: boolean; checkRevision?: boolean }) {
+    const checkWorkspace = !!(options?.checkRevision || options?.checkDraftPresence)
     return this.readSnapshot(async tx => ({
-      draftRevision: options?.checkRevision || options?.checkDraftPresence ? await readDraftRevision(tx) : undefined,
+      draftRevision: checkWorkspace ? await readDraftRevision(tx) : undefined,
       hasDraft: options?.checkDraftPresence ? await hasDraftContent(tx) : undefined,
-    }))
+    }), checkWorkspace ? 'workspace' : 'library')
   }
 
   async readFullSnapshot(): Promise<CalculatorStorageSnapshot> {
@@ -1949,14 +1962,22 @@ export class CalculatorStorage {
     })
   }
 
-  private async readSnapshot<T extends object>(workspace: (tx: IDBTransaction) => Promise<T>) {
-    return this.readWithQuarantine(ALL_STORAGE_STORES, async (tx, isolate) => {
+  private async readSnapshot<T extends object>(
+    workspace: (tx: IDBTransaction) => Promise<T>,
+    scope: 'workspace' | 'library' = 'workspace',
+  ) {
+    let isolationAttempted = false
+    const read = async (tx: IDBTransaction, mode: 'inspect' | 'isolate' | 'preserve') => {
       const [schemeRecords, listRecords, directoryRecords] =
         await Promise.all([
           projectedBodies(tx), readV4SchemeList(tx), projectedDirectories(tx),
         ])
-      if (!isolate && schemeRecords.some(storedSchemeReason)) return null
-      const isolated = isolate ? await isolateDamagedStoredSchemes(tx, schemeRecords, this.onIsolation) : new Set<string>()
+      if (mode === 'inspect' && schemeRecords.some(storedSchemeReason)) return null
+      isolationAttempted = mode === 'isolate'
+      const excluded = mode === 'isolate'
+        ? await isolateDamagedStoredSchemes(tx, schemeRecords, this.onIsolation)
+        : new Set(mode === 'preserve' ? schemeRecords.filter(storedSchemeReason).map(record => record.id) : [])
+      const preserved = mode === 'preserve' && excluded.size > 0
       const [storeRevision, currentSchemeId, workspaceState] = await Promise.all([
         readStoreRevision(tx),
         readCurrentSchemeId(tx),
@@ -1969,17 +1990,29 @@ export class CalculatorStorage {
       }
       const schemes: Record<string, DamageCalcHistoryEntry> = {}
       for (const record of schemeRecords) {
-        if (!isolated.has(record.id)) schemes[record.id] = inspectStoredFlows(record.entry)
+        if (!excluded.has(record.id)) schemes[record.id] = inspectStoredFlows(record.entry)
       }
       return {
         store: { version: SCHEME_STORE_VERSION, dirs, schemes },
-        schemeList: listRecords.filter((record) => !isolated.has(record.id)),
+        // 未完成隔离时原件仍占原位置，普通合并必须为同名的外来方案分配新名称。
+        schemeList: preserved ? listRecords : listRecords.filter(record => !excluded.has(record.id)),
+        ...(preserved ? { isolationWarning: `本机有 ${excluded.size} 份损坏方案暂未隔离，原件仍在原位置。本次仅处理可用方案，请在存储恢复后重试。` } : {}),
         directories: dirs,
-        currentSchemeId,
+        currentSchemeId: currentSchemeId && excluded.has(currentSchemeId) ? null : currentSchemeId,
         ...workspaceState,
         storeRevision,
       }
-    })
+    }
+    try {
+      return await this.readWithQuarantine(ALL_STORAGE_STORES, (tx, isolate) =>
+        read(tx, isolate ? 'isolate' : 'inspect'))
+    } catch (error) {
+      // 隔离与解绑必须同事务成功。回滚后仅允许导出、普通合并重新读取健康记录。
+      if (scope !== 'library' || !isolationAttempted) throw error
+      const snapshot = await this.runTransaction(['meta', 'schemes'], 'readonly', tx => read(tx, 'preserve'))
+      if (!snapshot) throw error
+      return snapshot
+    }
   }
 
   /** v4 新建：随机本机 UUID，只 add；位置按目录 + 名核对，冲突不覆盖。 */

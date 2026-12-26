@@ -20,7 +20,7 @@ for (const [key, method] of [['crisisAssault', 'fetchCrisisAssaultPhases'], ['de
   imports[api] = { ...imports[api], [method]: async () => [] }
 }
 const failures = []
-async function verify(label, fault, test) {
+async function verify(label, fault, test, options = {}) {
   const pinia = createPinia()
   const store = useCalculatorBuffStore(pinia)
   store.loaded = true
@@ -33,7 +33,8 @@ async function verify(label, fault, test) {
     bangbooRefine: 2, panelCalcMode: 'optimal', slots: [{ flow: [] }, { flow: [] }, { flow: [] }],
     panelState: { externalPanel: {}, extraGains: [], enemyInput: { level: 65 } },
   }
-  const seed = await seedCalculatorStorage(storage, {data: {store: {schemes: {A: entry}}, loadedSchemeId: 'A'}})
+  const schemes = options.schemes?.({ entry }) ?? { A: entry }
+  const seed = await seedCalculatorStorage(storage, {data: { store: { schemes }, loadedSchemeId: options.selected ?? 'A' }})
   const id = seed.created[0].entry.id
   if (fault === 'body' || fault === 'healthy') {
     await storage.saveWorkingDraftV4({
@@ -63,7 +64,15 @@ async function verify(label, fault, test) {
         return keys.apply(this, args)
       }
     }
-    page = mountVueSetup(url, { plugins: [pinia], imports, expose: [
+    options.beforeMount?.(store)
+    const dependencies = options.fetchPhases
+      ? { ...imports, '@/api/crisisAssault': { ...imports['@/api/crisisAssault'], fetchCrisisAssaultPhases: options.fetchPhases } }
+      : options.lookupBossInfo
+      ? { ...imports, '@/api/bossInfo': { ...imports['@/api/bossInfo'], lookupBossInfo: options.lookupBossInfo } }
+      : imports
+    page = mountVueSetup(url, { plugins: [pinia], imports: dependencies, expose: [
+      'previewImport', 'importSchemePack', 'retryPersistWorkingDraft', 'enemyInput', 'crisisPhases', 'defenseSeasons',
+      'multiSlotBuffSelection', 'buffPickerViewSlotIndex', 'buildBuffCollectContext', 'loadEnvironmentBuffCatalogs', 'buffPickerOpen',
       'restoreWorkingState', 'panelCalcSectionRef', 'activeHistoryId', 'loadHistoryEntry', 'saveHistoryEntry',
       'overwriteHistoryEntry', 'draftSaveWarning', 'catalogSnapshot', 'refreshCatalogSnapshot', 'captureWorkingDraft',
       'persistWorkingDraftNow', 'hasUnsavedChanges', 'resetPageSchemeConfig', 'discardWorkspaceChanges', 'renameFlow',
@@ -72,10 +81,11 @@ async function verify(label, fault, test) {
     ] })
     const vm = page.vm
     vm.panelCalcSectionRef = {
-      getSnapshot: () => panel, beginRestore() {}, endRestore() {},
+      getSnapshot: () => options.lookupBossInfo ? { ...panel, enemyInput: { ...vm.enemyInput } } : panel, beginRestore() {}, endRestore() {},
       loadSnapshot(value) {
         if (failPanel) { failPanel = false; throw Error('面板中断') }
         panel = value
+        if (options.lookupBossInfo) Object.assign(vm.enemyInput, imports['@/utils/enemyResistance'].normalizeDamageEnemyInput(value.enemyInput))
       },
     }
     await nextTick()
@@ -86,7 +96,7 @@ async function verify(label, fault, test) {
     await vm.refreshCatalogSnapshot()
     const save = () => vm.saveHistoryEntry({ name: '保存编辑', folder: '', expected: {},
       expectedFolderRevision: vm.catalogSnapshot.folderRevisions[''] })
-    await test({ vm, id, save, original })
+    await test({ vm, id, save, original, store, seed })
     console.log('PASS', label)
   } catch (error) {
     failures.push(label)
@@ -242,5 +252,576 @@ await verify('P5 新草稿只改流程，重开不误报已解绑', '', async ({
   assert.deepEqual([!!live.detached, vm.recoveryNotice, vm.captureWorkingDraft().flowVariants.variants[0].name],
     [false, '已恢复上次未保存的编辑', '新流程名'])
 })
+
+
+const conflictingSkill = { id: 'incoming-skill', source: 'custom', damageType: 'normal', name: '自建', baseMult: 100,
+  multiplierMode: 'fixed', skillTypes: ['basic'] }
+function catalogChanged({ entry }) {
+  return { A: { ...entry, customSkills: [conflictingSkill] }, B: { ...entry, name: '健康方案' } }
+}
+function addPreset(store) {
+  store.presetSkills = [{ ...conflictingSkill, source: 'preset', name: '同号官方' }]
+  withFixtureCatalog(storage, store.presetSkills[0])
+}
+
+await verify('R1 打开前发现官方重号仍能改选健康方案', '', async ({ vm, seed, original }) => {
+  const healthy = seed.created[1].entry.id
+  assert.match(vm.draftSaveWarning, /冲突/)
+  assert.equal(vm.activeHistoryId, '')
+  await vm.restoreWorkingState()
+  assert.deepEqual(await storage.readRestoreSnapshot(), original)
+  const load = await vm.loadHistoryEntry(healthy)
+  assert.ok(load.ok, load.message)
+  assert.equal(vm.activeHistoryId, healthy)
+  assert.equal(vm.draftSaveWarning, '')
+}, { schemes: catalogChanged, beforeMount: addPreset })
+
+await verify('R1、R7 仅正式来源冲突仍可恢复无冲突草稿，禁止误更新原件', '', async ({ vm, id, store, original, save }) => {
+  const draft = { ...draftFromScheme(original.scheme, 1), customSkills: [], bangbooRefine: 5 }
+  await storage.saveWorkingDraftV4({ draft, expectedDraftRevision: original.draftRevision })
+  const before = await storage.readRestoreSnapshot()
+  addPreset(store)
+  await vm.restoreWorkingState()
+  assert.equal(vm.bangbooRefine, 5)
+  assert.equal(vm.activeHistoryId, '')
+  assert.deepEqual(vm.captureWorkingDraft().customSkills, [])
+  assert.match(vm.recoveryNotice, /来源.*冲突.*另存/)
+  assert.equal(vm.draftSaveWarning, '')
+  await vm.persistWorkingDraftNow()
+  assert.deepEqual(await storage.readRestoreSnapshot(), before)
+  const result = await save()
+  assert.ok(result.ok,result.message)
+  assert.notEqual(vm.activeHistoryId,id)
+  assert.deepEqual((await storage.readScheme(id)).entry,original.scheme)
+}, { schemes: catalogChanged })
+
+await verify('R1 手动加载失效目标前保留原选中和已落盘的编辑', '', async ({ vm, seed, id }) => {
+  const healthy = seed.created[1].entry.id
+  vm.bangbooRefine = 5
+  await vm.persistWorkingDraftNow()
+  const before = await storage.readRestoreSnapshot()
+  assert.equal(before.currentSchemeId, healthy)
+  assert.equal(before.draft.bangbooRefine, 5)
+  const result = await vm.loadHistoryEntry(id)
+  assert.equal(result.ok, false)
+  assert.match(result.message, /冲突/)
+  assert.deepEqual(await storage.readRestoreSnapshot(), before)
+  assert.equal(vm.activeHistoryId, healthy)
+  assert.equal(vm.bangbooRefine, 5)
+}, { schemes: catalogChanged, beforeMount: addPreset, selected: 'B' })
+
+await verify('R1 目录暂时不可用，重试重新获取目录再恢复', '', async ({ vm, id, store }) => {
+  assert.match(vm.draftSaveWarning, /目录/)
+  let refreshes = 0
+  store.refreshPresetSkills = async () => {
+    refreshes++
+    store.skillTargetCatalogReady = true
+  }
+  await vm.retryPersistWorkingDraft()
+  assert.equal(refreshes, 1)
+  assert.equal(vm.activeHistoryId, id)
+  assert.equal(vm.draftSaveWarning, '')
+}, { beforeMount(store) { store.skillTargetCatalogReady = false } })
+
+// 先挂外层，不能绕开 initializeLocalArchive。模拟已取得独占权限和已加载的公共资料。
+async function checkArchiveStartup() {
+  const viewUrl = new URL('../src/views/CharacterCalculatorView.vue', import.meta.url)
+  const viewImports = await loadVueSetupImports(viewUrl)
+  const { ref } = await import('vue')
+  const lock = { owned: ref(true), async release() { lock.owned.value = false } }
+  const routeName = viewImports['@/utils/calculatorWorkspaceLock'].damageRoute
+  viewImports['vue-router'] = { useRoute: () => ({ name: routeName, query: {}, meta: {} }), useRouter: () => ({}) }
+  viewImports['@/stores/theme'] = { useThemeStore: () => ({ mode: ref('light') }) }
+  viewImports['@/utils/calculatorWorkspaceLock'] = { ...viewImports['@/utils/calculatorWorkspaceLock'], calculatorLease: lock }
+  document.body = { style: {} }
+  const pinia = createPinia()
+  const store = useCalculatorBuffStore(pinia)
+  store.loaded = true
+  store.skillTargetCatalogReady = true
+  globalThis.indexedDB = new IDBFactory()
+  const get = IDBObjectStore.prototype.get
+  let page, reads = 0
+  try {
+    await storage.readCatalogSnapshot()
+    IDBObjectStore.prototype.get = function (key) {
+      if (this.name === 'draft' && key === 'meta') { reads++; throw Error('持续故障') }
+      return get.call(this, key)
+    }
+    page = mountVueSetup(viewUrl, { plugins: [pinia], imports: viewImports, expose: ['workspaceMounted', 'opening'] })
+    await page.vm.opening
+    assert.deepEqual([page.vm.workspaceMounted, lock.owned.value, reads], [true, true, 0])
+    console.log('PASS R2 草稿元数据读取持续失败时外层仍能进入计算页')
+  } catch (error) {
+    failures.push('R2 外层初始化')
+    console.error('FAIL R2', error.message)
+  } finally {
+    IDBObjectStore.prototype.get = get
+    page?.unmount()
+    disposePinia(pinia)
+    storage.close()
+  }
+}
+await checkArchiveStartup()
+
+for (const revision of [undefined, 42, 1]) {
+  await verify('R3 删除来源后处理同一份草稿的版本回执 ' + revision, '', async ({ vm, id, original, save }) => {
+    await storage.saveWorkingDraftV4({
+      draft: { ...draftFromScheme(original.scheme, revision), bangbooRefine: 4 },
+      expectedDraftRevision: original.draftRevision,
+    })
+    await vm.restoreWorkingState()
+    assert.equal(vm.activeHistoryId, revision === 1 ? id : '')
+    const removed = await deleteCatalogItems({storage, targets: [{kind:'scheme', id}]})
+    assert.ok(removed.draftUnlink)
+    vm.onCatalogItemsDeleted(removed.deletedSchemeIds, removed.draftUnlink)
+    await vm.refreshCatalogSnapshot()
+    vm.bangbooRefine = 5
+    await vm.persistWorkingDraftNow()
+    const live = await storage.readRestoreSnapshot()
+    assert.deepEqual([live.draft.bangbooRefine, live.draft.loadedSchemeId, live.detached], [5, '', true])
+    assert.ok((await save()).ok)
+    assert.ok((await vm.resetPageSchemeConfig()).ok)
+  })
+}
+
+await verify('R3 未读草稿的来源被删除，已确认的清空可继续', 'body', async ({ vm, id }) => {
+  const removed = await deleteCatalogItems({ storage, targets: [{kind:'scheme', id}] })
+  vm.onCatalogItemsDeleted(removed.deletedSchemeIds, removed.draftUnlink)
+  assert.ok((await vm.resetPageSchemeConfig()).ok)
+  assert.equal((await storage.readRestoreSnapshot()).draft, null)
+})
+
+await verify('R3 旧版本删除回执不能授权覆盖后来写入的草稿', 'healthy', async ({ vm, id, original }) => {
+  const removed = await deleteCatalogItems({storage, targets: [{kind:'scheme', id}]})
+  const newer = await storage.saveWorkingDraftV4({
+    expectedDraftRevision: removed.draftUnlink.draftRevision,
+    draft: { ...original.draft, loadedSchemeId: '', bangbooRefine: 3 },
+  })
+  vm.onCatalogItemsDeleted(removed.deletedSchemeIds, removed.draftUnlink)
+  vm.onCatalogItemsDeleted(removed.deletedSchemeIds, removed.draftUnlink)
+  vm.bangbooRefine = 5
+  await vm.persistWorkingDraftNow()
+  const live = await storage.readRestoreSnapshot()
+  assert.equal(live.draftRevision, newer.draftRevision)
+  assert.equal(live.draft.bangbooRefine, 3)
+  assert.match(vm.draftSaveWarning, /版本/)
+})
+
+for (const count of [1, 2, 3]) {
+  await verify('R4 合并后从三人队切到 ' + count + ' 槽，更新与重开不能带入旧队友', '', async ({ vm, original }) => {
+    const { SCHEME_PACK_VERSION } = await import('@shared/schemeValidation.js')
+    const row = { ...original.scheme, id: 's:/B', name: 'B',
+      teamSlots: [{agentId:'D'}, {agentId:''}, {agentId:''}].slice(0,count) }
+    const json = JSON.stringify({type:'zzz-hp-schemes',version:SCHEME_PACK_VERSION,dirs:{},exportedAt:1,schemes:{[row.id]:row}})
+    const preview = await vm.previewImport(json, 'merge')
+    const report = await vm.importSchemePack({json,mode:'merge',expected:preview.expected})
+    assert.ok(report.ok, report.message)
+    const id = vm.catalogSnapshot.schemeList.find(e => e.name === 'B').id
+    const agents = data => data.teamSlots.map(t => t.agentId)
+    assert.deepEqual(agents(vm.captureWorkingDraft()), ['a','b','c'])
+    assert.ok((await vm.loadHistoryEntry(id)).ok)
+    const pageTeam = agents(vm.captureWorkingDraft())
+    assert.ok((await vm.overwriteHistoryEntry(id)).ok)
+    storage.close()
+    const live = await storage.readRestoreSnapshot()
+    assert.deepEqual([pageTeam, agents(live.scheme)], [['D','',''],['D','','']])
+  }, { schemes: ({ entry }) => ({ A: { ...entry, teamSlots: ['a','b','c'].map(agentId => ({agentId})) } }) })
+}
+
+for (const action of ['清空', '切换', '先返回再切换']) {
+  const request = Promise.withResolvers()
+  let requested = ''
+  await verify('R5 场地查询与工作区' + action, '', async ({ vm, seed }) => {
+    const { createEmptyBuffEffect } = await import('@/utils/buffEffect')
+    const { setBuffEffectEnabled, collectAllBuffEffects } = await import('@/utils/panelBuffCalc')
+    const effect = createEmptyBuffEffect({ id:'field',stat:'dmgBonus',value:5,applyTarget:'team',scope:'general',enabledDefault:false })
+    vm.crisisPhases = [{ id:'p',version:'2.0',phase:'1',buffs:[],enemies:[{bossName:'A怪',
+      fieldBuff:{effectBlocks:[{id:'blk',name:'场地增益',effects:[effect]}]} }] }]
+    vm.envBuffMode = 'crisis'
+    await nextTick()
+    vm.envBuffPhaseId = 'p'
+    await nextTick()
+    const index = vm.buffPickerViewSlotIndex
+    const item = collectAllBuffEffects(vm.buildBuffCollectContext(index)).find(i => i.sourceKey === 'boss-field-A怪')
+    setBuffEffectEnabled(vm.multiSlotBuffSelection, index, item.effect.id, item.effect.applyTarget, true)
+    await nextTick()
+    assert.equal(requested, 'A怪')
+    const reply = async () => {
+      request.resolve({boss_name:'A怪', defense:2999})
+      await nextTick()
+      await nextTick()
+    }
+    if (action === '先返回再切换') {
+      await reply()
+      assert.equal(vm.enemyInput.defense, 2999)
+    }
+    const result = action === '清空' ? await vm.resetPageSchemeConfig() : await vm.loadHistoryEntry(seed.created[1].entry.id)
+    assert.ok(result.ok, result.message)
+    if (action !== '清空') assert.equal(vm.enemyInput.defense, 1111)
+    const enemy = structuredClone(vm.captureWorkingDraft().panelState.enemyInput)
+    if (action !== '先返回再切换') await reply()
+    await vm.persistWorkingDraftNow()
+    const live = await storage.readRestoreSnapshot()
+    assert.deepEqual(vm.captureWorkingDraft().panelState.enemyInput, enemy)
+    assert.equal(live.draft, null)
+    assert.equal(vm.hasUnsavedChanges, false)
+  }, {
+    schemes: ({ entry }) => ({ A:entry, B:{ ...entry,name:'B',panelState:{...entry.panelState,enemyInput:{level:60,defense:1111,bossName:'B怪'}} } }),
+    lookupBossInfo(name) { requested = name; return request.promise },
+  })
+}
+
+for (const cause of ['删除无草稿来源', '旧版无版本', '版本不符']) {
+  await verify('R6 ' + cause + '，改主体再改流程后仍有解绑提示', '', async ({ vm, id, original }) => {
+    if (cause === '删除无草稿来源') {
+      const removed = await deleteCatalogItems({storage, targets:[{kind:'scheme', id}]})
+      vm.onCatalogItemsDeleted(removed.deletedSchemeIds, removed.draftUnlink)
+    } else {
+      await storage.saveWorkingDraftV4({
+        draft:{...draftFromScheme(original.scheme, cause === '版本不符' ? 42 : undefined),bangbooRefine:4},
+        expectedDraftRevision:original.draftRevision,
+      })
+      await vm.restoreWorkingState()
+      assert.match(vm.recoveryNotice,/来源已删除或版本不符/)
+    }
+    vm.bangbooRefine = 5
+    await vm.persistWorkingDraftNow()
+    vm.renameFlow(vm.captureWorkingDraft().flowVariants.activeId,'独立新流程')
+    await vm.persistWorkingDraftNow()
+    storage.close()
+    await vm.restoreWorkingState()
+    const live = await storage.readRestoreSnapshot()
+    assert.deepEqual([live.detached,live.draft.loadedSchemeId,vm.bangbooRefine],[true,'',5])
+    assert.match(vm.recoveryNotice,/来源已删除或版本不符/)
+  })
+}
+
+await verify('R6 版本不符时先只改流程，重开后仍是独立编辑且不重写正文', '', async ({vm, original}) => {
+  await storage.saveWorkingDraftV4({
+    draft: { ...draftFromScheme(original.scheme, 42), bangbooRefine: 4 },
+    expectedDraftRevision: original.draftRevision,
+  })
+  await vm.restoreWorkingState()
+  const put = IDBObjectStore.prototype.put
+  let bodyWrites = 0
+  try {
+    IDBObjectStore.prototype.put = function(value, ...rest) {
+      if (this.name === 'draft' && value.part === 'body') bodyWrites++
+      return put.call(this, value, ...rest)
+    }
+    vm.renameFlow(vm.captureWorkingDraft().flowVariants.activeId, '解绑后只改流程')
+    await vm.persistWorkingDraftNow()
+  } finally {
+    IDBObjectStore.prototype.put = put
+  }
+  storage.close()
+  await vm.restoreWorkingState()
+  const live = await storage.readRestoreSnapshot()
+  assert.deepEqual([bodyWrites, live.detached, live.draft.loadedSchemeId, live.draft.loadedSchemeRevision], [0, true, '', undefined])
+  assert.equal(live.draft.flowVariants.variants[0].name, '解绑后只改流程')
+  assert.match(vm.recoveryNotice, /来源已删除或版本不符/)
+})
+
+for (const single of [true,false]) {
+  await verify('R7 改回原值后重开不提示未保存 ' + (single ? 'slots' : 'flowVariants'), '', async ({ vm, save }) => {
+    assert.ok((await save()).ok)
+    const formal = await storage.readScheme(vm.activeHistoryId)
+    const entry = { ...formal.entry, name:'对照', id:'x' }
+    if (single) {
+      entry.slots = entry.flowVariants.variants[0].slots
+      delete entry.flowVariants
+    }
+    const result = await storage.createSchemeV4({entry,makeCurrent:false})
+    await vm.refreshCatalogSnapshot()
+    assert.ok((await vm.loadHistoryEntry(result.entry.id)).ok)
+    const original = vm.bangbooRefine
+    vm.bangbooRefine = 4
+    await vm.persistWorkingDraftNow()
+    assert.equal(vm.hasUnsavedChanges, true)
+    vm.bangbooRefine = original
+    await vm.persistWorkingDraftNow()
+    assert.equal(vm.hasUnsavedChanges, false)
+    storage.close()
+    await vm.restoreWorkingState()
+    assert.deepEqual([vm.bangbooRefine,vm.hasUnsavedChanges,vm.recoveryNotice], [original,false,''])
+    vm.renameFlow(vm.captureWorkingDraft().flowVariants.activeId, '确实改名')
+    await vm.persistWorkingDraftNow()
+    await vm.restoreWorkingState()
+    assert.equal(vm.hasUnsavedChanges,true)
+  })
+}
+
+
+// 启动和重读时的复合故障，使用随 Pinia 目录就绪状态变化的真实目录绑定。
+await verify('R1、R2 原稿未读且招式目录离线，联网后能保留编辑另存', 'body', async ({ vm, store, original, save }) => {
+  store.refreshPresetSkills = async () => { store.skillTargetCatalogReady = true }
+  vm.bangbooRefine = 5
+  const copy = await save()
+  assert.ok(copy.ok, copy.message)
+  const after = await storage.readRestoreSnapshot()
+  assert.equal(after.currentSchemeId, original.currentSchemeId)
+  assert.deepEqual(after.draft, original.draft)
+  const entry = vm.catalogSnapshot.schemeList.find(e => e.name === '保存编辑')
+  assert.equal((await storage.readScheme(entry.id)).entry.bangbooRefine, 5)
+}, {
+  beforeMount(store) {
+    store.skillTargetCatalogReady = false
+    storage.attachSkillCatalog(() => ({ready:store.skillTargetCatalogReady, presetSkills:store.presetSkills}))
+  },
+})
+
+for (const slots of [undefined, {}, [null], [{}, {}, {}, {}]]) {
+  await verify('R4 缺失和非法队伍不能借当前队友或按空队恢复 ' + JSON.stringify(slots), '', async ({ vm, original, id }) => {
+    const broken = { ...draftFromScheme(original.scheme, 1), bangbooRefine: 5, teamSlots: slots }
+    // 模拟库中已损坏的原件，不能依靠生产写入接口接受损坏输入。
+    const put = IDBObjectStore.prototype.put
+    try {
+      IDBObjectStore.prototype.put = function(value, ...rest) {
+        if (this.name === 'draft' && value.part === 'body') value.body.teamSlots = slots
+        return put.call(this, value, ...rest)
+      }
+      await storage.saveWorkingDraftV4({ draft: { ...broken, teamSlots: original.scheme.teamSlots },
+        expectedDraftRevision: original.draftRevision })
+    } finally {
+      IDBObjectStore.prototype.put = put
+    }
+    const stored = await storage.readWorkingDraft()
+    await vm.restoreWorkingState()
+    assert.match(vm.draftSaveWarning,/队伍/)
+    assert.equal(vm.bangbooRefine, 2)
+    assert.equal((await vm.overwriteHistoryEntry(id)).ok, false)
+    await vm.persistWorkingDraftNow()
+    assert.deepEqual(await storage.readWorkingDraft(),stored)
+  })
+}
+
+const defense = { seasonId:'season', phase:'01',version:'2.0',frontiers:[{id:'current',title:'第五防线',rooms:[]}] }
+for (const order of ['恢复前', '恢复后']) {
+  await verify('R5 防卫目录在' + order + '到达，不能改选已下架的防线', '', async ({vm,seed}) => {
+    if (order==='恢复前') vm.defenseSeasons = [defense]
+    const result = await vm.loadHistoryEntry(seed.created[1].entry.id)
+    assert.ok(result.ok,result.message)
+    const before = vm.captureWorkingDraft()
+    if (order==='恢复后') vm.defenseSeasons = [defense]
+    await nextTick()
+    await vm.persistWorkingDraftNow()
+    assert.equal(vm.envBuffFrontierId,'unavailable')
+    assert.deepEqual(vm.captureWorkingDraft().multiSlotBuffSelection,before.multiSlotBuffSelection)
+    assert.equal((await storage.readRestoreSnapshot()).draft,null)
+  }, {schemes:({entry})=>({A:entry,B:{...entry,name:'B',envBuffMode:'defense',envBuffPhaseId:'season',
+    envBuffFrontierId:'unavailable'}})})
+}
+
+for (const change of ['其他增益','取消房间']) {
+  const second = Promise.withResolvers()
+  const calls = []
+  await verify('R5 第二间查询中更改' + change, '', async ({vm}) => {
+    const {createEmptyBuffEffect} = await import('@/utils/buffEffect')
+    const {setBuffEffectEnabled,collectAllBuffEffects} = await import('@/utils/panelBuffCalc')
+    const rooms=['A','B'].map((name,i)=>({
+      id:name,label:name,battleRooms:[{waves:[{enemies:[{name,isBoss:true}]}]}],
+      roomBuff:{recordId:800+i,name,effectBlocks:[{id:'blk'+name,name,effects:[
+        createEmptyBuffEffect({ id:name,stat:'dmgBonus',value:5,applyTarget:'team',scope:'general',enabledDefault:false })
+      ]}]},
+    }))
+    vm.defenseSeasons=[{...defense,frontiers:[{...defense.frontiers[0],rooms}]}]
+    vm.envBuffMode='defense'
+    await nextTick()
+    vm.envBuffPhaseId='season'
+    await nextTick()
+    const i=vm.buffPickerViewSlotIndex
+    const items=collectAllBuffEffects(vm.buildBuffCollectContext(i)).filter(item=>item.sourceKey.includes('defense'))
+    assert.equal(items.length,2)
+    const enable=(item,value)=>setBuffEffectEnabled(vm.multiSlotBuffSelection,i,item.effect.id,item.effect.applyTarget,value)
+    enable(items[0],true)
+    await nextTick()
+    await nextTick()
+    enable(items[1],true)
+    await nextTick()
+    assert.deepEqual(calls,['A','B'])
+    if (change==='其他增益') vm.multiSlotBuffSelection.team.stacksByEffectId.unrelated=2
+    else enable(items[1],false)
+    await nextTick()
+    second.resolve({boss_name:'B',defense:2999})
+    await nextTick()
+    await nextTick()
+    assert.equal(vm.enemyInput.defense,change==='其他增益'?2999:1111)
+  }, {lookupBossInfo(name) {
+    calls.push(name)
+    return name==='B'?second.promise:Promise.resolve({boss_name:'A',defense:1111})
+  }})
+}
+
+for (const source of ['原方案','清空']) {
+  await verify('R7 ' + source + '直接改回并重开，不预先另存规范化', '', async ({vm}) => {
+    if(source==='清空') assert.ok((await vm.resetPageSchemeConfig()).ok)
+    const before = vm.bangbooRefine
+    vm.bangbooRefine=4
+    await vm.persistWorkingDraftNow()
+    vm.bangbooRefine=before
+    await vm.persistWorkingDraftNow()
+    assert.equal(vm.hasUnsavedChanges,false)
+    await vm.restoreWorkingState()
+    assert.deepEqual([vm.hasUnsavedChanges, vm.recoveryNotice],[false,''])
+  })
+}
+
+await verify('R7 旧面板缺少新属性时按页面恢复值比较，改回原配置不误报', '', async ({ vm, original }) => {
+  const before = JSON.stringify(original.scheme)
+  const level = vm.captureWorkingDraft().panelState.enemyInput.level
+  const refine = vm.bangbooRefine
+  vm.bangbooRefine = 5
+  await vm.persistWorkingDraftNow()
+  await vm.restoreWorkingState()
+  assert.equal(vm.hasUnsavedChanges, true, '改动须在重开后仍可见')
+  vm.bangbooRefine = refine
+  await vm.persistWorkingDraftNow()
+  assert.equal(vm.hasUnsavedChanges, false)
+  await vm.restoreWorkingState()
+  assert.equal(vm.captureWorkingDraft().panelState.enemyInput.level, level)
+  assert.equal(vm.hasUnsavedChanges, false)
+  assert.equal(JSON.stringify((await storage.readRestoreSnapshot()).scheme), before)
+}, { schemes: ({entry}) => ({A: {
+  ...entry,
+  panelState: { ...entry.panelState, extraMods: {}, affixCounts: {} },
+  slotPanels: { a: { affixDerivedPanel: { atk: 2400 } } },
+}}) })
+
+for (const [label, change] of Object.entries({
+  '第四个空槽': { teamSlots: Array.from({ length: 4 }, () => ({ agentId: '' })) },
+  '越界查看槽': { activeSlot: 3 },
+  '小数查看槽': { activeSlot: 1.5 },
+  '负数查看槽': { activeSlot: -1 },
+})) {
+  await verify('R4 拒绝' + label + '，覆盖前后正文、草稿和版本不变', 'healthy', async ({id, original}) => {
+    await assert.rejects(storage.overwriteSchemeV4({
+      schemeId: id, entry: { ...original.scheme, ...change }, expectedSchemeRevision: original.schemeRevision,
+      makeCurrent: true, expectedDraftRevision: original.draftRevision,
+    }), /槽位/)
+    assert.deepEqual(await storage.readRestoreSnapshot(), original)
+  })
+}
+
+await verify('R4 草稿正文也在写入前拒绝错误队伍和查看槽', 'healthy', async ({original}) => {
+  for (const change of [{ activeSlot: 3 }, { teamSlots: [{}, {}, {}, {}] }]) {
+    await assert.rejects(storage.saveWorkingDraftV4({
+      draft: { ...original.draft, ...change }, expectedDraftRevision: original.draftRevision,
+    }), /槽位/)
+    assert.deepEqual(await storage.readRestoreSnapshot(), original)
+  }
+})
+
+const withRoom = { ...defense, frontiers: [{ ...defense.frontiers[0], rooms: [{
+  id: 'new', label: '第一间', battleRooms: [], roomBuff: {recordId: 181, name: '未选择', effectBlocks: [{
+    id: 'b', name: '新场地', effects: [{id:'effect',stat:'dmgBonus',kind:'fixed',value:10,
+      applyTarget:'team',scope:'general',enabledDefault:true}],
+  }]},
+}] }] }
+for (const order of ['恢复前','恢复后']) {
+  await verify('R5 有效防线目录在' + order + '到达不修改勾选、不新建草稿', '', async ({vm,seed}) => {
+    if (order === '恢复前') vm.defenseSeasons = [withRoom]
+    const result = await vm.loadHistoryEntry(seed.created[1].entry.id)
+    assert.ok(result.ok,result.message)
+    const original = await storage.readRestoreSnapshot()
+    if (order === '恢复后') vm.defenseSeasons = [withRoom]
+    await nextTick()
+    const { collectAllBuffEffects } = await import('@/utils/panelBuffCalc')
+    const { isEffectEnabled } = await import('@/utils/buffEffect')
+    const effects = collectAllBuffEffects(vm.buildBuffCollectContext(0)).filter(row => row.sourceKey.includes('defense'))
+    assert.equal(effects.length,1,'确保目录中的效果真实存在')
+    await vm.persistWorkingDraftNow()
+    assert.equal(isEffectEnabled(effects[0].effect, vm.multiSlotBuffSelection.team),false)
+    assert.equal(vm.hasUnsavedChanges,false)
+    assert.deepEqual(await storage.readRestoreSnapshot(),original)
+  }, {schemes: ({entry}) => ({A: entry, B:{ ...entry,name:'B',envBuffMode:'defense',
+    envBuffPhaseId:'season',envBuffFrontierId:'current' }})})
+}
+{
+  const response=Promise.withResolvers()
+  let calls=0
+  await verify('R5 启动与打开选择器并发载入环境目录只请求一次', '', async ({vm})=>{
+    vm.buffPickerOpen=true
+    await nextTick()
+    response.resolve([])
+    await vm.loadEnvironmentBuffCatalogs()
+    assert.equal(calls,1)
+  }, { fetchPhases: () => {calls++; return response.promise} })
+}
+
+for (const source of ['下架准备项','缺省属性额外增益']) {
+  await verify('R7 改回后重开与页面一致 ' + source, '', async ({vm, original})=>{
+    const entry = original.scheme
+    if (source === '下架准备项') {
+      assert.equal(entry.preparation[0].length,1)
+      assert.deepEqual(vm.captureWorkingDraft().preparation[0],[])
+    } else {
+      assert.equal(vm.captureWorkingDraft().panelState.extraGains[0].effects[0].applyTarget,'team')
+    }
+    vm.bangbooRefine=4
+    await vm.persistWorkingDraftNow()
+    vm.bangbooRefine=2
+    await vm.persistWorkingDraftNow()
+    assert.equal(vm.hasUnsavedChanges,false)
+    await vm.restoreWorkingState()
+    assert.deepEqual([vm.hasUnsavedChanges,vm.recoveryNotice],[false,''])
+    assert.deepEqual((await storage.readRestoreSnapshot()).scheme,entry)
+  },{schemes:({entry})=>({A: source==='下架准备项'
+    ? {...entry, preparation:[[{id:'p', skillId:'fixture-skill',skillSource:'preset'}],[],[]]}
+    : {...entry, panelState:{ ...entry.panelState,extraGains:[{id:'g',name:'增益',applySlot:'team',sourceSlot:0,
+        effects:[{id:'e',kind:'fixed',stat:'dmgBonus',value:5}]}] }}
+  })})
+}
+
+for (const source of ['未填写敌人等级', '首次生成效果编号']) {
+  await verify('R7 ' + source + '重开以相同面板值比较，不改正式原件', '', async ({vm, original})=>{
+    const snapshot=vm.captureWorkingDraft()
+    if (source==='未填写敌人等级') assert.equal(snapshot.panelState.enemyInput.level,60)
+    else assert.ok(snapshot.panelState.extraGains[0].effects[0].id)
+    vm.bangbooRefine=5
+    await vm.persistWorkingDraftNow()
+    await vm.restoreWorkingState()
+    assert.ok(vm.hasUnsavedChanges)
+    vm.bangbooRefine=2
+    await vm.persistWorkingDraftNow()
+    await vm.restoreWorkingState()
+    assert.deepEqual(vm.captureWorkingDraft().panelState, snapshot.panelState)
+    assert.deepEqual([vm.hasUnsavedChanges,vm.recoveryNotice],[false,''])
+    assert.deepEqual((await storage.readRestoreSnapshot()).scheme,original.scheme)
+  }, { schemes:({entry})=>({ A:{ ...entry, panelState: {
+    ...entry.panelState,
+    ...(source==='未填写敌人等级' ? { enemyInput:{level:0} }
+      : { extraGains: [{id:'g',name:'增益',applySlot:'team',sourceSlot:0,
+          effects:[{kind:'fixed',stat:'dmgBonus',value:5}]}] }),
+  }}}) })
+}
+
+const pickerUrl = new URL('../src/components/calculator/EnemyBossPickerModal.vue',import.meta.url)
+const pickerImports = await loadVueSetupImports(pickerUrl)
+for (const method of ['applyCatalogItem','applyRecord']) {
+  const response = Promise.withResolvers()
+  const key = '@/api/bossInfo'
+  const received = []
+  const picker = mountVueSetup(pickerUrl,{
+    props:{open:true,currentInput:{level:60},onApply:value=>received.push(value)},
+    imports:{...pickerImports,[key]:{...pickerImports[key],lookupBossInfo:()=>response.promise,fetchBossInfoList:async()=>({items:[],total:0})}},
+    expose:[method,'close'],
+  })
+  const label = 'R5 关闭并重新打开选择器后不接收旧的 ' + method
+  try {
+    const pending = picker.vm[method]({boss_name:'失效怪物'})
+    picker.vm.close()
+    picker.props.open=false
+    await nextTick()
+    picker.props.open=true
+    await nextTick()
+    response.resolve({boss_name:'失效怪物',defense:2999})
+    await pending
+    assert.equal(received.length,0)
+    console.log('PASS',label)
+  } catch(error) {
+    failures.push(label)
+    console.error('FAIL',label,error.message)
+  } finally {picker.unmount()}
+}
 
 assert.deepEqual(failures, [])

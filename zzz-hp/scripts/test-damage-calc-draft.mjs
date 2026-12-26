@@ -169,12 +169,7 @@ check(
     page.includes('return cloneDraftAsPlainJson(raw)'),
 )
 check('草稿捕获不再无条件写 panelState: withTalent', !page.includes('panelState: withTalent,'))
-check(
-  '环境筛选：目录为空时不清 id（且有恢复守卫）',
-  page.includes('watch(defenseFrontierOptions') &&
-    page.includes('if (!options.length) return') &&
-    /watch\(defenseFrontierOptions[\s\S]{0,120}if \(restoringWorkingState\) return/.test(page),
-)
+// 目录空、迟到与有效防线的真实恢复行为由 test-workspace-draft-recovery.mjs 覆盖。
 check(
   '环境筛选字段进草稿 watch 列表',
   /multiSlotBuffSelection,\s*\n\s*\/\/ 环境筛选[\s\S]{0,200}envBuffNodeId,/.test(page),
@@ -194,7 +189,7 @@ const stableLoad = page.slice(stableLoadStart, legacyLoadStart)
 check(
   '源码：唯一日常载入入口把方案 id 与来源版本交给正文校验后的切换步骤',
   stableLoadStart >= 0 && legacyLoadStart > stableLoadStart && overwriteStart > legacyLoadStart
-    && stableLoad.includes('applyWorkingState({ ...draft }, { id, revision: record.revision })')
+    && /prepareWorkspaceState\([\s\S]*?storage\.selectSchemeV4\([\s\S]*?applyWorkingState\(prepared, \{ id, revision: record\.revision \}\)/.test(stableLoad)
     && /const inspected = inspectLocalScheme[\s\S]*?if \(selection\) applyWorkingSelection\(selection\)/.test(page),
 )
 check(
@@ -213,7 +208,7 @@ console.log('[4] 过期拒绝、配额失败与重试，均走 v4 写入')
   })
   let stale
   try {
-    await fixture.saveWorkingDraftV4({ draft: draftBase({ savedAt: 3000, activeSlot: 3 }),
+    await fixture.saveWorkingDraftV4({ draft: draftBase({ savedAt: 3000, activeSlot: 0 }),
       expectedDraftRevision: first.draftRevision })
   } catch (error) { stale = error }
   check('旧标签不覆盖另一页已提交的内容', stale instanceof StorageVersionConflictError &&
@@ -221,24 +216,28 @@ console.log('[4] 过期拒绝、配额失败与重试，均走 v4 写入')
   const beforeFailure = await fixture.readWorkingDraft()
   const oldPut = DraftFixtureObjectStore.prototype.put
   let failedWrite
+  let quotaInjected = false
   try {
     DraftFixtureObjectStore.prototype.put = function (value, ...args) {
-      if (this.name === 'draft' && value.part === 'meta') throw new DOMException('合成配额失败', 'QuotaExceededError')
+      if (this.name === 'draft' && value.part === 'meta') {
+        quotaInjected = true
+        throw new DOMException('合成配额失败', 'QuotaExceededError')
+      }
       return oldPut.call(this, value, ...args)
     }
-    await fixture.saveWorkingDraftV4({ draft: draftBase({ savedAt: 3000, activeSlot: 3 }),
+    await fixture.saveWorkingDraftV4({ draft: draftBase({ savedAt: 3000, activeSlot: 0 }),
       expectedDraftRevision: latest.draftRevision })
   } catch (error) { failedWrite = error }
   finally { DraftFixtureObjectStore.prototype.put = oldPut }
-  check('草稿写入失败时版本与内容同事务回滚', failedWrite &&
+  check('配额写入失败时版本与内容同事务回滚', quotaInjected && failedWrite &&
     JSON.stringify(await fixturePeer.readWorkingDraft()) === JSON.stringify(beforeFailure))
-  await saveDraft(draftBase({ savedAt: 4000, activeSlot: 3 }))
-  check('确认后可重试并保存本页编辑', (await readDraft()).activeSlot === 3)
+  await saveDraft(draftBase({ savedAt: 4000, activeSlot: 0 }))
+  check('确认后可重试并保存本页编辑', (await readDraft()).activeSlot === 0)
   const revision = (await fixturePeer.readWorkingDraft()).revision
   await fixture.selectSchemeV4({ schemeId: null, expectedDraftRevision: revision })
   check('清空后不留草稿正文', (await readDraft()) === null)
-  await saveDraft(draftBase({ savedAt: 4500, activeSlot: 4 }))
-  check('清空后可重新保存', (await readDraft()).activeSlot === 4)
+  await saveDraft(draftBase({ savedAt: 4500, activeSlot: 1 }))
+  check('清空后可重新保存', (await readDraft()).activeSlot === 1)
   check('各次 v4 草稿写入均没有改旧 localStorage', memory.size === 0)
 }
 
@@ -393,9 +392,15 @@ console.log('\n[七类修复 R7] 真实 loadSnapshot 的加载/重放/关闭生�
     externalPanel: {}, enemyInput: ref({}), baseDamageSource: ref('atk'),
     loadAffixFromCurrentSlot: () => {}, createDefaultExternalPanel: () => ({}),
     normalizeDamageEnemyInput: () => ({ level: 60 }), normalizeExtraGains, serializeExtraGains }
-  const { loadSnapshot, dismissExtraGainsNotice } = bindVueFunctions(
+  const { prepareWorkspacePanel } = bindVueFunctions(
+    new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), ['prepareWorkspacePanel'], state)
+  const { loadSnapshot: applyPanel, dismissExtraGainsNotice } = bindVueFunctions(
     new URL('../src/components/calculator/PanelCalcSection.vue', import.meta.url),
     ['loadSnapshot', 'dismissExtraGainsNotice'], state)
+  function loadSnapshot(value, options = {}) {
+    const { panelState, discardedCount } = prepareWorkspacePanel(value)
+    applyPanel(panelState, { ...options, discardedCount })
+  }
   const invalid = { extraGains: [{ id: 'legacy', stat: 'atk', value: 50 }] }
   loadSnapshot(invalid)
   check('R7 无效加载提示 1', state.extraGainsDiscardedCount.value === 1)
