@@ -283,8 +283,8 @@ export function computeAffixBenefitTable(input: AffixBenefitInput): AffixBenefit
  * 当前词条收益曲线：每条已投入词条从 0 档加到当前档数的累计 / 边际收益。
  *
  * 与新增词条曲线不同：面板已包含当前词条，第 0 档 = 移除该词条当前全部档数，
- * 逐档加回到当前档数。每条曲线相对它自己的 0 档计算；档数不足最长的条目会
- * 以平线补齐并标记 `cappedAt`（到此已无「当前档」可加）。
+ * 逐档加回到当前档数。每条曲线相对它自己的 0 档计算，长度只到该词条当前档数
+ * （不补齐到最长条目）；最后一个点标 `cappedAt`，提示文案按「最后一词」显示。
  */
 export function computeCurrentAffixBenefitSeriesForTable(
   input: AffixBenefitInput,
@@ -332,22 +332,12 @@ export function computeCurrentAffixBenefitSeriesForTable(
       cappedAt: cumulativePercent.map(() => false),
     })
   }
-  const maxSteps = raw.reduce((max, series) => Math.max(max, series.cumulativePercent.length - 1), 0)
   return raw.map((series, index) => {
-    const cumulativePercent = [...series.cumulativePercent]
-    const marginalPercent = [...series.marginalPercent]
-    const cappedAt = [...series.cappedAt]
-    while (cumulativePercent.length <= maxSteps) {
-      cumulativePercent.push(cumulativePercent[cumulativePercent.length - 1] ?? 0)
-      marginalPercent.push(0)
-      cappedAt.push(true)
-    }
+    const lastIndex = series.cumulativePercent.length - 1
     return {
       ...series,
       color: CURVE_COLORS[index % CURVE_COLORS.length]!,
-      cumulativePercent,
-      marginalPercent,
-      cappedAt,
+      cappedAt: series.cappedAt.map((_, i) => i > 0 && i === lastIndex),
     }
   })
 }

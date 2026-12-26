@@ -3691,6 +3691,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                   v-model:max-added="affixCurveMaxRollsModel"
                   :show-max-added-options="affixBenefitMode !== 'current'"
                   :tip-label="affixBenefitMode === 'current' ? '累计' : '新增'"
+                  :capped-label="affixBenefitMode === 'current' ? '最后一词' : '已达上限'"
                   :series="affixAllocCurveData"
                   :groups="affixAllocCurveGroups"
                   title="收益曲线"

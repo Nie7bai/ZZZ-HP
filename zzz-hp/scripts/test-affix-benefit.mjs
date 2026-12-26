@@ -994,6 +994,38 @@ console.log('\n[10] 当前词条收益（与新增档收益可切换）')
       critSeries.marginalPercent.slice(1).every((value) => value > 0),
     JSON.stringify(critSeries?.marginalPercent),
   )
+  const mixedSeries = computeCurrentAffixBenefitSeriesForTable(
+    {
+      ctx,
+      baseCounts,
+      entries: library,
+      rollsPerStep: 1,
+      currentCounts: baseCounts,
+      currentMainStats: driveDiscMainStats,
+      maxCurveSeries: 10,
+    },
+    {
+      rows: currentTable.rows.filter(
+        (row) => row.target === 'panel:critRate' || row.target === 'panel:atkPercent',
+      ),
+    },
+  )
+  const mixedCrit = mixedSeries.find((series) => series.key === crit?.entryId)
+  const mixedAtk = mixedSeries.find(
+    (series) => series.key === currentTable.rows.find((row) => row.target === 'panel:atkPercent')?.entryId,
+  )
+  check(
+    '档数不同的当前词条曲线长度各自到当前档（3 档 / 4 档，不补齐）',
+    mixedCrit?.cumulativePercent.length === 4 && mixedAtk?.cumulativePercent.length === 5,
+    `${mixedCrit?.cumulativePercent.length} / ${mixedAtk?.cumulativePercent.length}`,
+  )
+  check(
+    '当前词条曲线只有最后一档标记为「最后一词」',
+    mixedCrit != null &&
+      mixedCrit.cappedAt[3] === true &&
+      mixedCrit.cappedAt.slice(0, 3).every((value) => value === false),
+    JSON.stringify(mixedCrit?.cappedAt),
+  )
   const total = currentTable.currentTotal
   check('当前词条总档数只统计副词条（12 档，不含主属性）', total.rolls === 12, String(total.rolls))
   check('主属性项数另计（4/5/6 共 3 项）', total.mainStatCount === 3, String(total.mainStatCount))

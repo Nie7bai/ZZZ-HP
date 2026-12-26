@@ -24,8 +24,10 @@ withDefaults(
     showMaxAddedOptions?: boolean
     /** 悬停提示里的前缀（新增词条用「新增」，当前词条曲线用「累计」） */
     tipLabel?: string
+    /** 悬停提示里 cappedAt 的说明文案（默认「已达上限」，当前词条曲线传「最后一词」） */
+    cappedLabel?: string
   }>(),
-  { hint: '', groups: () => [], title: '', showMaxAddedOptions: true, tipLabel: '新增' },
+  { hint: '', groups: () => [], title: '', showMaxAddedOptions: true, tipLabel: '新增', cappedLabel: '已达上限' },
 )
 
 const mode = defineModel<'cumulative' | 'marginal'>('mode', { default: 'cumulative' })
@@ -105,6 +107,7 @@ const group = defineModel<string>('group', { default: '' })
     :max-added="maxAdded"
     :select-mode="selectMode"
     :tip-label="tipLabel"
+    :capped-label="cappedLabel"
   />
 </template>
 
