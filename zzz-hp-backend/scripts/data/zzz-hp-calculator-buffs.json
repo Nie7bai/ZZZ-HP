@@ -68963,6 +68963,7 @@
                   "note": "",
                   "conditions": {
                     "damageTypes": [
+                      "normal",
                       "anomalyRelease"
                     ]
                   }
@@ -69018,6 +69019,7 @@
               "note": "",
               "conditions": {
                 "damageTypes": [
+                  "normal",
                   "anomalyRelease"
                 ]
               }
@@ -69688,6 +69690,18 @@
                     {
                       "kind": "skillType",
                       "skillType": "ultimate"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-aria-nk-1501008-强化蓄力攻击"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-aria-nk-1501008-强化蓄力攻击伤害倍率-协同"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-aria-anomalyRelease-mv0lxqze"
                     }
                   ],
                   "elementFilter": [
@@ -69721,6 +69735,18 @@
                 {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-aria-nk-1501008-强化蓄力攻击"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-aria-nk-1501008-强化蓄力攻击伤害倍率-协同"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-aria-anomalyRelease-mv0lxqze"
                 }
               ],
               "elementFilter": [
@@ -69906,7 +69932,7 @@
         "",
         ""
       ],
-      "updatedAt": "2026-12-26T06:10:20.000Z"
+      "updatedAt": "2026-12-26T06:44:51.000Z"
     },
     {
       "id": "nekomata",
