@@ -199,7 +199,7 @@ check(
 )
 check(
   '源码：载入只提交目标和版本，不附带草稿正文',
-  /storage\.selectSchemeV4\(\{\s*schemeId: id,[^}]*expectedDraftRevision: savedDraftRevision/.test(stableLoad)
+  /storage\.selectSchemeV4\(\{\s*schemeId: id,[^}]*expectedDraftRevision: confirmedWorkspaceRevision\(\)/.test(stableLoad)
     && !/storage\.selectSchemeV4\(\{[^}]*\bdraft,/.test(stableLoad),
 )
 
@@ -471,16 +471,7 @@ console.log('[8] 写入范围：单行流程改动走 slots-only，无变化不�
     ) === 'full',
   )
   check('没有本地基准 → full', resolveDraftWriteMode(baseline, null) === 'full')
-  check(
-    '源码：等待 applyWorkingState 恢复完成后才取比较基准（不再与恢复同一拍）',
-    /await restoreApplied\s*\n[\s\S]{0,600}await nextTick\(\)[\s\S]{0,800}lastPersistedDraft = captureWorkingDraft\(\)/.test(
-      page,
-    ) && (page.match(/restoreApplied = applyWorkingState\(/g) ?? []).length === 2,
-  )
-  check(
-    '源码：读取失败不置 draftHydrated（暂停写入、保留编辑）',
-    /if \(!snapshot\) \{[\s\S]{0,400}draftHydrated = false[\s\S]{0,800}return/.test(page),
-  )
+  // 页面恢复的完成时机、读取失败后禁止自动写回由 test-workspace-draft-recovery 实际挂载验证。
   check(
     '源码：冲突后普通 autosave 不刷新重试基准',
     !page.includes('wasConfirmation'),

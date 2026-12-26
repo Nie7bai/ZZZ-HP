@@ -61,6 +61,7 @@ const props = defineProps<{
   wengines: WengineBuffDoc[]
   driveDiscs: DriveDiscBuffDoc[]
   activeEntryId?: string
+  saveCopyOnly?: boolean
   message?: string
   /** 保存当前配置；等 IndexedDB 事务成功后才返回 ok */
   saveScheme: (payload: { name: string; folder: string; expectedFolderRevision: number; expected: ExpectedStorageVersions }) => Promise<SchemeSaveOutcome>
@@ -84,7 +85,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'clear-loaded': []
-  /** 按事务实际发布的映射更新本页引用，不跟随另一页选中的方案。 */
+  /** 只按本次实际删除的方案 ID 解除编辑关联。 */
   'catalog-items-deleted': [ids: readonly string[], unlink?: CatalogDraftUnlink]
 }>()
 
@@ -700,10 +701,11 @@ function canRevealCreatedItem(folder: string) {
 // ============ 加载 / 覆盖 ============
 function loadEntry(id: string) {
   const name = props.catalogSnapshot?.schemeList.find((e) => e.id === id)?.name || '该方案'
-  confirmThen(
+  const confirm = props.saveCopyOnly ? confirmAlways : confirmThen
+  confirm(
     {
       title: '加载方案',
-      message: `确认加载「${name}」？将覆盖当前计算页配置。`,
+      message: `确认加载「${name}」？将覆盖当前计算页配置。` + (props.saveCopyOnly ? '未读草稿也会被清除。' : ''),
       danger: true,
       highlight: name,
     },
@@ -723,14 +725,14 @@ function loadEntry(id: string) {
 /** 顶栏和库内按钮只认页面加载的 ID，不依赖当前目录、搜索结果或卡片顺序。 */
 async function saveActiveScheme() {
   if (saving.value || pendingConfirm.value) return
-  if (!props.activeEntryId) {
+  if (!props.activeEntryId || props.saveCopyOnly) {
     // 新建后在真实卡片上改名，和库内「保存为新方案」一致。
     if (modalOpen.value) return
     const folder = currentFolder.value
     const ready = await openModal()
     if (!ready) formMessage.value = '读取方案库失败，请刷新目录后再保存'
     else if (modalOpen.value && libraryTab.value === 'mine' && currentFolder.value === folder
-      && !props.activeEntryId && !saving.value) await saveCurrent()
+      && (!props.activeEntryId || props.saveCopyOnly) && !saving.value) await saveCurrent()
     return
   }
   const entry = loadedEntry()
@@ -1114,11 +1116,13 @@ function jumpToLoadedFolder() {
 const clearLabel = computed(() => props.arcade ? '清空全部配置' : '清空当前配置')
 /** 清空页面配置，不删除存档。1E 的全局清空始终先确认。 */
 function clearLoadedScheme() {
-  const confirm = props.arcade ? confirmAlways : confirmThen
+  const confirm = props.arcade || props.saveCopyOnly ? confirmAlways : confirmThen
   confirm(
     {
       title: clearLabel.value,
-      message: props.arcade
+      message: props.saveCopyOnly
+        ? '确认清空当前页面配置和未读草稿？正式方案会保留。'
+        : props.arcade
         ? '队伍、邦布、面板、战斗条件和招式流程都会重置。\n方案库中已保存的方案不会受到影响。'
         : '确认清空当前页面的队伍、面板、额外 Buff、准备/流程和敌方配置？方案库里已保存的条目不会删除。',
       confirmText: clearLabel.value,
@@ -1655,9 +1659,9 @@ defineExpose({
               class="save-btn scheme-save-new"
               :disabled="(arcade ? saving : creatingItem) || !catalogSnapshot"
               @click="saveCurrent"
-            >{{ hasUnsavedChanges && !activeEntryId ? '● 保存为新方案' : '保存为新方案' }}</button>
+            >{{ saveCopyOnly ? '仅另存副本' : hasUnsavedChanges && !activeEntryId ? '● 保存为新方案' : '保存为新方案' }}</button>
             <button v-if="arcade" type="button" class="save-btn scheme-update"
-              :disabled="saving || !activeEntryId" :title="activeEntryId ? quickSaveTitle : '请先加载或保存方案'"
+              :disabled="saving || !activeEntryId || saveCopyOnly" :title="activeEntryId ? quickSaveTitle : '请先加载或保存方案'"
               @click="saveActiveScheme">{{ hasUnsavedChanges && activeEntryId ? '● 更新当前方案' : '更新当前方案' }}</button>
           </template>
           <button type="button" class="save-btn scheme-manage" :class="{ active: manageMode }" @click="toolbarMenu?.removeAttribute('open'); toggleManage()">
@@ -1897,7 +1901,7 @@ defineExpose({
                   <button type="button" class="order-btn" title="后移" @click="moveOrder(entry.id, 1)">▼</button>
                 </div>
                 <div v-else class="scheme-actions">
-                  <button type="button" class="card-btn card-save" :disabled="arcade && saving" title="用当前配置覆盖此方案" @click="overwriteEntry(entry)">覆盖此方案</button>
+                  <button type="button" class="card-btn card-save" :disabled="saveCopyOnly || (arcade && saving)" title="用当前配置覆盖此方案" @click="overwriteEntry(entry)">覆盖此方案</button>
                   <button type="button" class="card-btn card-load" @click="loadEntry(entry.id)">加载</button>
                   <button type="button" class="card-btn card-copy" @click="copyEntry(entry.id)">复制</button>
                   <button type="button" class="card-btn card-rename" @click="startRenameScheme(entry)">改名</button>

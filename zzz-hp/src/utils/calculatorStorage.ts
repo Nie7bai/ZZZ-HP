@@ -537,7 +537,8 @@ function writeDraftRecords(
   draft: DamageCalcWorkingDraft,
   requestedMode: DraftWriteMode,
   revision: number,
-  previousDraft: DamageCalcWorkingDraft | null = null,
+  previousDraft: DamageCalcWorkingDraft | null,
+  detached: boolean,
 ): { savedAt: number; revision: number } {
   // 首次保存需要主体与流程。只写流程在已有主体时才足以恢复完整草稿。
   const writeMode = previousDraft ? requestedMode : 'full'
@@ -562,7 +563,6 @@ function writeDraftRecords(
       store.delete(DRAFT_SLOTS_PART)
     }
   }
-  const detached = writeMode === 'slots-only' && !previousDraft?.loadedSchemeId
   const sourceId = (writeMode === 'slots-only' ? previousDraft : snapshot)?.loadedSchemeId || null
   store.put({ part: DRAFT_META_PART, savedAt, revision, sourceId, ...(detached ? { detached: true as const } : {}) } satisfies DraftMetaRecord)
   return { savedAt, revision }
@@ -878,16 +878,19 @@ async function writeV4Draft(
   mode: DraftWriteMode,
   revision: number,
   previousDraft: DamageCalcWorkingDraft | null,
+  previouslyDetached: boolean,
 ) {
   // 仅保存流程时，来源仍属于已落盘的草稿正文，不能被本次流程写入改绑。
   const slotsOnly = mode === 'slots-only' && previousDraft !== null
   const source = await resolveV4DraftSource(tx, identity, slotsOnly ? previousDraft : draft)
-  const saved = writeDraftRecords(tx, slotsOnly ? draft : source.draft, mode, revision, slotsOnly ? source.draft : previousDraft)
+  const unlinked = source.status === 'unlinked-missing' || source.status === 'unlinked-invalid-id'
+  const detached = unlinked || (previouslyDetached && !source.loadedSchemeId)
+  const saved = writeDraftRecords(tx, slotsOnly ? draft : source.draft, mode, revision, slotsOnly ? source.draft : previousDraft, detached)
   if (slotsOnly && source.draft !== previousDraft) {
     const { body } = splitDraft(source.draft)
     tx.objectStore('draft').put({ part: DRAFT_BODY_PART, body } satisfies DraftBodyRecord)
   }
-  return { ...saved, source }
+  return { ...saved, source, unlinked }
 }
 
 function throwV4SchemeRevisionConflict(schemeId: string, expected: number, actual: number): never {
@@ -1065,16 +1068,16 @@ function saveDraftInV4Transaction(
   input: CalculatorV4SaveDraftInput,
 ): Promise<CalculatorV4SaveDraftResult> {
   return (async () => {
-    const draftRead = await readDraftRecords(tx)
+    const summary = { missing: false, detached: false }
+    const draftRead = await readDraftRecords(tx, summary)
     if (draftRead.revision !== input.expectedDraftRevision) {
       throwIfConflicts([{
         scope: 'draft', key: '', expected: input.expectedDraftRevision, actual: draftRead.revision,
       }])
     }
     const revision = nextRevision(draftRead.revision)
-    const { savedAt, source } = await writeV4Draft(
-      tx, identity, input.draft, input.writeMode ?? 'full', revision, draftRead.draft)
-    const unlinked = source.status === 'unlinked-missing' || source.status === 'unlinked-invalid-id'
+    const { savedAt, source, unlinked } = await writeV4Draft(
+      tx, identity, input.draft, input.writeMode ?? 'full', revision, draftRead.draft, summary.detached)
     return {
       savedAt,
       draftRevision: revision,
@@ -1921,6 +1924,14 @@ export class CalculatorStorage {
     })
     if (repaired === null) throw new StorageTransactionError('隔离损坏方案后无法读取存档')
     return repaired
+  }
+
+  /** 首次读取失败时单独核实版本和草稿是否存在，不读正文，也不尝试修复。 */
+  async readWorkspaceHeader() {
+    return this.runTransaction(['draft'], 'readonly', async tx => ({
+      revision: await readDraftRevision(tx),
+      hasDraft: await hasDraftContent(tx),
+    }))
   }
 
   /** 纯目录与方案操作不读取工作区。只有需要替换或升级时才核对版本。 */

@@ -245,11 +245,17 @@ try {
       for (const [before, after] of bangbooCase ? [[699, 699]] : [[699, 466], [466, 699]]) {
         const parent = mountVueSetup(url, {
           imports, plugins: [pinia], expose: ['hits', 'teamSlots', 'schemeSlots', 'enemyInput', 'comparisonRestoring',
-            'draftReadFailed', 'draftSaveWarning', 'waitForDraftWrites', 'multiSlotBuffSelection', 'buffEnabledCount',
+            'panelCalcSectionRef', 'draftReadFailed', 'draftSaveWarning', 'waitForDraftWrites', 'multiSlotBuffSelection', 'buffEnabledCount',
             'collectedEffectsForFlowTable', 'buffConvertResolveInputsForSlot', 'configurationCalculationRuntime',
             'flowCalculationRuntime', 'resolveFlowCalculationDetail', 'selectedBangbooId', 'bangbooRefine'],
         })
         const page = parent.vm
+        let panel
+        page.panelCalcSectionRef = {
+          beginRestore() {}, endRestore() {},
+          loadSnapshot(snapshot) { panel = snapshot },
+          getSnapshot: () => panel,
+        }
         let view
         try {
           page.enemyInput = f.context.enemyInput

@@ -55,7 +55,7 @@ check('页面走共用方案 IndexedDB 入口', /useSharedSchemeIntoStorage\(/.t
 check('提交前暂停并等待保存队列', /pauseDraftWrites\(\)[\s\S]{0,120}await waitForDraftWrites\(\)/.test(page))
 check(
   '携带页面所见版本',
-  /pageSeenPackExpected\(/.test(page) && /expected\.draftRevision = savedDraftRevision/.test(page),
+  /pageSeenPackExpected\(/.test(page) && /expected\.draftRevision = confirmedWorkspaceRevision\(\)/.test(page),
 )
 check(
   '取消冻结重提', !page.includes('packConflictExpected'),
@@ -66,12 +66,11 @@ const recovery = page.slice(
 )
 check('成功提交和恢复共用唯一读回入口', /return restoreCommittedSchemePack\(\)/.test(page))
 check('恢复用严格目录读取而不是吞错', /catalogSnapshot\.value = await readCatalogSnapshot\(\)/.test(page))
-check('查到没有草稿和当前方案才显示空白', /if \(live\.currentSchemeId && live\.scheme\)/.test(recovery))
 check('已提交后恢复失败不再提交且暂停旧草稿', /committedSchemePack\.value\) \{/.test(page)
   && !/importDamageCalcHistoryIntoStorage\(|useSharedSchemeIntoStorage\(/.test(recovery)
   && page.includes('packReadError.value = message'))
 check('仅重试提交后读取', page.includes(':retry-scheme-pack="restoreCommittedSchemePack"'))
-check('恢复只采用同一快照版本，不另写草稿', /acceptWorkspaceRevision\(live\.draftRevision\)/.test(recovery) && !/persistWorkingDraftNow\(/.test(recovery)
+check('恢复只采用同一快照版本，不另写草稿', /await restoreSnapshot\(live\)/.test(recovery) && !/persistWorkingDraftNow\(/.test(recovery)
   && /await getDefaultCalculatorStorage\(\)\.readRestoreSnapshot\(\)/.test(recovery))
 check('\u5de5\u4f5c\u533a\u5199\u5165\u7edf\u4e00\u91ca\u653e\u6302\u8d77', /finally \{\s+replacingWorkspace.value = false\s+workspaceBusy = false\s+resumeDraftWrites\(\)/.test(page))
 check(
@@ -236,10 +235,10 @@ try {
   await disposeStatsDomHarness()
 }
 
-async function playCommittedRecovery({ kind, retry, draftRevision, currentSchemeId, storeRevision = 3, count = 13, hasDraft = true, targetRevision = storeRevision, previousSchemeId = 's:/旧方案' }) {
+async function playCommittedRecovery({ kind, retry, draftRevision, currentSchemeId, storeRevision = 3, count = 13, hasDraft = true, targetRevision = storeRevision, previousSchemeId = 's:/旧方案', loadedId = 's:/预设' }) {
   const calls = []
   const committedSchemePack = { value: { restoreTarget: true,
-    outcome: { ok: true, kind, report: { committedDraftRevision: 4, committedStoreRevision: 3, loadedId: 's:/预设' } },
+    outcome: { ok: true, kind, report: { committedDraftRevision: 4, committedStoreRevision: 3, loadedId } },
   } }
   const activeHistoryId = { value: previousSchemeId }
   const comparisonSession = { value: 0 }
@@ -249,13 +248,13 @@ async function playCommittedRecovery({ kind, retry, draftRevision, currentScheme
   )
   const { restoreCommittedSchemePack } = bindVueFunctions(
     new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
-    ['restoreCommittedSchemePack'],
+    ['restoreCommittedSchemePack', 'restoreSnapshot', 'applyWorkspaceSnapshot'],
     {
       committedSchemePack, committedSchemePackBusy: { value: false }, activeHistoryId, comparisonSession,
       historyMessage: { value: '' }, packReadError: { value: null },
-      acceptWorkspaceRevision: () => {}, markFormalContent: () => {},
-      savedDraftRevision: 0, savedDraftStoreRevision: null, lastPersistedDraft: null, lastSavedPanelState: null,
-      draftSaveWarning: { value: '' },
+      acceptWorkspaceRevision: revision => calls.push(['revision', revision]), markFormalContent: () => {},
+      workspaceState: { value: 'ready' }, nextTick: async () => {}, applyWorkingSelection,
+      draftSaveWarning: { value: '' }, recoveryNotice: { value: '' }, lastPersistedDraft: null,
       refreshCatalogSnapshot: async () => {},
       getDefaultCalculatorStorage: () => ({ readRestoreSnapshot: async () => ({
         currentSchemeId, storeRevision, draftRevision,
@@ -270,7 +269,7 @@ async function playCommittedRecovery({ kind, retry, draftRevision, currentScheme
         calls.push(data.count == null ? ['target', selection.id] : ['draft', data.count])
       },
       applyEmptySchemeState: async () => calls.push(['target', '']),
-      captureWorkingDraft: () => ({ loadedSchemeId: activeHistoryId.value }),
+      captureWorkingDraft: () => ({ loadedSchemeId: activeHistoryId.value, panelState: {} }),
       clearSchemePackState: () => {},
       resumeDraftWrites: () => {},
       persistWorkingDraftNow: async (...args) => {
@@ -286,7 +285,7 @@ async function playCommittedRecovery({ kind, retry, draftRevision, currentScheme
 const restoredPreset = await playCommittedRecovery({ kind: 'shared', retry: true, draftRevision: 4, currentSchemeId: 's:/预设', hasDraft: false })
 check('共用预设只读取已选正式方案，绝不补写',
   restoredPreset.result.ok &&
-    JSON.stringify(restoredPreset.calls) === JSON.stringify([['target', 's:/预设']]),
+    JSON.stringify(restoredPreset.calls) === JSON.stringify([['target', 's:/预设'], ['revision', 4]]),
   JSON.stringify(restoredPreset.calls))
 const restoredOtherTab = await playCommittedRecovery({ kind: 'shared', retry: true, draftRevision: 5, currentSchemeId: 's:/预设' })
 check('提交后草稿已变化，不接收未知版本也不补写', !restoredOtherTab.result.ok && !restoredOtherTab.calls.length)
@@ -296,7 +295,14 @@ const noDraft = await playCommittedRecovery({
 check('预设消失不能误清空工作区', !noDraft.result.ok && !noDraft.calls.length)
 const restoredFile = await playCommittedRecovery({ kind: 'import', retry: true, draftRevision: 4, currentSchemeId: 's:/预设', hasDraft: false })
 check('普通文件重读不产生第二次写入',
-  restoredFile.result.ok && JSON.stringify(restoredFile.calls) === JSON.stringify([['target', 's:/预设']]))
+  restoredFile.result.ok && JSON.stringify(restoredFile.calls) === JSON.stringify([['target', 's:/预设'], ['revision', 4]]))
+for (const previousSchemeId of ['', 's:/原方案']) {
+  const blank = await playCommittedRecovery({ kind: 'import', retry: true, draftRevision: 4, currentSchemeId: null,
+    loadedId: '', hasDraft: false, previousSchemeId })
+  check('整包覆盖后没有选中项，切换为空白、重新试算且不补写草稿 ' + (previousSchemeId || '无来源'),
+    blank.result.ok && blank.comparisonSession === 1 &&
+    JSON.stringify(blank.calls) === JSON.stringify([['target', ''], ['revision', 4]]))
+}
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

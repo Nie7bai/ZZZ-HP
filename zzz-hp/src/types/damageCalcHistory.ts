@@ -221,6 +221,20 @@ export interface DamageCalcWorkingDraft extends SchemeFlowStorage {
   envBuffChecks?: DamageCalcHistoryEntry['envBuffChecks']
 }
 
+type WorkspaceEnvironment = Pick<DamageCalcWorkingDraft,
+  'envBuffMode' | 'envBuffVersion' | 'envBuffPhaseId' | 'envBuffFrontierId' | 'envBuffNodeId'>
+
+/** 每份配置独立补齐环境，缺项不能继承当前页面。 */
+export function resolveWorkspaceEnvironment(source: WorkspaceEnvironment = {}): Required<WorkspaceEnvironment> {
+  return {
+    envBuffMode: source.envBuffMode ?? 'none',
+    envBuffVersion: source.envBuffVersion ?? '',
+    envBuffPhaseId: source.envBuffPhaseId ?? '',
+    envBuffFrontierId: source.envBuffFrontierId ?? '',
+    envBuffNodeId: source.envBuffNodeId ?? '',
+  }
+}
+
 /** 命名方案进入编辑会话的可持久快照，不带方案路径、来源和展示信息。 */
 export function draftFromScheme(entry: DamageCalcHistoryEntry, revision?: number): DamageCalcWorkingDraft {
   return {
@@ -240,11 +254,7 @@ export function draftFromScheme(entry: DamageCalcHistoryEntry, revision?: number
     ...(entry.flowVariants !== undefined ? { flowVariants: entry.flowVariants } : { slots: entry.slots ?? [] }),
     staggerPhase: entry.staggerPhase,
     multiSlotBuffSelection: entry.multiSlotBuffSelection,
-    envBuffMode: entry.envBuffMode,
-    envBuffVersion: entry.envBuffVersion,
-    envBuffPhaseId: entry.envBuffPhaseId,
-    envBuffFrontierId: entry.envBuffFrontierId,
-    envBuffNodeId: entry.envBuffNodeId,
+    ...resolveWorkspaceEnvironment(entry),
     envBuffChecks: entry.envBuffChecks,
   }
 }
