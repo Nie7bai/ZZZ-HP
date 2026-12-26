@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { inspectSchemeDefinitions, schemeStructureIssue } from '../src/shared/schemeValidation.js'
+import { localSkillDefinitions, schemeStructureIssue } from '../src/shared/schemeValidation.js'
 import pool from '../src/config/db.js'
 import { listSkills } from '../src/services/skillLibraryService.js'
 import { readSchemePresets } from '../src/services/schemePresets.js'
@@ -437,11 +437,11 @@ test('不允许任何随包组，等价副本也不能发布', async t => {
 })
 
 for (const invalid of [{ id: 'g' }, ['g'], false, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
-  test('不能在定义折叠时抹掉损坏的所属组 ' + JSON.stringify(invalid), () => {
+  test('本方案拒绝损坏的所属组 ' + JSON.stringify(invalid), () => {
     const bad = { ...bSkill, ownerGroupId: invalid }
     for (const rows of [[bad], [bad, bSkill], [bSkill, bad]]) {
       const data = structuredClone(rows)
-      assert.match(inspectSchemeDefinitions({ customSkills: data }).issue, /私有招式.*skill-b/)
+      assert.throws(() => localSkillDefinitions({ customSkills: data }))
       assert.deepEqual(data, rows)
     }
   })

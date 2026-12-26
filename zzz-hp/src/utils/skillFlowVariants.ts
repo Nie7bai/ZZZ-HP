@@ -18,15 +18,6 @@ const record = (value: unknown): value is Record<string, unknown> =>
 export const normalizeFlowVariantArchive = readArchive as (value: unknown) => SkillFlowVariantArchive
 export const normalizeSingleFlow = readSingleSlots as (slots: unknown) => SkillFlowVariantArchive
 
-/** 恢复部分草稿。仅缺省时继承，显式清空的流程属于草稿。 */
-export function inheritMissingDraftFlows<T extends SchemeFlowStorage>(draft: T, scheme?: SchemeFlowStorage | null): T {
-  if (scheme && draft.preparation === undefined && scheme.preparation) draft = { ...draft, preparation: scheme.preparation }
-  if (!scheme || draft.slots !== undefined || draft.flowVariants !== undefined) return draft
-  if (scheme.flowVariants !== undefined) return { ...draft, flowVariants: scheme.flowVariants }
-  if (scheme.slots !== undefined) return { ...draft, slots: scheme.slots }
-  return draft
-}
-
 /** 单流程的非法选项原样隔离，健康单流程不改写。 */
 export function isolateInvalidFlowOptions<T extends SchemeFlowStorage>(value: T): T {
   if (value.flowVariants !== undefined || !invalidFlowOption(value.slots)) return value
@@ -90,7 +81,7 @@ export function normalizeStoredFlows<T extends SchemeFlowStorage>(
     return normalizeSlotSkillReferences(normalized)
   }
   if (flowVariants === undefined) {
-    // 缺失的草稿流程需从命名方案恢复，不能写成显式空流程。
+    // 保留缺失状态，恢复时区分正文不完整和用户主动清空。
     return (slots == null ? rest : { ...rest, slots: normalizeSlots(slots) }) as T
   }
   const variants = flowVariants.variants.map(row => isEditableFlow(row) ? { ...row, slots: normalizeSlots(row.slots) } : row)

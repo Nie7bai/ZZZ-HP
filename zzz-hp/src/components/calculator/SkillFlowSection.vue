@@ -233,7 +233,7 @@ const flowBuffTableOpen = ref(false)
 const flowBuffTableRows = computed(() =>
   buildFlowBuffTableRows({
     flow: currentSlot.value?.flow ?? [],
-    preparedName: (entry) => flowSkillName(entry),
+    flowSkillName,
   }),
 )
 
@@ -1623,7 +1623,7 @@ function flowSkill(entry: FlowEntry): Skill | null {
 function flowSkillName(entry: FlowEntry): string {
   const skill = flowSkill(entry)
   if (!skill) return resolveSkillReference(entry, buffStore.skillDirectory.lookup, currentAgentId.value).reason
-  return preparedBySkillId.value.get(skill.id)?.alias?.trim() || skill.name
+  return skill.name
 }
 
 watch(expanded, (open) => {
@@ -2593,7 +2593,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
                     v-bind="{ ...flowCardBindings(flowSkill(entry)?.id ?? '', id), ...flowDamageDisplay(entry) }"
                     :index="ordinal"
                     :name="flowSkillName(entry)"
-                    :preserve-name="!!preparedBySkillId.get(entry.skillId)?.alias || flowSkill(entry)?.source === 'custom'"
+                    :preserve-name="flowSkill(entry)?.source === 'custom'"
                     :type-icon="flowTypeIcon(flowSkill(entry))"
                     :arcade="workspace ? 'flow' : undefined"
                     @open-detail="openFlowDetail(id)"
@@ -2841,7 +2841,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
               </p>
 
               <label v-if="detailPrepared" class="detail-alias">
-                <span>显示名称（仅本方案）</span>
+                <span>显示名称（仅准备列表）</span>
                 <input
                   v-model="detailDraft.alias"
                   type="text"

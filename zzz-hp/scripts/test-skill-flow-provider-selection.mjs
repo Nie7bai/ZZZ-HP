@@ -216,7 +216,7 @@ try {
       customSkills:[f.skill], loadedSchemeId: '', savedAt: 1, teamSlots: f.teamSlots, activeSlot: 0,
       selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'optimal', multiSlotBuffSelection: selection,
       slotPanels: Object.fromEntries(Object.entries(f.panels).map(([key, panel]) => [key, { active: 'imported', importedPanel: panel }])),
-      preparation: [[]],
+      panelState: {}, preparation: [[]],
       slots: [{
         flow: ['first', 'next'].map(id => ({ id, ownerAgentId: 'owner', skillId: f.skill.id, skillSource: 'custom', count: 1, staggerPhase: 'normal' })) }],
     }

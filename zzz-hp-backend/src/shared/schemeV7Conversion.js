@@ -1,5 +1,5 @@
 import { inspectLocalScheme, requireUsableFlows, schemeEnvelopeIssue, schemeStructureIssue, SCHEME_PACK_VERSION } from './schemeValidation.js'
-import { definitionId, skillReferenceId } from './personalSkill.js'
+import { definitionId } from './personalSkill.js'
 
 /** 共享库只用于识别不可安全升级的引用，不向方案分配定义。
  * @param {any} input
@@ -10,7 +10,6 @@ export function convertV7SchemePack(input, { presetSkills = [] } = {}) {
   const { customSkills = [], skillGroups = [], ...body } = input
   const issue = schemeEnvelopeIssue(body)
   if (issue || !Array.isArray(customSkills) || !Array.isArray(skillGroups)) throw new Error(issue || '旧招式目录格式错误')
-  const presets = new Set(presetSkills.map(s => s.id))
   const legacyIds = new Set(customSkills.map(skill => definitionId(skill?.id)).filter(Boolean))
   const notices = []
   const rejected = []
@@ -28,26 +27,7 @@ export function convertV7SchemePack(input, { presetSkills = [] } = {}) {
         }
       }
     }
-    for (const gain of entry.panelState?.extraGains ?? []) {
-      for (const effect of gain.effects ?? []) {
-        if (effect.pendingCustomSkillRefs !== undefined) throw new Error('增益含旧自建招式引用，请自行核对')
-        for (const part of [effect, effect.effectTemplate?.spec?.conditions]) {
-          if (!part || !Array.isArray(part.skillTargets)) continue
-          for (const target of part.skillTargets) {
-            if (target?.kind !== 'skill') continue
-            const id = skillReferenceId(target.skillId)
-            if (target.skillSource === 'custom' || (target.skillSource === undefined && legacyIds.has(id))) {
-              throw new Error('增益涉及旧自建招式 ' + id + '，请自行重建')
-            }
-            if (target.skillSource === undefined) {
-              if (!presets.has(id)) throw new Error('无法确认增益指定的招式 ' + id + '，请自行核对')
-              target.skillSource = 'preset'
-            }
-          }
-        }
-      }
-    }
-    const report = inspectLocalScheme(entry, presetSkills)
+    const report = inspectLocalScheme(entry, presetSkills, { legacyCustomIds: legacyIds })
     requireUsableFlows(report, entry)
     for (const notice of report.notices) notices.push(path + ' ' + notice)
     return report.entry

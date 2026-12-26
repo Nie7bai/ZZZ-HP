@@ -167,3 +167,11 @@ test('携带旧备注指纹的请求只能拒绝或安全剥离，不能恢复�
     assert.equal(row.payload.panelState.extraGains[0].effects[0].skillTargetsPendingReview, true)
   }
 })
+
+test('N2 共用发布拒绝字符串模板，不能由数据库层二次解释', async t => {
+  mockPublication(t)
+  const effectTemplate = JSON.stringify({ spec: { conditions: { skillTargets: [target('x')] } } })
+  await assert.rejects(importSharedSchemes(pack(scheme('坏模板', [skill('x')], {
+    panelState: panel({ effectTemplate }),
+  }))), {code:'INVALID_SHARED_SCHEME'})
+})

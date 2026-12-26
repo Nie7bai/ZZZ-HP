@@ -265,7 +265,7 @@ async function playCommittedRecovery({ kind, retry, draftRevision, currentScheme
         draft: hasDraft ? { loadedSchemeId: 's:/另一页的方案', count } : null,
       }) }),
       setEditorBasis: () => {},
-      fillDraftFromScheme: (draft) => draft,
+      requireRestorableDraft: (draft) => draft,
       applyWorkingState: async (data, selection) => {
         applyWorkingSelection(selection)
         calls.push(data.count == null ? ['target', selection.id] : ['draft', data.count])

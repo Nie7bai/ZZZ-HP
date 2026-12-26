@@ -33,7 +33,7 @@ import DamageCalcHistorySection from '@/components/calculator/DamageCalcHistoryS
 import SkillFlowSection from '@/components/calculator/SkillFlowSection.vue'
 import SkillFlowVariantControls from '@/components/calculator/SkillFlowVariantControls.vue'
 import {
-  activeFlowVariant, duplicateFlowSlots, flowVariantRecoveryFile, inheritMissingDraftFlows, isEditableFlow,
+  activeFlowVariant, duplicateFlowSlots, flowVariantRecoveryFile, isEditableFlow,
   normalizeFlowVariantArchive, normalizeSingleFlow, slotsWithSharedPreparation,
   uniqueFlowName, type IsolatedSkillFlowVariant, type SharedPreparation,
 } from '@/utils/skillFlowVariants'
@@ -185,7 +185,6 @@ import {
   resolveFlow, checkResolvedFlow, flowReferenceProblem,
   resolveSkillPreviews,
   buildGenericPanelSkillContext,
-  schemeSlotsHaveContent,
 } from '@/utils/resolvedHit'
 import { createBuffCalculationRuntime, evaluateFlowHitMaps, type SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import FixedDamageComparison from '@/components/calculator/FixedDamageComparison.vue'
@@ -2031,14 +2030,6 @@ function applySlotPanels(panels?: Record<string, AgentPanelSources>) {
   Object.assign(slotPanels, cloned)
 }
 
-function pickSlotsToRestore(entry: { slots?: FlowSlot[] }, fallbackSlots?: FlowSlot[]) {
-  // 只有「压根没有 slots 字段」的老草稿才回退命名方案（迁移用），且回退值来自恢复事务的快照，
-  // 不再读旧本机存储。显式写下的空流程必须原样保留：用户清空准备/流程后刷新，不能被方案库「复活」。
-  if (entry.slots != null) return entry.slots
-  if (Array.isArray(fallbackSlots) && schemeSlotsHaveContent(fallbackSlots)) return fallbackSlots
-  return entry.slots
-}
-
 function describeEnvironmentRestore(
   result: SchemeEnvironmentBuffApplyResult,
   phaseMissing: boolean,
@@ -2081,12 +2072,10 @@ async function applyWorkingState(entry: {
   envBuffNodeId?: string
   /** 命名方案及首次载入的草稿按当前效果身份恢复环境 Buff 勾选。 */
   envBuffChecks?: SchemeEnvironmentBuffChecks
-  /** 老草稿缺 slots 时，从事务快照取命名方案的流程作为回退 */
-  fallbackSlots?: FlowSlot[]
 }, selection?: { id: string; revision?: number | null }): Promise<void> {
   const archive = entry.flowVariants !== undefined
     ? normalizeFlowVariantArchive(cloneDraftAsPlainJson(entry.flowVariants))
-    : normalizeSingleFlow(pickSlotsToRestore(entry, entry.fallbackSlots))
+    : normalizeSingleFlow(entry.slots)
   if (!calculatorBuffStore.skillTargetCatalogReady) throw new Error('招式目录尚未核实，请重新加载')
   const inspected = inspectLocalScheme({
     customSkills: entry.customSkills, panelState: entry.panelState, teamSlots: entry.teamSlots,
@@ -2241,7 +2230,7 @@ function captureWorkingDraft(): DamageCalcWorkingDraft | null {
     selectedBangbooId: selectedBangbooId.value,
     bangbooRefine: bangbooRefine.value,
     panelCalcMode: panelCalcMode.value,
-    // 取不到快照时**不带这个键**（不是写 null）：落盘端（saveWorkingDraft）会沿用已存的那份，
+    // 取不到快照时**不带这个键**（不是写 null）：只沿用同一份草稿的面板，
     // 避免卸载 / 页面隐藏瞬间把「敌方与环境 / 额外 Buff」抹成默认。
     ...(panelState
       ? {
@@ -2342,7 +2331,9 @@ function reportDraftWriteFailure(error: unknown, wasConfirmation = false) {
 function captureDraftForPersistence() {
   try {
     const draft = captureWorkingDraft()
-    if (draft && !draft.panelState && lastSavedPanelState) draft.panelState = cloneDraftAsPlainJson(lastSavedPanelState)
+    if (draft && !draft.panelState && lastSavedPanelState && lastPersistedDraft?.loadedSchemeId === draft.loadedSchemeId) {
+      draft.panelState = cloneDraftAsPlainJson(lastSavedPanelState)
+    }
     return draft
   } catch (error) {
     reportDraftWriteFailure(error)
@@ -2405,19 +2396,10 @@ function onDraftVisibilityChange() {
   if (document.visibilityState === 'hidden') void persistWorkingDraftNow()
 }
 
-/**
- * 老草稿缺字段时用恢复事务里读到的命名方案回填。
- * 按旧版与 Spec §4.1，只补 slots 与 panelState：slots 回退加载方案的流程，panelState 恢复加载方案的面板快照；
- * 其余字段的缺省语义维持原逻辑。显式空流程（[]）不是缺省，原样保持。
- */
-function fillDraftFromScheme(
-  draft: DamageCalcWorkingDraft,
-  scheme: DamageCalcHistoryEntry | null,
-): DamageCalcWorkingDraft {
-  if (!scheme) return draft
-  const merged = inheritMissingDraftFlows(draft, scheme)
-  if (merged.panelState == null && scheme.panelState != null) return { ...merged, panelState: scheme.panelState }
-  return merged
+function requireRestorableDraft(draft: DamageCalcWorkingDraft) {
+  if (draft.flowVariants === undefined && !Array.isArray(draft.slots)) throw new Error('草稿缺少流程，请检查原件')
+  if (!draft.panelState) throw new Error('草稿缺少面板，请检查原件')
+  return draft
 }
 
 /** 恢复草稿 / 当前方案：挂起调度、清旧定时器、等在途事务结束后读同一事务快照并应用 */
@@ -2476,15 +2458,12 @@ async function performRestoreWorkingState(generation: number): Promise<void> {
   let restoreApplied: Promise<void> = Promise.resolve()
   const draft = snapshot.draft
   if (draft) {
-    const merged = fillDraftFromScheme(draft, snapshot.scheme)
     const restoredLoadedSchemeId = draft.loadedSchemeId ?? snapshot.currentSchemeId ?? ''
     restoreApplied = applyWorkingState({
-      ...merged,
+      ...requireRestorableDraft(draft),
       loadedSchemeId: restoredLoadedSchemeId,
-      fallbackSlots: snapshot.scheme?.slots,
     }, { id: restoredLoadedSchemeId, revision: draft.loadedSchemeRevision })
-    // 缺 panelState 的老草稿：记下事务里的方案面板，本页暂时拿不到面板时沿用。
-    if (merged.panelState) lastSavedPanelState = merged.panelState
+    lastSavedPanelState = draft.panelState
   } else if (snapshot.currentSchemeId && snapshot.scheme) {
     restoreApplied = applyWorkingState({ ...snapshot.scheme }, {
       id: snapshot.currentSchemeId, revision: snapshot.schemeRevision,
@@ -3098,10 +3077,7 @@ async function restoreCommittedSchemePack(): Promise<SchemePackOutcome> {
       const live = await getDefaultCalculatorStorage().readRestoreSnapshot()
       if (live.draft) {
         const id = live.draft.loadedSchemeId ?? ''
-        await applyWorkingState({
-          ...fillDraftFromScheme(live.draft, live.scheme),
-          fallbackSlots: live.scheme?.slots,
-        }, { id, revision: live.draft.loadedSchemeRevision })
+        await applyWorkingState(requireRestorableDraft(live.draft), { id, revision: live.draft.loadedSchemeRevision })
         if (outcome.kind === 'shared' && live.draftRevision !== report.committedDraftRevision) {
           notice = '当前页面恢复了另一标签页的较新草稿。'
         }

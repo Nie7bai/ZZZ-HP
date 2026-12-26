@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { IDBFactory } from 'fake-indexeddb'
 import { SCHEME_PACK_VERSION } from '@shared/schemeValidation.js'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
-import { importDamageCalcHistoryIntoStorage, exportDamageCalcHistoryFromStorage } from '../src/utils/damageCalcHistory.ts'
+import { previewSchemeImport, importDamageCalcHistoryIntoStorage, exportDamageCalcHistoryFromStorage } from '../src/utils/damageCalcHistory.ts'
 
 function definition(id, baseMult) {
   return { id, name: '普攻', agentId: 'alice', source: 'custom', damageType: 'normal',
@@ -152,5 +152,51 @@ for (const kind of ['准备','出招','增益','模板','歧义']) await check('
   }
   assert.deepEqual(result.unassigned,data.customSkills)
 })
+await check('N1 同批副本名称不能吃掉原始方案',async () => {
+  const inputs = [pack('A',300),pack('A-复制',300)]
+  for (const order of [inputs, [...inputs].reverse()]) {
+    await put(pack('A',100),'replace')
+    const data = {...inputs[0],schemes:Object.assign({}, ...order.map(x=>x.schemes))}
+    const preview = await previewSchemeImport(JSON.stringify(data), { storage, mode: 'merge' })
+    assert.deepEqual(preview.errors, [])
+    const report = await put(data)
+    const actual = Object.values((await read()).schemes).map(s=>[s.name,s.customSkills[0].baseMult]).sort()
+    assert.deepEqual(actual,[['A',100],['A-复制',300],['A-复制2',300]])
+    assert.deepEqual([report.added,report.skipped],[2,0])
+  }
+})
+const {normalizeExtraGains} = await import('../src/utils/extraBuffCalc.ts')
+const {effectMatchesContext} = await import('../src/utils/buffEffect.ts')
+const conditions = {skillTargets:[{kind:'skill',skillId:'x',skillSource:'custom'}]}
+const template = {spec:{conditions}}
+for (const [label,effectTemplate] of Object.entries({正常:template,字符串:JSON.stringify(template),错误规格:{spec:[]},错误条件:{spec:{conditions:'invalid'}}})) {
+  await check('N2 个人导入 '+label,async () => {
+    const data=pack('限定',300)
+    Object.values(data.schemes)[0].panelState.extraGains=[{id:'g',applySlot:0,sourceSlot:0,effects:[
+      {id:'e',stat:'dmgBonus',kind:'fixed',value:30,effectTemplate},
+    ]}]
+    const before=await storage.readVersion()
+    const preview = await previewSchemeImport(JSON.stringify(data), {storage, mode:'replace'})
+    assert.equal(preview.errors.length > 0, label !== '正常')
+    const draft = {...Object.values(data.schemes)[0],loadedSchemeId:''}
+    const draftBefore = await storage.readWorkingDraft()
+    const save = () => storage.saveWorkingDraftV4({draft,expectedDraftRevision:draftBefore.revision})
+    if (label !== '正常') {
+      await assert.rejects(save, /模板/)
+      assert.deepEqual(await storage.readWorkingDraft(),draftBefore)
+    }
+    const report=await put(data,'replace')
+    if (label!=='正常') {
+      assert.ok(report.errors.length,'损坏模板被接受')
+      assert.deepEqual(await storage.readVersion(),before)
+      return
+    }
+    assert.deepEqual(report.errors,[])
+    const saved=Object.values((await read()).schemes)[0]
+    const effect=normalizeExtraGains(saved.panelState.extraGains).gains[0].effects[0]
+    assert.deepEqual(['x','y','generic'].map(skillId=>effectMatchesContext({...effect,extraGain:true},
+      {skillId,skillSource:'custom',generic:skillId==='generic'})),[true,false,false])
+  })
+}
 storage.close()
 assert.deepEqual(failures, [])

@@ -1,6 +1,6 @@
-import { normalizePersonalSkill, invalidPrivateOwner, skillDefinitionFingerprint, stableJson } from './personalSkill.js'
+import { normalizePersonalSkill } from './personalSkill.js'
 import { containsRetiredSkillData } from './skillTargets.js'
-import { buildSkillDirectory, inspectSchemeFlows, definitionId, groupMemberCount, groupMemberSkillId, normalizeSchemeDefinitions } from './skillFlowArchive.js'
+import { buildSkillDirectory, inspectSchemeFlows, definitionId, groupMemberCount, groupMemberSkillId } from './skillFlowArchive.js'
 import { validSlotDiscs, uniqueEquippedDiscs } from './driveDiscRules.js'
 
 export const isSchemeRecord = value => value != null && typeof value === 'object' && !Array.isArray(value)
@@ -25,25 +25,6 @@ export function retiredExecutionField(value) {
     if (key === 'skillGroupId' && field !== '') return key
     const nested = retiredExecutionField(field)
     if (nested) return nested
-  }
-  return ''
-}
-
-function schemeDependenciesIssue(data) {
-  if (data == null) return ''
-  if (!isSchemeRecord(data)) return '方案依赖格式错误'
-  for (const [field, label] of [['customSkills', '自建招式'], ['skillGroups', '技能组']]) {
-    const rows = data[field]
-    if (rows === undefined) continue
-    if (!Array.isArray(rows) || rows.some(row => !isSchemeRecord(row) || !definitionId(row.id))) {
-      return label + '数据格式错误'
-    }
-  }
-  for (const group of data.skillGroups ?? []) {
-    if (typeof group.name !== 'string' || !group.name.trim() || !Array.isArray(group.members) ||
-        group.members.some(member => !isSchemeRecord(member) || !groupMemberSkillId(member.skillId))) {
-      return '技能组或成员无效 ' + group.id
-    }
   }
   return ''
 }
@@ -81,88 +62,6 @@ export function normalizedGroupMembers(rows, preserveIncludeInFlow = false) {
     return [{ skillId, order: Number.isFinite(Number(member.order)) ? Number(member.order) : index,
       count: groupMemberCount(member.count), ...(preserveIncludeInFlow && { includeInFlow: member.includeInFlow !== false }) }]
   }).sort(compareGroupMembers)
-}
-
-export function groupFingerprint(group) {
-  const members = normalizedGroupMembers(group.members)
-  return stableJson({
-    name: String(group.name ?? '').trim(), agentId: String(group.agentId ?? '').trim(),
-    note: String(group.note ?? '').trim(), members,
-  })
-}
-
-// 文件、浏览器升级、共用方案和数据库预检在检查引用前使用相同的编号与定义。
-// 冲突的招式不选边，发布器按实际使用的流程隔离，其余入口在写入前停止。
-function collapseDefinitions(rows, fingerprint) {
-  const originalIndices = new Map()
-  const conflicts = new Set()
-  for (const [index, row] of (rows ?? []).entries()) {
-    const first = originalIndices.get(row.id)
-    if (first === undefined) originalIndices.set(row.id, index)
-    else if (fingerprint(rows[first]) !== fingerprint(row)) conflicts.add(row.id)
-  }
-  // 去重后的位置已改变，追溯始终按规范编号取首次出现的原文。
-  const items = rows && !conflicts.size && originalIndices.size < rows.length
-    ? [...originalIndices.values()].map(index => rows[index]) : rows
-  return { items, originalIndices, conflicts: [...conflicts] }
-}
-
-/** 预设招式只通过引用使用。包内允许携带预设组的等价副本。 */
-export function schemePresetIndex(skills = [], groups = []) {
-  return {
-    definitions: skills,
-    skills: new Set(skills.map(skill => definitionId(skill.id))),
-    groups: new Map(groups.map(group => [definitionId(group.id), group])),
-  }
-}
-
-export function presetDefinitionConflicts(definitions, presets) {
-  const skills = new Set()
-  const groups = new Set()
-  for (const skill of definitions?.customSkills ?? []) {
-    const id = definitionId(skill.id)
-    if (presets.skills.has(id)) skills.add(id)
-  }
-  for (const group of definitions?.skillGroups ?? []) {
-    const id = definitionId(group.id)
-    const preset = presets.groups.get(id)
-    if (preset && groupFingerprint(preset) !== groupFingerprint(group)) groups.add(id)
-  }
-  const issue = [
-    skills.size && '自建招式与预设招式编号冲突：' + [...skills].join('、'),
-    groups.size && '与当前预设技能组定义冲突：' + [...groups].join('、'),
-  ].filter(Boolean).join('。')
-  return { skills, groups, issue }
-}
-
-const invalidOwnerIssue = skill => `私有招式 ${skill.id} 所属技能组编号无效，请核对原文件`
-
-function invalidDefinitions(issue) {
-  return { issue, skillConflict: '', customSkills: undefined, skillGroups: undefined,
-    originalGroupIndices: new Map(), originalSkillIndices: new Map() }
-}
-
-export function inspectSchemeDefinitions(data) {
-  if (Array.isArray(data?.customSkills)) {
-    const invalid = data.customSkills.find(skill => invalidPrivateOwner(skill?.ownerGroupId))
-    if (invalid) return invalidDefinitions(invalidOwnerIssue(invalid))
-  }
-  if (containsRetiredSkillData(data?.customSkills) || containsRetiredSkillData(data?.skillGroups)) {
-    return invalidDefinitions('方案依赖包含已退役的招式条件，请保留原件并重新创建')
-  }
-  const issue = schemeDependenciesIssue(data)
-  if (issue) return invalidDefinitions(issue)
-  const normalized = normalizeSchemeDefinitions(data)
-  const groups = collapseDefinitions(normalized.skillGroups, groupFingerprint)
-  const skills = collapseDefinitions(normalized.customSkills, skillDefinitionFingerprint)
-  return {
-    customSkills: skills.items,
-    skillGroups: groups.items,
-    originalSkillIndices: skills.originalIndices,
-    originalGroupIndices: groups.originalIndices,
-    issue: groups.conflicts.length ? '技能组 ID 冲突：' + groups.conflicts.join('、') : '',
-    skillConflict: skills.conflicts.length ? '自建招式 ID 冲突：' + skills.conflicts.join('、') : '',
-  }
 }
 
 function invalidObjects(value) {

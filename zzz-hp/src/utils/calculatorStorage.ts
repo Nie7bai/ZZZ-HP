@@ -1,3 +1,4 @@
+import { reviewGainTargets } from '@shared/skillFlowArchive.js'
 import { inspectLocalScheme, localSkillDefinitions, retiredExecutionField, selectionStructureIssue, INCOMPATIBLE_SCHEME } from '@shared/schemeValidation.js'
 import { SCHEME_PACK_VERSION, schemeVersionIssue } from '@shared/schemeValidation.js'
 import { requireSkillDamageType } from '@shared/skillDefinition.js'
@@ -349,7 +350,7 @@ function assembleDraft(
     if (slotsRecord.flowVariants !== undefined) draft.flowVariants = slotsRecord.flowVariants
     else draft.slots = slotsRecord.slots
   }
-  localSkillDefinitions(draft)
+  validateDraftBody(draft)
   const issue = selectionStructureIssue(draft)
   if (issue) throw new Error(issue)
   return inspectStoredFlows(draft)
@@ -493,6 +494,12 @@ function throwIfConflicts(conflicts: StorageVersionConflictDetail[]): void {
   if (conflicts.length > 0) throw new StorageVersionConflictError(conflicts)
 }
 
+function validateDraftBody(draft: DamageCalcWorkingDraft) {
+  localSkillDefinitions(draft)
+  // 草稿可在目录就绪前读写。这里只校验结构，恢复时再用实际目录核对来源。
+  reviewGainTargets(draft.panelState, null, [])
+}
+
 function writeDraftRecords(
   tx: IDBTransaction,
   draft: DamageCalcWorkingDraft,
@@ -503,9 +510,10 @@ function writeDraftRecords(
   // 首次保存需要主体与流程。只写流程在已有主体时才足以恢复完整草稿。
   const writeMode = previousDraft ? requestedMode : 'full'
   const snapshot = draft.panelState == null && previousDraft?.panelState != null
+    && draft.loadedSchemeId === previousDraft.loadedSchemeId
     ? { ...draft, panelState: previousDraft.panelState }
     : draft
-  if (writeMode !== 'slots-only' || !previousDraft) localSkillDefinitions(snapshot)
+  if (writeMode !== 'slots-only' || !previousDraft) validateDraftBody(snapshot)
   const issue = selectionStructureIssue(writeMode === 'slots-only'
     ? { slots: snapshot.slots, flowVariants: snapshot.flowVariants }
     : snapshot)

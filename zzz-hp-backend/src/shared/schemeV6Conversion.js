@@ -1,4 +1,4 @@
-import { isSchemeRecord as record, nonempty as identifier, schemeEnvelopeIssue, inspectSchemeDefinitions } from './schemeValidation.js'
+import { isSchemeRecord as record, nonempty as identifier, schemeEnvelopeIssue } from './schemeValidation.js'
 import { bindEventOwner, inspectFlowReferences, normalizeFlowVariantArchive, resolveSkillReference } from './skillFlowArchive.js'
 
 const participants = ['anomalyPowerAgentId', 'triggerAgentId']
@@ -143,8 +143,7 @@ export function convertV6Entry(entry, { notices = [], directory, chooseFlow } = 
 export function convertV6SchemePack(pack, options = {}) {
   if (pack?.version !== 6 || !record(pack.schemes)) throw new Error('请提供明确标注版本 6 的方案包')
   const next = { ...pack, version: 7, schemes: {} }
-  const definitions = inspectSchemeDefinitions(next)
-  const issue = schemeEnvelopeIssue(next) || definitions.issue || definitions.skillConflict
+  const issue = schemeEnvelopeIssue(next)
   if (issue) throw new Error(issue)
   next.schemes = Object.fromEntries(Object.entries(pack.schemes).map(([key, entry]) => {
     try { return [key, convertV6Entry(entry, options)] }

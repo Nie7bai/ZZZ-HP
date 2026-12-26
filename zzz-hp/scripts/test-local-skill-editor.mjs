@@ -40,7 +40,7 @@ try {
       slots: teamSlots.map(() => ({ prepared: [], flow: [] })),
       'onUpdate:slots': slots => { editor.props.slots = slots },
     },
-    expose: ['customDraft', 'customSaveHint', 'saveCustomSkill', 'openLibraryDetail',
+    expose: ['flowSkillName', 'customDraft', 'customSaveHint', 'saveCustomSkill', 'openLibraryDetail',
       'detailDraft', 'saveDetailSkill', 'deleteCustomSkill', 'pendingConfirm', 'closeConfirm',
       'libraryWriteHint', 'displaySkillNote', 'saveDetailPage', 'openPreparedDetail'],
   })
@@ -62,6 +62,9 @@ try {
   editor.props.slots[0].prepared.splice(1)
   const reference = { skillId: id, skillSource: 'custom' }
   const row = { ...reference, id: 'row', ownerAgentId: 'a', count: 1, staggerPhase: 'normal' }
+  editor.props.slots[0].prepared[0].alias = '仅准备列表'
+  check('L1 准备别名不改变流程名称',vm.flowSkillName(row),original.name)
+  delete editor.props.slots[0].prepared[0].alias
   const entry = { id: 'A', name: '已存甲', savedAt: 1, folder: '', order: 0, teamSlots,
     selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'optimal', activeSlot: 0,
     panelState: { externalPanel: {}, enemyInput: {} }, customSkills: [original],
@@ -181,6 +184,25 @@ try {
   store.upsertCustomSkillDoc(original)
   const conflict = await model.loadHistoryEntry(savedId)
   check('另一页抢写后停止切换并保留编辑', [conflict.ok, model.activeHistoryId, model.hits[0]?.skill.baseMult], [false, secondId, 300])
+  const live = await storage.readWorkingDraft()
+  const incomplete = { ...live.draft, customSkills: [original], loadedSchemeId: secondId }
+  delete incomplete.slots
+  delete incomplete.flowVariants
+  await storage.saveWorkingDraftV4({ expectedDraftRevision: live.revision, draft: incomplete })
+  await model.restoreWorkingState()
+  check('N3 缺失流程时拒绝将已存乙的出招绑定到草稿同号招式', model.draftSaveWarning.includes('草稿') && model.draftSaveWarning.includes('流程'), true)
+  check('恢复失败保留当前编辑', [model.activeHistoryId, model.hits[0]?.skill.baseMult], [secondId, 300])
+  const rejected = await storage.readWorkingDraft()
+  check('拒绝后未回填原件', [rejected.draft.slots, rejected.draft.flowVariants], [undefined, undefined])
+  await storage.saveWorkingDraftV4({expectedDraftRevision: rejected.revision, draft: {...incomplete, slots: []}})
+  await model.restoreWorkingState()
+  check('显式清空流程可恢复且不借用命名方案', [model.draftSaveWarning,model.hits.length], ['',0])
+  const clearedDraft = await storage.readWorkingDraft()
+  const different = { ...clearedDraft.draft, loadedSchemeId:savedId, customSkills:JSON.parse(JSON.stringify([edited])) }
+  delete different.panelState
+  await storage.saveWorkingDraftV4({expectedDraftRevision:clearedDraft.revision, draft:different})
+  await model.restoreWorkingState()
+  check('N3 换方案后不能借上一份草稿的面板', model.draftSaveWarning.includes('缺少面板'), true)
 } finally {
   page?.unmount()
   editor?.unmount()

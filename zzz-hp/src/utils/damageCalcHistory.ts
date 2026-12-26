@@ -598,14 +598,20 @@ function prepareIncomingMerge(
   let renamed = 0
   let skippedIdentical = 0
   const createdSchemes: CalculatorV4BatchCreateSchemeInput[] = []
-  const plannedSchemes: Record<string, DamageCalcHistoryEntry> = {}
   const matchesByIncomingKey = new Map<string, SchemeMergeMatchV4>()
-  for (const [rawKey, raw] of Object.entries(pack.schemes)) {
+  const reserved = new Map<string, Set<string>>()
+  const incoming = Object.entries(pack.schemes).map(([rawKey, raw]) => {
     const path = schemeKeyToPath(rawKey)
     const folder = normFolder(raw.folder || parentFolder(path))
-    let name = (raw.name || baseName(path)).trim()
+    const name = (raw.name || baseName(path)).trim()
+    if (!reserved.has(folder)) reserved.set(folder, new Set())
+    reserved.get(folder)!.add(name)
+    return { rawKey, raw, folder, name }
+  })
+  for (const { rawKey, raw, folder, name: originalName } of incoming) {
+    let name = originalName
     const incomingFp = source === 'upgrade' ? null : schemeContentFingerprint({ ...raw, folder })
-    const identicalEntries = source === 'upgrade' ? [] : [...Object.values(localSchemes), ...Object.values(plannedSchemes)]
+    const identicalEntries = source === 'upgrade' ? [] : Object.values(localSchemes)
       .filter((item) => normFolder(item.folder || '') === folder
         && (source === 'file' ? item.name === name : (item.origin === 'preset' && item.sharedPresetId === source.presetId))
         && schemeContentFingerprint(item) === incomingFp)
@@ -619,7 +625,7 @@ function prepareIncomingMerge(
     }
     const names = namesIn(folder)
     if (names.has(name)) {
-      name = uniqueSchemeName(names, name)
+      name = uniqueSchemeName(new Set([...names, ...reserved.get(folder)!]), name)
       renamed++
     }
     const clientKey = `incoming:${rawKey}`
@@ -633,7 +639,6 @@ function prepareIncomingMerge(
     names.add(name)
     ensureDirectory(folder, entry.savedAt)
     createdSchemes.push({ clientKey, entry })
-    plannedSchemes[clientKey] = entry
     matchesByIncomingKey.set(rawKey, { kind: 'added', clientKey })
     added++
   }

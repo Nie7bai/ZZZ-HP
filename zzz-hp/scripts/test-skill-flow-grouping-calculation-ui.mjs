@@ -214,7 +214,7 @@ try {
     hits: resolveFlow(options).hits, hitDamages: { r: 0, 'r#0:s': 20, W: 10 }, resolveFlowProblem: () => '' })
   await view.settle()
   const names = view.all('.af-sequence .af-name')
-  assert.deepEqual(names.map(element => element.querySelector('.sf-name').textContent.trim()), ['甲出招', '甲出招', '甲出招'])
+  assert.deepEqual(names.map(element => element.querySelector('.sf-name').textContent.trim()), [dual.name, dual.name, dual.name])
   names[0].click()
   await view.settle()
   const selects = view.all('.af-mask[open] .agent-row select')

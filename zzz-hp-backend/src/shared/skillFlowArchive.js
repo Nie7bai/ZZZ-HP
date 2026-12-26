@@ -194,23 +194,6 @@ export function groupMemberCount(value) {
   return Number.isFinite(count) ? Math.max(0, count) : 0
 }
 
-export function normalizeSchemeDefinitions(pack) {
-  const normalizeId = item => {
-    const id = definitionId(item?.id)
-    return id && item.id !== id ? { ...item, id } : item
-  }
-  return {
-    customSkills: mapChanged(pack?.customSkills, row => {
-      const skill = normalizeId(row)
-      const owner = definitionId(skill.ownerGroupId)
-      const source = definitionId(skill.clonedFromSkillId)
-      if ((!owner || owner === skill.ownerGroupId) && (!source || source === skill.clonedFromSkillId)) return skill
-      return { ...skill, ...(owner && { ownerGroupId: owner }), ...(source && { clonedFromSkillId: source }) }
-    }),
-    skillGroups: normalizeGroupSkillReferences(mapChanged(pack?.skillGroups, normalizeId)),
-  }
-}
-
 function normalizeReference(row) {
   if (!record(row) || typeof row.skillId !== 'string') return row
   const skillId = skillReferenceId(row.skillId)
@@ -227,16 +210,6 @@ function mapChanged(rows, transform) {
     next[index] = item
   })
   return next
-}
-
-export function normalizeGroupSkillReferences(groups) {
-  return mapChanged(groups, group => {
-    const members = mapChanged(group?.members, member => {
-      const skillId = groupMemberSkillId(member?.skillId)
-      return skillId && skillId !== member.skillId ? { ...member, skillId } : member
-    })
-    return members === group?.members ? group : { ...group, members }
-  })
 }
 
 export function normalizeSlotSkillReferences(slots) {
@@ -312,7 +285,7 @@ export function buildSkillDirectory(presets, customs, blocked = new Set()) {
     const unavailableReason = issues.get(id)
     return unavailableReason ? { unavailableReason } : available.get(id) ?? null
   }
-  return { records, available, relation, issues, lookup, isPreset: id => sources.has(id) }
+  return { records, available, relation, issues, conflicts, lookup, isPreset: id => sources.has(id) }
 }
 
 export function resolveSkillReference(item, findSkill, agentId = '') {
@@ -451,8 +424,11 @@ export function reviewGainTargets(panel, directory, notices, options = {}) {
       const fail = reason => { throw new Error(where + ' ' + reason) }
       if (!record(effect)) fail('格式错误')
       const template = effect.effectTemplate
+      if (template !== undefined && !record(template)) fail('模板格式错误')
+      if (template?.spec !== undefined && !record(template.spec)) fail('模板规格格式错误')
       const conditions = template?.spec?.conditions
       const prior = effect.pendingCustomSkillRefs
+      if (options.legacyCustomIds && prior !== undefined) fail('增益含旧自建招式引用，请自行核对')
       const wasPending = effect.skillTargetsPendingReview === true || conditions?.skillTargetsPendingReview === true
       if (prior !== undefined && (!wasPending || !Array.isArray(prior))) fail('待补记录无效')
       const confirmed = new Set()
@@ -468,9 +444,20 @@ export function reviewGainTargets(panel, directory, notices, options = {}) {
           if (target.kind !== 'skill') return target
           const id = target.skillId
           ids.add(id)
+          if (!directory) {
+            if (raw.skillSource !== undefined && !['custom', 'preset'].includes(raw.skillSource)) fail('招式来源无效 ' + id)
+            return { ...target, skillSource: raw.skillSource }
+          }
           const known = directory.available.has(id)
           const expected = directory.isPreset(id) ? 'preset' : 'custom'
           let source = raw.skillSource
+          if (options.legacyCustomIds) {
+            if (source === 'custom' || (source === undefined && options.legacyCustomIds.has(id))) fail('增益涉及旧自建招式 ' + id + '，请自行重建')
+            if (source === undefined) {
+              if (!directory.isPreset(id)) fail('无法确认增益指定的招式 ' + id + '，请自行核对')
+              source = 'preset'
+            }
+          }
           if (source === undefined && options.editing && known && !wasPending) source = expected
           if (source !== 'custom' && source !== 'preset') {
             if (source !== undefined || (!wasPending && !options.editing)) fail('缺少或无效的招式来源 ' + id)

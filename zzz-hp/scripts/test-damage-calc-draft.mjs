@@ -135,7 +135,7 @@ check('无旧草稿 + 不带快照 → 不崩、panelState 为空', (await readD
 
 // 2) 有旧草稿（带快照）+ 新草稿不带 → 沿用旧快照（本次修的核心）
 resetDraftFixture()
-await saveDraft(draftBase({ panelState: snapshot([{ id: 'g1' }], { bossName: 'B' }) }))
+await saveDraft(draftBase({ panelState: snapshot([{ id: 'g1', applySlot: 0, sourceSlot: 0, effects: [{ id: 'e1', kind: 'fixed', stat: 'atk', value: 1 }] }], { bossName: 'B' }) }))
 await saveDraft(draftBase({ activeSlot: 2 })) // 模拟「卸载 / 页面隐藏瞬间取不到快照」的那次落盘
 const kept = await readDraft()
 check(
@@ -148,7 +148,7 @@ check('同一次落盘的其它字段照常更新', kept?.activeSlot === 2, `act
 
 // 3) 新草稿**带**快照（哪怕内容是空数组）→ 正常覆盖（用户故意清空也算数）
 resetDraftFixture()
-await saveDraft(draftBase({ panelState: snapshot([{ id: 'g1' }], { bossName: 'B' }) }))
+await saveDraft(draftBase({ panelState: snapshot([{ id: 'g1', applySlot: 0, sourceSlot: 0, effects: [{ id: 'e1', kind: 'fixed', stat: 'atk', value: 1 }] }], { bossName: 'B' }) }))
 await saveDraft(draftBase({ panelState: snapshot([], { bossName: 'C' }) }))
 const overwritten = await readDraft()
 check(
@@ -170,12 +170,6 @@ check(
 )
 check('草稿捕获不再无条件写 panelState: withTalent', !page.includes('panelState: withTalent,'))
 check(
-  '恢复时用同一事务快照回填缺字段草稿（不再读旧键）',
-  page.includes('readRestoreSnapshot()') &&
-    page.includes('fillDraftFromScheme(draft, snapshot.scheme)') &&
-    page.includes('fallbackSlots: snapshot.scheme?.slots'),
-)
-check(
   '环境筛选：目录为空时不清 id（且有恢复守卫）',
   page.includes('watch(defenseFrontierOptions') &&
     page.includes('if (!options.length) return') &&
@@ -192,16 +186,7 @@ check(
   ),
 )
 
-console.log('[3] slots 回退：只在「压根没有 slots 字段」的老草稿上生效')
-
-const { schemeSlotsHaveContent } = await import('../src/utils/resolvedHit.ts')
-check('空 slots 视为无内容（所以只能靠「字段在不在」区分）', schemeSlotsHaveContent([]) === false)
-check('仅有旧准备内容不算出招', schemeSlotsHaveContent([{ prepared: [{ id: 'p' }], flow: [] }]) === false)
-check('只有流程内容也算有内容', schemeSlotsHaveContent([{ flow: [{ id: 'f' }] }]) === true)
-check(
-  '源码：显式写下的空 slots 不再回退方案库',
-  page.includes('if (entry.slots != null) return entry.slots'),
-)
+console.log('[3] 方案载入与草稿恢复')
 const legacyLoadStart = page.indexOf('async function loadHistoryEntry(id: string)')
 const stableLoadStart = page.indexOf('async function loadHistoryEntryV4(')
 const overwriteStart = page.indexOf('async function overwriteHistoryEntry(')
@@ -490,11 +475,6 @@ console.log('[8] 写入范围：单行流程改动走 slots-only，无变化不�
     /await restoreApplied\s*\n[\s\S]{0,600}await nextTick\(\)[\s\S]{0,800}lastPersistedDraft = captureWorkingDraft\(\)/.test(
       page,
     ) && (page.match(/restoreApplied = applyWorkingState\(/g) ?? []).length === 2,
-  )
-  check(
-    '源码：恢复只从命名方案补流程与 panelState',
-    page.includes('inheritMissingDraftFlows(draft, scheme)') &&
-      page.includes('merged.panelState == null && scheme.panelState != null'),
   )
   check(
     '源码：读取失败不置 draftHydrated（暂停写入、保留编辑）',

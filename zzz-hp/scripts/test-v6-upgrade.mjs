@@ -183,6 +183,14 @@ const checks = {
     ] } }
     assert.throws(() => upgradeFile({ ...pack, schemes:{ mixed } }, presets), /旧自建招式/)
   },
+  'L2 无关旧库重号不阻断健康方案，原件保留两份定义'() {
+    const customSkills=[personal,{...personal,baseMult:900}]
+    for (const data of [pack,convertV6File(pack,presets).converted]) {
+      const result=upgradeFile({...data,customSkills},presets)
+      assert.deepEqual(result.converted.schemes.old.customSkills,[])
+      assert.deepEqual(JSON.parse(result.history).unassigned,customSkills)
+    }
+  },
   duplicateActive() {
     const twin = { ...variants[1], id: 'one' }
     const entry = { ...source, slots: undefined, flowVariants: { activeId: 'one', variants: [variants[0], twin, variants[2]] } }

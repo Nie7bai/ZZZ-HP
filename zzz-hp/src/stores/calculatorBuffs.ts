@@ -67,7 +67,6 @@ import {
   registerSkillNameLookup,
 } from '@/utils/buffEffect'
 import { invalidateBuffCatalogCache } from '@/utils/panelBuffCalc'
-import { presetDefinitionConflicts, schemePresetIndex } from '@shared/schemeValidation.js'
 import { getDefaultCalculatorStorage } from '@/utils/calculatorStorage'
 import { checkCalculatorStorage } from '@/utils/calculatorStorageMigration'
 
@@ -450,9 +449,10 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   const localArchiveUpgradeBlocked = ref(false)
   const localArchiveNotice = ref('')
   const legacyArchiveSource = ref('')
-  const presets = computed(() => schemePresetIndex(presetSkills.value, presetSkillGroups.value))
-  const conflicts = computed(() => presetDefinitionConflicts({ customSkills: customSkills.value }, presets.value))
-  const localArchiveConflict = computed(() => conflicts.value.issue)
+  const localArchiveConflict = computed(() => {
+    const conflicts = skillDirectory.value.conflicts
+    return conflicts.size ? '招式编号冲突：' + [...conflicts].join('、') : ''
+  })
   const localArchiveReady = computed(() => localArchiveStatus.value === 'ready')
   let loadPromise: Promise<void> | null = null
   let localArchiveTask: Promise<void> | null = null
@@ -680,7 +680,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   }
 
   const skillDirectory = computed(() =>
-    buildSkillDirectory(presetSkills.value, customSkills.value, conflicts.value.skills))
+    buildSkillDirectory(presetSkills.value, customSkills.value))
   const detachSkillCatalog = getDefaultCalculatorStorage().attachSkillCatalog(() => ({
     ready: skillTargetCatalogReady.value && localArchiveReady.value,
     presetSkills: presetSkills.value,
