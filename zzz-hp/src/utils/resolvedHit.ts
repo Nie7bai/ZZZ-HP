@@ -1,4 +1,4 @@
-import { eventParticipants, inspectFlowReferences, resolvePreparedReference } from '@shared/skillFlowArchive.js'
+import { eventParticipants, inspectFlowReferences, resolveSkillReference } from '@shared/skillFlowArchive.js'
 import type {
   AgentBuffDoc,
   AnomalyDamageSubKind,
@@ -13,7 +13,7 @@ import type {
   FlowBuffOverride,
   FlowEntry,
   PreparedSkill,
-  PreparedSkillExtraMods,
+  FlowSlot,
   SchemeSlot,
 } from '@/types/damageCalcHistory'
 import type { DamageCalcInput, DamageCalcResult } from '@/utils/damageCalc'
@@ -60,9 +60,9 @@ export function ensureSchemeSlots(
   return next.slice(0, count)
 }
 
-export function schemeSlotsHaveContent(slots?: SchemeSlot[] | null): boolean {
+export function schemeSlotsHaveContent(slots?: FlowSlot[] | null): boolean {
   return (slots ?? []).some(
-    (slot) => (slot?.prepared?.length ?? 0) > 0 || (slot?.flow?.length ?? 0) > 0,
+    (slot) => (slot?.flow?.length ?? 0) > 0,
   )
 }
 
@@ -83,10 +83,9 @@ export function defaultAnomalyAgents(
 }
 
 /**
- * 一次结算单元：流程里的一条，连同它引用的招式与准备阶段参数，全部解开摊平。
+ * 一次结算单元：流程里的一条，连同它引用的招式，全部解开摊平。
  *
  * 这是新架构下伤害计算的唯一输入。主计算页与最优词条分配吃同一份，
- * 因此「准备阶段改的倍率」「流程里的次数与失衡状态」对两者一致生效。
  */
 export interface ResolvedHit {
   elementOverride: AgentElement | null
@@ -112,10 +111,8 @@ export interface ResolvedHit {
   directSubKind: 'normal' | 'pierce' | 'sharpen'
   /** 招式类型翻译成的旧 Buff 坐标，命中任意一个即生效；空数组 = 不吃招式限定 Buff */
   isFollowUp: boolean
-  /** 招式倍率 + 准备阶段增量，已并入旧的覆写结构 */
+  /** 招式倍率，已并入旧的覆写结构 */
   multOverrides: DamageEventMultOverrides | null
-  /** 准备阶段的属性增量（增伤/暴击等），加算并入对应乘区 */
-  panelMods: PreparedSkillExtraMods | null
   /** 本击结算用的有效基础倍率%（nanoka 按技能等级重算后） */
   effectiveBaseMult: number
   /** 映射到的五大类等级；无法映射则为 null */
@@ -157,7 +154,6 @@ const SKILL_MULTIPLIER_FIELDS: Partial<Record<Skill['damageType'], keyof DamageE
 
 function buildMultOverrides(
   skill: Skill,
-  extraMods: PreparedSkillExtraMods | null | undefined,
   effectiveBaseMult: number,
 ): DamageEventMultOverrides | null {
   const overrides: DamageEventMultOverrides = {}
@@ -165,12 +161,11 @@ function buildMultOverrides(
   // 固定与成长的 0 是实际输入，事件模式则采用自身的取值来源。
   const multiplierField = SKILL_MULTIPLIER_FIELDS[skill.damageType]
   if (multiplierField && resolveSkillMultiplierSettings(skill).multiplierMode !== 'event') {
-    const extraBase = Number(extraMods?.baseMult) || 0
-    overrides[multiplierField] = effectiveBaseMult + extraBase
+    overrides[multiplierField] = effectiveBaseMult
   }
 
   if (skill.damageType === 'normal' || skill.damageType === 'pierce') {
-    const settlement = (Number(skill.settlementMult) || 0) + (Number(extraMods?.settlementMult) || 0)
+    const settlement = (Number(skill.settlementMult) || 0)
     if (settlement !== 0) overrides.settlementDmgMult = settlement
   }
 
@@ -178,50 +173,22 @@ function buildMultOverrides(
 }
 
 /** 本事件实际采用的倍率来源（Spec §3.1、§4.3；P3b 事件接线）。 */
-export type EventSkillMultiplierSource = 'fixed' | 'growth' | 'event' | 'prepared'
+export type EventSkillMultiplierSource = 'fixed' | 'growth' | 'event'
 
-/** 本次事件写进倍率覆写的合计%：紊乱/乱流为最终倍率，其余为该类型倍率。 */
-function readHitAppliedMultPercent(hit: Pick<ResolvedHit, 'skill' | 'multOverrides'>): number {
-  const overrides = hit.multOverrides
-  if (!overrides) return 0
-  if (hit.skill.damageType === 'disorder') {
-    return Number(overrides.disorderZoneMult ?? overrides.disorderBaseMult ?? 0)
-  }
-  if (hit.skill.damageType === 'turbulence') {
-    return Number(overrides.turbulenceZoneMult ?? overrides.turbulenceBaseMult ?? 0)
-  }
-  const field = SKILL_MULTIPLIER_FIELDS[hit.skill.damageType]
-  return field ? Number(overrides[field] ?? 0) : 0
-}
-
-/**
- * 以有效招式模式确定倍率来源。固定或成长的实际合计受准备项改变时记作 prepared，
- * 包括准备项将倍率抵消为 0 的情况。
- */
 export function resolveHitSkillMultiplierSource(hit: ResolvedHit): EventSkillMultiplierSource {
-  const { multiplierMode } = resolveSkillMultiplierSettings(hit.skill)
-  if (multiplierMode === 'event') return 'event'
-  if (readHitAppliedMultPercent(hit) !== hit.effectiveBaseMult) return 'prepared'
-  return multiplierMode
-}
-
-function hasPanelMods(extraMods: PreparedSkillExtraMods | null | undefined): boolean {
-  if (!extraMods) return false
-  return [extraMods.dmgBonus, extraMods.critRate, extraMods.critDmg].some(
-    (value) => Number(value) !== 0 && value != null,
-  )
+  return resolveSkillMultiplierSettings(hit.skill).multiplierMode
 }
 
 export interface ResolveFlowOptions {
   /** 按下标对齐 teamSlots */
-  slots: SchemeSlot[]
+  slots: FlowSlot[]
   teamSlots: Array<{ agentId: string; rank?: number }>
   findSkill: (skillId: string) => Skill | { unavailableReason: string } | null
   /** 每人五大类技能等级；缺省按 L12，并按该槽影画上下限钳制 */
   skillTalentLevelsByAgent?: Record<string, SkillTalentLevels | Partial<SkillTalentLevels> | null>
 }
 
-/** 招式被删后，引用它的准备阶段条目会解析失败，此处记下来给 UI 提示 */
+/** 招式被删后，引用它的出招会解析失败，此处记下来给 UI 提示 */
 export interface ResolveFlowResult {
   hits: ResolvedHit[]
   missingSkillIds: string[]
@@ -264,12 +231,11 @@ export function resolveFlowStaggerPhase(entry: FlowEntry): StaggerPhase {
 }
 
 export function resolvePreparedSkill(prepared: PreparedSkill, findSkill: ResolveFlowOptions['findSkill'], agentId: string): Skill | null {
-  return resolvePreparedReference(prepared, findSkill, agentId).skill
+  return resolveSkillReference(prepared, findSkill, agentId).skill
 }
 
 function resolveOne(
   entry: FlowEntry,
-  prepared: PreparedSkill,
   skill: Skill,
   ownerAgentId: string,
   options: ResolveFlowOptions,
@@ -290,7 +256,7 @@ function resolveOne(
     buffOverride: entry.buffOverrides,
     skill,
     ownerAgentId,
-    ...eventParticipants(entry, prepared, damageKind === 'anomaly' ? ownerAgentId : null),
+    ...eventParticipants(entry, damageKind === 'anomaly' ? ownerAgentId : null),
     count: resolveFlowEntryCount(entry),
     staggerPhase: resolveFlowStaggerPhase(entry),
     critMode: resolveFlowHitCritMode(),
@@ -298,8 +264,7 @@ function resolveOne(
     anomalySubKind,
     directSubKind,
     isFollowUp: skillTypesIncludeFollowUp(skill.skillTypes),
-    multOverrides: buildMultOverrides(skill, prepared.extraMods, effectiveBaseMult),
-    panelMods: hasPanelMods(prepared.extraMods) ? (prepared.extraMods ?? null) : null,
+    multOverrides: buildMultOverrides(skill, effectiveBaseMult),
     effectiveBaseMult,
     skillTalentLevel: talentLevel,
   }
@@ -339,11 +304,11 @@ export function resolveFlow(options: ResolveFlowOptions): ResolveFlowResult {
   const inspection = inspectFlowReferences(options.slots, options.teamSlots, options.findSkill)
   for (const ref of inspection.required) {
     if (ref.reason) {
-      if (ref.invalidType) invalidSkillTypes.push(ref.where + ' ' + ref.reason)
+      if ('invalidType' in ref && ref.invalidType) invalidSkillTypes.push(ref.where + ' ' + ref.reason)
       else if (ref.id) missing.add(ref.id)
       continue
     }
-    hits.push(resolveOne(ref.row, ref.item, ref.skill, options.teamSlots[ref.slotIndex]!.agentId!, options))
+    hits.push(resolveOne(ref.row, ref.skill, options.teamSlots[ref.slotIndex]!.agentId!, options))
   }
   return {
     hits, missingSkillIds: [...missing], invalidSkillTypes,
@@ -351,11 +316,11 @@ export function resolveFlow(options: ResolveFlowOptions): ResolveFlowResult {
   }
 }
 
-function previewFlowEntry(id: string, ownerAgentId: string, preparedId: string): FlowEntry {
+function previewFlowEntry(id: string, ownerAgentId: string, skill: Skill): FlowEntry {
   return {
     id,
     ownerAgentId,
-    preparedId,
+    skillId: skill.id, skillSource: skill.source,
     count: 1,
     staggerPhase: 'normal',
     critMode: 'expected',
@@ -366,7 +331,7 @@ function previewFlowEntry(id: string, ownerAgentId: string, preparedId: string):
  * 准备招式主行预览：不进流程也算出单次伤害。
  * 次数=1、非失衡（失衡易伤区 = 100% + 全局常驻失衡易伤）。hit.id = 准备条目 id。不计入流程总伤。
  */
-export function resolveSkillPreviews(options: ResolveFlowOptions): ResolvedHit[] {
+export function resolveSkillPreviews(options: Omit<ResolveFlowOptions, 'slots'> & { slots: SchemeSlot[] }): ResolvedHit[] {
   const hits: ResolvedHit[] = []
 
   options.slots.forEach((slot, index) => {
@@ -379,8 +344,7 @@ export function resolveSkillPreviews(options: ResolveFlowOptions): ResolvedHit[]
       if (!skill) continue
       hits.push(
         resolveOne(
-          previewFlowEntry(prepared.id, ownerAgentId, prepared.id),
-          prepared,
+          previewFlowEntry(prepared.id, ownerAgentId, skill),
           skill,
           ownerAgentId,
           options,
@@ -390,19 +354,6 @@ export function resolveSkillPreviews(options: ResolveFlowOptions): ResolvedHit[]
   })
 
   return hits
-}
-
-/** 准备阶段的增伤/暴击加算并入局内面板 */
-export function applyHitPanelMods(
-  panel: import('@/types/calculatorPanel').PanelStats,
-  mods: PreparedSkillExtraMods | null | undefined,
-): import('@/types/calculatorPanel').PanelStats {
-  if (!mods) return panel
-  const next = { ...panel }
-  if (Number(mods.dmgBonus)) next.dmgBonus += Number(mods.dmgBonus)
-  if (Number(mods.critRate)) next.critRate += Number(mods.critRate)
-  if (Number(mods.critDmg)) next.critDmg += Number(mods.critDmg)
-  return next
 }
 
 /**
@@ -454,7 +405,6 @@ export interface HitLine {
 
 /**
  * 汇总一份结算列表。主计算与最优词条分配都走这里，
- * 保证准备阶段的倍率与流程的次数在两边一致生效（§15）。
  */
 export function summarizeHits(
   hits: ResolvedHit[],

@@ -73,7 +73,7 @@ check('K2 普通增益和额外 Buff 对同一实际事件有同样的 ID、类�
     id: 'prepare-' + skill.id, skillId: skill.id, skillSource: 'preset',
   }))
   const flow = prepared.map(entry => ({
-    id: 'flow-' + entry.id, preparedId: entry.id, count: 1, staggerPhase: 'normal',
+    id: 'flow-' + entry.id, skillId: entry.skillId, skillSource: entry.skillSource, count: 1, staggerPhase: 'normal',
   }))
   const events = rows => resolveFlow({
     teamSlots, slots: [{ prepared, flow: rows }], findSkill: store.findSkill,
@@ -134,10 +134,10 @@ check('K5 自建招式成长类别随个人方案往返，同 ID 异定义换号
   const merged = mergeCustomSkills(local, incoming)
   const newId = merged.idMap[skill.id]
   assert.ok(newId && newId !== skill.id)
-  const rewritten = rewriteScheme({ slots: [{
-    prepared: [{ id: 'prepare', skillId: skill.id, skillSource: 'custom' }], flow: [],
-  }] }, merged.idMap)
-  assert.equal(rewritten.slots[0].prepared[0].skillId, newId)
+  const rewritten = rewriteScheme({ preparation: [[{ id: 'prepare', skillId: skill.id, skillSource: 'custom' }]],
+    slots: [{ flow: [{ id: 'r', skillId: skill.id, skillSource: 'custom', count: 1 }] }] }, merged.idMap)
+  assert.equal(rewritten.preparation[0][0].skillId, newId)
+  assert.equal(rewritten.slots[0].flow[0].skillId, newId)
   const byId = new Map(merged.skills.map(item => [item.id, item]))
   assert.equal(byId.get(newId).multiplierTalentLevelKey, 'special')
   assert.equal(byId.get(skill.id).multiplierTalentLevelKey, 'basic')
@@ -155,7 +155,7 @@ check('K3 四种等级下，采集、自建和克隆招式都按本次事件的�
   const skills = [a, manual, copy, fixed, zeroGrowth]
   store.presetSkills = skills
   const prepared = skills.map(skill => ({ id: 'prepare-' + skill.id, skillId: skill.id, skillSource: skill.source }))
-  const flow = prepared.map(prep => ({ id: 'flow-' + prep.skillId, preparedId: prep.id, count: 1, staggerPhase: 'normal' }))
+  const flow = prepared.map(prep => ({ id: 'flow-' + prep.skillId, skillId: prep.skillId, skillSource: prep.skillSource, count: 1, staggerPhase: 'normal' }))
   for (const [level, rank, expected] of [[1, 0, 200], [12, 0, 310], [14, 3, 330], [16, 5, 350]]) {
     const teamSlots = [testSlot(owner, rank)]
     const skillTalentLevelsByAgent = { [owner]: { basic: level } }
@@ -313,7 +313,7 @@ check('热缓存：源写入后同一 store 重新取得事件，副本 ID/详�
   const b = followSkill(a)
   store.presetSkills = [a, b]
   const prepared = [a, b].map(skill => ({ id: 'prep-' + skill.id, skillId: skill.id, skillSource: 'preset' }))
-  const flow = prepared.map(prep => ({ id: 'row-' + prep.id, preparedId: prep.id, count: 1, staggerPhase: 'normal' }))
+  const flow = prepared.map(prep => ({ id: 'row-' + prep.id, skillId: prep.skillId, skillSource: prep.skillSource, count: 1, staggerPhase: 'normal' }))
   function calculate() {
     return resolveFlow({
       slots: [{ prepared, flow }], teamSlots: [testSlot(owner, 6)],

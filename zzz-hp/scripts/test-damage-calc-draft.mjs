@@ -81,8 +81,8 @@ console.log('[0] 新版拒收旧转模指定值，保留开关、层数、额外
   const original = draftBase({
     slotPanels: { a: { active: 'imported', importedPanel: { atk: 1234 } } },
     multiSlotBuffSelection: { team: selection, bySlot: { 0: selection } },
-    slots: [{ prepared: [{ id: 'p' }], flow: [{ id: 'f', count: 1, preparedId: 'p',
-      buffOverrides: override, editorGroupId: 'g' }, { id: 'g', count: 1, preparedId: 'p',
+    preparation: [[{ id: 'p', skillId: 'fixture-skill', skillSource: 'preset' }]], slots: [{ flow: [{ id: 'f', count: 1, skillId: 'fixture-skill', skillSource: 'preset',
+      buffOverrides: override, editorGroupId: 'g' }, { id: 'g', count: 1, skillId: 'fixture-skill', skillSource: 'preset',
       buffOverrides: override, editorGroupId: 'g' }] }],
     panelState: snapshot([{ id: 'g', applySlot: 0, sourceSlot: 1, effects: [{
       id: 'e', stat: 'atk', kind: 'convert', convert: { from: 'impact', panelSource: 'final', initialBase: 170, ratioPercent: 50 },
@@ -195,8 +195,8 @@ console.log('[3] slots 回退：只在「压根没有 slots 字段」的老草�
 
 const { schemeSlotsHaveContent } = await import('../src/utils/resolvedHit.ts')
 check('空 slots 视为无内容（所以只能靠「字段在不在」区分）', schemeSlotsHaveContent([]) === false)
-check('有准备内容的 slots 视为有内容', schemeSlotsHaveContent([{ prepared: [{ id: 'p' }], flow: [] }]) === true)
-check('只有流程内容也算有内容', schemeSlotsHaveContent([{ prepared: [], flow: [{ id: 'f' }] }]) === true)
+check('仅有旧准备内容不算出招', schemeSlotsHaveContent([{ prepared: [{ id: 'p' }], flow: [] }]) === false)
+check('只有流程内容也算有内容', schemeSlotsHaveContent([{ flow: [{ id: 'f' }] }]) === true)
 check(
   '源码：显式写下的空 slots 不再回退方案库',
   page.includes('if (entry.slots != null) return entry.slots'),
@@ -432,7 +432,7 @@ console.log('\n[七类修复 R7] 真实 loadSnapshot 的加载/重放/关闭生�
 {
   resetDraftFixture()
   const flow = ['火', '冰', null].map((elementOverride, i) =>
-    ({ id: 'r' + i, count: 1, preparedId: 'p', editorGroupId: 'g', elementOverride }))
+    ({ id: 'r' + i, count: 1, skillId: 'fixture-skill', skillSource: 'preset', editorGroupId: 'g', elementOverride }))
   withFixtureCatalog(fixture)
   const current = draftBase({ slots: [{ ...fixtureSlot(), flow }], panelState: snapshot([], {}) })
   check('E7 event element draft save', (await saveDraft(current)).draftRevision > 0)
@@ -453,7 +453,7 @@ console.log('[8] 写入范围：单行流程改动走 slots-only，无变化不�
   const { resolveDraftWriteMode } = await import('../src/utils/draftWriteMode.ts')
   const baseline = draftBase({
     savedAt: 100,
-    slots: [{ prepared: [], flow: [{ id: 'a', count: 1 }] }],
+    slots: [{ flow: [{ id: 'a', count: 1 }] }],
   })
   check(
     '只有 savedAt 变化（采集时间）→ 不写盘',
@@ -462,7 +462,7 @@ console.log('[8] 写入范围：单行流程改动走 slots-only，无变化不�
   check(
     '单行流程改动 → slots-only',
     resolveDraftWriteMode(
-      { ...baseline, savedAt: 300, slots: [{ prepared: [], flow: [{ id: 'b', count: 1 }] }] },
+      { ...baseline, savedAt: 300, slots: [{ flow: [{ id: 'b', count: 1 }] }] },
       baseline,
     ) === 'slots-only',
   )
@@ -478,7 +478,7 @@ console.log('[8] 写入范围：单行流程改动走 slots-only，无变化不�
   check(
     '主体与流程同时改 → full',
     resolveDraftWriteMode(
-      { ...baseline, savedAt: 700, activeSlot: 2, slots: [{ prepared: [], flow: [{ id: 'c', count: 1 }] }] },
+      { ...baseline, savedAt: 700, activeSlot: 2, slots: [{ flow: [{ id: 'c', count: 1 }] }] },
       baseline,
     ) === 'full',
   )
@@ -514,7 +514,6 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
   const { bindVueFunctions } = await import('./_vueSetupHarness.mjs')
   const { resolveDraftWriteMode } = await import('../src/utils/draftWriteMode.ts')
 
-  const { flowArchiveForStorage, splitSharedPreparation } = await import('../src/utils/skillFlowVariants.ts')
 
   // 真实页面：面板快照里的敌人各元素抗性与额外 Buff 都是 Vue 响应式对象
   const panel = reactive({
@@ -538,18 +537,17 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
     extraGains: panel.extraGains,
     enemyInput: { ...panel.enemyInput },
   })
-  const shared = splitSharedPreparation({
+  const shared = {
     activeId: 'initial',
     variants: ['initial', 'alternate'].map((id, index) => ({
       id, name: `流程 ${index + 1}`, kind: 'editable', slots: [{
-        prepared: [{ id: 'prep', skillId: 'skill' }],
-        flow: [{ id: `f${index + 1}`, preparedId: 'prep', ownerAgentId: 'a', count: index + 1,
+        flow: [{ id: `f${index + 1}`, skillId: 'skill', skillSource: 'preset', ownerAgentId: 'a', count: index + 1,
           staggerPhase: 'normal', critMode: 'expected' }],
       }],
     })),
-  })
-  const flowArchive = { value: shared.archive }
-  const flowPreparation = { value: shared.prepared }
+  }
+  const flowArchive = { value: shared }
+  const flowPreparation = { value: [[{ id: 'prep', skillId: 'skill', skillSource: 'preset' }]] }
   const { captureWorkingDraft } = bindVueFunctions(
     new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
     ['captureWorkingDraft', 'cloneDraftAsPlainJson', 'cloneTeamSlots', 'captureSchemeSlotPanels'],
@@ -564,7 +562,6 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
       panelCalcMode: { value: 'optimal' },
       flowArchive,
       flowPreparation,
-      flowArchiveForStorage,
       staggerPhase: { value: 'stagger' },
       multiSlotBuffSelection: reactive({ team: { enabledIds: {}, stacksByEffectId: {} }, bySlot: {} }),
       envBuffMode: { value: 'none' },
@@ -615,9 +612,10 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
     restoredSnapshot.draft?.panelState?.extraGains?.[0]?.effects?.[0]?.conditions?.damageTypes?.[0] === 'normal',
   )
 
-  check('两套流程都能从读回的快照解析共用准备项', restoredSnapshot.draft?.flowVariants?.variants?.length === 2 &&
+  check('读回的两套流程直接引用招式并只存一份准备列表', restoredSnapshot.draft?.flowVariants?.variants?.length === 2 &&
     restoredSnapshot.draft.flowVariants.variants.every(({ slots }) =>
-      slots[0].prepared.some(row => row.skillId === 'skill' && row.id === slots[0].flow[0].preparedId)))
+      slots[0].flow[0].skillId === 'skill' && !('prepared' in slots[0])) &&
+    restoredSnapshot.draft.preparation[0][0].skillId === 'skill')
 
   // 单行流程改动：只改 slots → slots-only，实际只发「草稿 slots」与「草稿 meta」两条写请求
   flowArchive.value.variants[0].slots[0].flow[0].count = 3

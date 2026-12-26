@@ -18,7 +18,7 @@ const SNAPSHOT_SECTIONS = {
   bangboos: ['bangboo', upsertBangboo],
   driveDiscs: ['drive_disc', upsertDriveDisc],
   damageEventModes: ['calculator_damage_event_modes', upsertDamageEventMode],
-  skillGroups: ['calculator_skill_groups', upsertSkillGroup],
+  skillGroups: ['calculator_skill_groups', doc => upsertSkillGroup(doc, { snapshot: true })],
 }
 const SNAPSHOT_KEYS = [...Object.keys(SNAPSHOT_SECTIONS), 'skills']
 

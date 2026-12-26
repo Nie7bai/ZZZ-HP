@@ -136,6 +136,14 @@ export async function deleteSharedScheme(id: string): Promise<void> {
 }
 
 export async function fetchOriginalSharedSchemes() {
-  return requestJson<{ reason: string; tables: Record<string, unknown[]> }>(
+  return requestJson<{ reason: string; revision: string; tables: Record<string, unknown[]> }>(
     `/api/shared-schemes/v${SCHEME_PACK_VERSION}/admin/originals`, {}, { admin: true })
+}
+
+export function upgradeV6SharedSchemes(revision: string, selections: Record<string, string> = {}) {
+  return requestJson<{ imported: number; notices: string[]; choice?: import('@/utils/calculatorV6Upgrade').V6FlowChoice & { schemeId: string } }>(
+    `/api/shared-schemes/v${SCHEME_PACK_VERSION}/admin/upgrade-v6`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, selections }) },
+    { admin: true },
+  )
 }

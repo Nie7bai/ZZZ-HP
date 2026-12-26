@@ -84,7 +84,7 @@ function singleFlow(count = 1) {
     {
       id: 'A',
       ownerAgentId: 'owner',
-      preparedId: 'prepared',
+      skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner',
       count,
       staggerPhase: 'stagger',
       critMode: 'expected',
@@ -99,8 +99,8 @@ const twoHitPrepared = [
 ]
 function twoHitFlow() {
   return [
-    { id: 'A', ownerAgentId: 'owner', preparedId: 'p1', count: 1, staggerPhase: 'stagger', critMode: 'expected' },
-    { id: 'B', ownerAgentId: 'owner', preparedId: 'p2', count: 1, staggerPhase: 'stagger', critMode: 'expected' },
+    { id: 'A', ownerAgentId: 'owner', skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner', count: 1, staggerPhase: 'stagger', critMode: 'expected' },
+    { id: 'B', ownerAgentId: 'owner', skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner', count: 1, staggerPhase: 'stagger', critMode: 'expected' },
   ]
 }
 

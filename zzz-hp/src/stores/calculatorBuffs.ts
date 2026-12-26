@@ -415,6 +415,32 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   /** 招式库：预设来自后端，自定义来自浏览器，对外合成一份 */
   const presetSkills = ref<Skill[]>([])
   const presetSkillGroups = ref<SkillGroup[]>([])
+  const presetSkillGroupsError = ref('')
+  let groupRequest = 0
+  async function refreshPresetSkillGroups({ refreshSkills = false } = {}) {
+    const request = ++groupRequest
+    try {
+      const [groups, skills] = await Promise.all([
+        fetchPresetSkillGroups(), refreshSkills ? fetchPresetSkills() : null,
+      ])
+      if (request !== groupRequest) throw new Error('预设组读取已过期，请重试')
+      presetSkillGroups.value = groups.map(group => {
+        if (!group?.id || !group.name || !Array.isArray(group.members)) throw new Error('预设组资料损坏')
+        return { ...group, source: 'preset', members: group.members.map(member => ({ ...member })) }
+      })
+      if (skills) {
+        presetSkills.value = mergePublicAnomalyPresets(skills, false)
+        skillTargetCatalogReady.value = true
+      }
+      presetSkillGroupsError.value = ''
+    } catch (err) {
+      if (request === groupRequest) {
+        presetSkillGroups.value = []
+        presetSkillGroupsError.value = err instanceof Error ? err.message : '读取预设组失败'
+      }
+      throw err
+    }
+  }
   const customSkillGroups = ref<SkillGroup[]>([])
   const customSkills = ref<Skill[]>([])
   const skillTargetCatalogReady = ref(false)
@@ -610,14 +636,9 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
           presetSkills.value = mergePublicAnomalyPresets([])
         }
         try {
-          const groups = await fetchPresetSkillGroups()
-          presetSkillGroups.value = groups
-            .map((item) => normalizeSkillGroup(item as unknown as Record<string, unknown>))
-            .filter((item): item is SkillGroup => item != null)
-            .map((item) => ({ ...item, source: item.source ?? 'preset' }))
+          await refreshPresetSkillGroups()
         } catch {
-          skillTargetCatalogReady.value = false
-          presetSkillGroups.value = []
+          // 预设组单独报告读取错误，不影响普通出招。
         }
         // 个人招式与技能组由本地存档初始化入口从 IndexedDB 恢复，后端资料加载不再读旧键。
         invalidateBuffCatalogCache()
@@ -761,24 +782,8 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     return skillGroups.value.find((item) => item.id === id) ?? null
   }
 
-  /**
-   * 组编辑器用：仅管理端预设招式（不含计算页自建/方案缓存）。
-   * 同角色顶层招式 + 本组私有；排除其他组私有。
-   * 公共招式带 element 时（如属性异常）只给同属性角色，与计算页招式库一致。
-   */
-  function skillsSelectableForGroup(agentId: string, groupId: string): Skill[] {
-    const element = (agents.value.find((item) => item.id === agentId)?.element || '').trim()
-    return skills.value.filter((item) => {
-      if (!item.ownerGroupId && !skillDirectory.value.available.has(item.id)) return false
-      if (item.source === 'custom') return false
-      if (item.agentId && item.agentId !== agentId) return false
-      if (item.ownerGroupId && item.ownerGroupId !== groupId) return false
-      if (!item.agentId) {
-        const skillEl = String(item.element ?? '').trim()
-        if (skillEl && element && skillEl !== element) return false
-      }
-      return true
-    })
+  function skillsSelectableForGroup(agentId: string): Skill[] {
+    return skillsForAgent(agentId).filter(skill => skill.source !== 'custom')
   }
 
   async function upsertPresetSkillDoc(doc: Skill) {
@@ -815,9 +820,8 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
 
   async function upsertPresetSkillGroupDoc(doc: SkillGroup) {
     const saved = await savePresetSkillGroup(doc)
-    const normalized =
-      normalizeSkillGroup(saved as unknown as Record<string, unknown>) ?? saved
-    const withSource = { ...normalized, source: 'preset' as const }
+    ++groupRequest
+    const withSource = { ...saved, source: 'preset' as const }
     const index = presetSkillGroups.value.findIndex((item) => item.id === withSource.id)
     if (index >= 0) presetSkillGroups.value[index] = withSource
     else presetSkillGroups.value.push(withSource)
@@ -832,9 +836,8 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
 
   async function removePresetSkillGroupDoc(id: string) {
     await deletePresetSkillGroup(id)
+    ++groupRequest
     presetSkillGroups.value = presetSkillGroups.value.filter((item) => item.id !== id)
-    // 本地同步清掉已级联删除的组私有招式
-    presetSkills.value = presetSkills.value.filter((item) => item.ownerGroupId !== id)
   }
 
   function toPlainStorageRecord<T>(value: T): T {
@@ -1071,6 +1074,8 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     damageEventModes,
     presetSkills,
     presetSkillGroups,
+    presetSkillGroupsError,
+    refreshPresetSkillGroups,
     skillTargetCatalogReady,
     skillGroups,
     customSkills,

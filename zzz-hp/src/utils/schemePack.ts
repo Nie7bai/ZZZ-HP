@@ -1,5 +1,5 @@
 import { collectSchemeRefs as collectReferences } from '@shared/skillFlowArchive.js'
-import { allEditableSchemeSlots, normalizeStoredFlows } from './skillFlowVariants'
+import { normalizeStoredFlows } from './skillFlowVariants'
 /**
  * 方案包：收集引用、招式/组指纹、合并改写。
  * 不读写 localStorage；IO 在 damageCalcHistory.ts。
@@ -313,6 +313,6 @@ export function groupsForCustomStore(groups: SkillGroup[], presetIds: Set<string
 }
 
 export function countUnboundPreparations(entries: DamageCalcHistoryEntry[]) {
-  return entries.reduce((count, entry) => count + allEditableSchemeSlots(entry).reduce(
-    (total, slot) => total + slot.prepared.filter(item => item.unboundReason).length, 0), 0)
+  return entries.reduce((count, entry) => count + (entry.preparation ?? []).reduce(
+    (total, items) => total + items.filter(item => item.unboundReason).length, 0), 0)
 }
