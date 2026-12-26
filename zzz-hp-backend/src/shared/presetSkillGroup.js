@@ -1,7 +1,7 @@
 /**
  * 校验原始成员，禁止先去除损坏项、补次数或重排。
  * @param {any} group
- * @param {(id: string) => any} findSkill
+ * @param {((id: string) => any) | null} findSkill
  * @param {string} agentId
  */
 export function presetGroupIssue(group, findSkill, agentId, element = '') {
@@ -22,10 +22,13 @@ export function presetGroupIssue(group, findSkill, agentId, element = '') {
     if (total > 10000) return location + '展开超过一万行'
     if (!Number.isSafeInteger(member.order) || member.order < 0 || orders.has(member.order)) return location + '顺序无效或重复'
     orders.add(member.order)
+    if ([member.skillSource, member.source].some(source => source !== undefined && source !== 'preset')) {
+      return location + '必须是公开预设招式'
+    }
+    if (!findSkill) continue
     const skill = findSkill(id)
     if (!skill) return location + '招式不存在或不可用'
-    if (skill.ownerGroupId || [skill.source, member.skillSource, member.source].some(source =>
-      source !== undefined && source !== 'preset')) return location + '必须是公开预设招式'
+    if (skill.ownerGroupId || (skill.source !== undefined && skill.source !== 'preset')) return location + '必须是公开预设招式'
     if (skill.agentId ? skill.agentId !== group.agentId : element && skill.element && element !== skill.element) {
       return location + '不适用于该角色'
     }
