@@ -771,6 +771,11 @@ export interface SkillCalcContext {
    * 带 conditions.damageTypes 的效果在这种上下文下一律不生效。
    */
   generic?: boolean
+  /**
+   * 通用面板里仍可按当前伤害类型匹配的面板统计字段（白名单）。
+   * 仅 `generic` 为真时生效；例如锋御面板的 `sharpenCritDmgBonus`（锐爆伤害加成）。
+   */
+  genericAllowedStats?: readonly string[]
 }
 
 export interface AgentMindscapeRankBuffs {

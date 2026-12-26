@@ -10,8 +10,12 @@ const props = withDefaults(
     height?: number
     /** 框选模式（2026-09-18）：true 时关掉悬停十字线，改为拖拽选区缩放 */
     selectMode?: boolean
+    /** 悬停提示前缀（默认「新增」，当前词条曲线传「累计」） */
+    tipLabel?: string
+    /** 悬停提示里 cappedAt 的说明文案（默认「已达上限」，当前词条曲线传「最后一词」） */
+    cappedLabel?: string
   }>(),
-  { maxAdded: 10, height: 240, selectMode: false },
+  { maxAdded: 10, height: 240, selectMode: false, tipLabel: '新增', cappedLabel: '已达上限' },
 )
 
 const padding = { top: 16, right: 16, bottom: 32, left: 48 }
@@ -132,12 +136,23 @@ const pointsX = computed(() => {
   return Array.from({ length: to - from + 1 }, (_, i) => from + i)
 })
 
+/** 某条曲线最后一个有数据的档位（各词条当前档数不同，短曲线不画后面的档位） */
+function seriesLastIndex(s: BenefitCurveSeries) {
+  return Math.max(0, s.cumulativePercent.length - 1)
+}
+
+function visiblePointsX(s: BenefitCurveSeries) {
+  const last = seriesLastIndex(s)
+  return pointsX.value.filter((n) => n <= last)
+}
+
 const maxY = computed(() => {
   let max = 0
   const { from, to } = viewRange.value
   for (const s of props.series) {
     const arr = props.mode === 'cumulative' ? s.cumulativePercent : s.marginalPercent
-    for (let i = from; i <= to; i += 1) {
+    const last = seriesLastIndex(s)
+    for (let i = from; i <= Math.min(to, last); i += 1) {
       const v = arr[i] ?? 0
       if (v > max) max = v
     }
@@ -156,7 +171,7 @@ function yPos(v: number) {
 
 function linePath(s: BenefitCurveSeries) {
   const arr = props.mode === 'cumulative' ? s.cumulativePercent : s.marginalPercent
-  return pointsX.value
+  return visiblePointsX(s)
     .map((n, i) => {
       const x = xPos(n)
       const y = yPos(arr[n] ?? 0)
@@ -201,6 +216,7 @@ const hoverTipRows = computed(() => {
   if (hoverN.value == null) return []
   const n = hoverN.value
   return [...props.series]
+    .filter((s) => n <= seriesLastIndex(s))
     .map((s) => {
       const cumulative = s.cumulativePercent[n] ?? 0
       const marginal = s.marginalPercent[n] ?? 0
@@ -223,9 +239,9 @@ function formatTipPrimary(row: { value: number; marginal: number; capped: boolea
   const sign = row.value >= 0 ? '+' : ''
   const main = `${sign}${row.value.toFixed(3)}%`
   if (props.mode !== 'cumulative') {
-    return row.capped ? `${main}（已达上限）` : main
+    return row.capped ? `${main}（${props.cappedLabel}）` : main
   }
-  if (row.capped) return `${main}（已达上限）`
+  if (row.capped) return `${main}（${props.cappedLabel}）`
   const mSign = row.marginal >= 0 ? '+' : ''
   return `${main}（${mSign}${row.marginal.toFixed(3)}%）`
 }
@@ -295,7 +311,7 @@ function formatTipPrimary(row: { value: number; marginal: number; capped: boolea
       />
       <template v-for="s in series" :key="`d-${s.key}`">
         <circle
-          v-for="n in pointsX"
+          v-for="n in visiblePointsX(s)"
           v-show="!isHidden(s.key)"
           :key="`${s.key}-${n}`"
           :cx="xPos(n)"
@@ -327,7 +343,7 @@ function formatTipPrimary(row: { value: number; marginal: number; capped: boolea
     </svg>
     <div v-if="hasSelection" class="select-rect" :style="selectRectStyle" />
     <div v-if="hoverN != null && !selectMode" class="line-tip" :style="tipStyle">
-      <p class="line-tip__label">新增 {{ hoverN }} 词条</p>
+      <p class="line-tip__label">{{ tipLabel }} {{ hoverN }} 词条</p>
       <p v-for="row in hoverTipRows" :key="row.key" class="line-tip__row">
         <i :style="{ background: row.color }" />
         {{ row.label }}：<strong>{{ formatTipPrimary(row) }}</strong>

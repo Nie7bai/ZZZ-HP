@@ -11,6 +11,13 @@ import {
   type AffixLibraryEntry,
   type AffixLibraryEntryTarget,
 } from '@/utils/affixLibrary'
+import { AFFIX_VALUE_PER_COUNT } from '@/utils/affixPanelCalc'
+import {
+  DRIVE_DISC_SLOT_4_OPTIONS,
+  DRIVE_DISC_SLOT_5_OPTIONS,
+  DRIVE_DISC_SLOT_6_OPTIONS,
+} from '@/utils/affixDriveDiscConfig'
+import type { AffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import {
   evaluateAffixCounts,
   type AffixValuePerCount,
@@ -42,6 +49,20 @@ export interface AffixBenefitRow {
   percentDelta: number
   /** 相对权重 = 本行收益率 / 最大收益率，0~1（**整表**口径：分母是全表最大收益率） */
   weight: number
+  /** 当前已投入档数（按当前词条数与主属性回填） */
+  currentRolls: number
+  /** 当前已投入的最后一档（第 N 档）单独带来的总伤增量（相对移除这一档） */
+  currentDamageDelta: number
+  /** 当前这一档的单独收益率（%） */
+  currentPercentDelta: number
+  /** 当前这一档的整表相对权重 */
+  currentWeight: number
+  /** 当前已投入的全部档数合计带来的总伤增量（相对移除这些词条） */
+  currentTotalDamageDelta: number
+  /** 当前已投入全部档数的合计收益率（%） */
+  currentTotalPercentDelta: number
+  /** 当前已投入全部档数的整表相对权重 */
+  currentTotalWeight: number
   /** 是否因上限不可再加。**预留字段：当前一律 `false`**（收益表暂不判上限） */
   capped: boolean
   /** 上限提示。**预留字段：当前不产出** */
@@ -62,6 +83,17 @@ export interface AffixBenefitSeries {
   cappedAt: boolean[]
 }
 
+export interface AffixBenefitCurrentTotal {
+  /** 当前已投入的副词条合计档数（不含 4/5/6 主属性） */
+  rolls: number
+  /** 参与合计的主属性项数（4/5/6 号位各至多 1 项） */
+  mainStatCount: number
+  /** 当前全部词条合计带来的总伤增量（相对移除全部当前词条与主属性） */
+  damageDelta: number
+  /** 当前全部词条合计的收益率（%） */
+  percentDelta: number
+}
+
 export interface AffixBenefitTable {
   /** 基线总伤（当前分配） */
   baselineDamage: number
@@ -70,6 +102,8 @@ export interface AffixBenefitTable {
   evaluatedCount: number
   /** 逐档收益曲线（用于折线图），按最大收益率取前 N 条 */
   series: AffixBenefitSeries[]
+  /** 当前词条总收益 */
+  currentTotal: AffixBenefitCurrentTotal
 }
 
 /**
@@ -100,6 +134,10 @@ export interface AffixBenefitInput {
   entries: AffixLibraryEntry[]
   /** 每档增量（>1 时按 N 档一起评估，用于「看 +4 档收益」） */
   rollsPerStep?: number
+  /** 当前词条数（来自词条导入），用于「当前词条收益」 */
+  currentCounts?: AffixCounts
+  /** 当前 4/5/6 号位主属性，用于识别当前已选的主属性条目 */
+  currentMainStats?: Partial<AffixDriveDiscMainStats>
   /** 曲线最多画多少档 */
   maxCurveRolls?: number
   /** 曲线最多画多少条（按 +1 档收益率降序） */
@@ -167,6 +205,15 @@ export function computeAffixBenefitTable(input: AffixBenefitInput): AffixBenefit
     )
     const damageDelta = metricOf(evaluated) - baselineDamage
     const percentDelta = baselineDamage > 0 ? (damageDelta / baselineDamage) * 100 : 0
+    const currentRolls = currentRollsOfEntry(entry, input.currentCounts, input.currentMainStats)
+    const currentDamageDelta = currentRolls > 0
+      ? currentEntryDamageDelta(entry, Math.min(1, currentRolls), ctx, baseCounts, basePanelDeltas, valuePerCount, baseExtraGains, baselineDamage)
+      : 0
+    const currentTotalDamageDelta = currentRolls > 0
+      ? currentEntryDamageDelta(entry, currentRolls, ctx, baseCounts, basePanelDeltas, valuePerCount, baseExtraGains, baselineDamage)
+      : 0
+    const currentPercentDelta = baselineDamage > 0 ? (currentDamageDelta / baselineDamage) * 100 : 0
+    const currentTotalPercentDelta = baselineDamage > 0 ? (currentTotalDamageDelta / baselineDamage) * 100 : 0
     rows.push({
       entryId: entry.id,
       label: entry.label,
@@ -175,14 +222,29 @@ export function computeAffixBenefitTable(input: AffixBenefitInput): AffixBenefit
       damageDelta,
       percentDelta,
       weight: 0,
+      currentRolls,
+      currentDamageDelta,
+      currentPercentDelta,
+      currentWeight: 0,
+      currentTotalDamageDelta,
+      currentTotalPercentDelta,
+      currentTotalWeight: 0,
       capped: false,
     })
   }
 
   // 整表口径的权重（显示层筛过之后会按「显示出来的行」再归一，见 affixRelativeWeights）
   const weights = affixRelativeWeights(rows)
+  const currentWeights = affixRelativeWeights(
+    rows.map((row) => ({ percentDelta: row.currentPercentDelta })),
+  )
+  const currentTotalWeights = affixRelativeWeights(
+    rows.map((row) => ({ percentDelta: row.currentTotalPercentDelta })),
+  )
   rows.forEach((row, index) => {
     row.weight = weights[index] ?? 0
+    row.currentWeight = currentWeights[index] ?? 0
+    row.currentTotalWeight = currentTotalWeights[index] ?? 0
   })
   rows.sort((a, b) => b.percentDelta - a.percentDelta)
 
@@ -200,7 +262,84 @@ export function computeAffixBenefitTable(input: AffixBenefitInput): AffixBenefit
         maxCurveSeries: Math.max(1, Math.round(input.maxCurveSeries ?? 6)),
       })
 
-  return { baselineDamage, rows, evaluatedCount: entries.length, series }
+  return {
+    baselineDamage,
+    rows,
+    evaluatedCount: entries.length,
+    series,
+    currentTotal: currentTotalAffixBenefit(
+      input,
+      ctx,
+      baseCounts,
+      basePanelDeltas,
+      valuePerCount,
+      baseExtraGains,
+      baselineDamage,
+    ),
+  }
+}
+
+/**
+ * 当前词条收益曲线：每条已投入词条从 0 档加到当前档数的累计 / 边际收益。
+ *
+ * 与新增词条曲线不同：面板已包含当前词条，第 0 档 = 移除该词条当前全部档数，
+ * 逐档加回到当前档数。每条曲线相对它自己的 0 档计算，长度只到该词条当前档数
+ * （不补齐到最长条目）；最后一个点标 `cappedAt`，提示文案按「最后一词」显示。
+ */
+export function computeCurrentAffixBenefitSeriesForTable(
+  input: AffixBenefitInput,
+  table: Pick<AffixBenefitTable, 'rows'>,
+): AffixBenefitSeries[] {
+  const { ctx, baseCounts, basePanelDeltas, baseExtraGains, entries } = input
+  const valuePerCount = affixValuePerCountFromEntries(entries)
+  const entryById = new Map(entries.map((entry) => [entry.id, entry]))
+  const maxCurveSeries = Math.max(1, Math.round(input.maxCurveSeries ?? 6))
+  const candidates = table.rows
+    .filter((row) => row.currentRolls > 0 && row.currentTotalDamageDelta > 0)
+    .sort((a, b) => b.currentTotalPercentDelta - a.currentTotalPercentDelta)
+    .slice(0, maxCurveSeries)
+  const raw: AffixBenefitSeries[] = []
+  for (const row of candidates) {
+    const entry = entryById.get(row.entryId)
+    if (!entry || isGainTarget(entry.target)) continue
+    const field = panelFieldOfTarget(entry.target) ?? statKeyOfTarget(entry.target)
+    if (!field) continue
+    const total = row.currentRolls
+    const steps = Math.max(1, Math.ceil(total))
+    const damageWithHeld = (held: number): number => {
+      const removal = total - held
+      const deltas: AffixDeltaMap = { ...(basePanelDeltas ?? {}) }
+      if (removal > 0) deltas[field] = (deltas[field] ?? 0) - removal * entry.perRoll
+      return metricOf(evaluateAffixCounts(ctx, baseCounts, deltas, valuePerCount, baseExtraGains))
+    }
+    const zeroDamage = damageWithHeld(0)
+    const cumulativePercent: number[] = [0]
+    const marginalPercent: number[] = [0]
+    let prevDamage = zeroDamage
+    for (let n = 1; n <= steps; n += 1) {
+      const damage = damageWithHeld(n >= total ? total : n)
+      cumulativePercent.push(zeroDamage > 0 ? ((damage - zeroDamage) / zeroDamage) * 100 : 0)
+      marginalPercent.push(prevDamage > 0 ? ((damage - prevDamage) / prevDamage) * 100 : 0)
+      prevDamage = damage
+    }
+    raw.push({
+      entryId: entry.id,
+      key: entry.id,
+      label: entry.label,
+      color: '',
+      cumulativePercent,
+      marginalPercent,
+      cappedAt: cumulativePercent.map(() => false),
+    })
+  }
+  return raw.map((series, index) => {
+    const lastIndex = series.cumulativePercent.length - 1
+    return {
+      ...series,
+      color: CURVE_COLORS[index % CURVE_COLORS.length]!,
+      cappedAt: series.cappedAt.map((_, i) => i > 0 && i === lastIndex),
+    }
+  })
 }
 
 /**
@@ -295,6 +434,116 @@ function computeAffixBenefitSeries(input: {
     ...item.series,
     color: CURVE_COLORS[index % CURVE_COLORS.length]!,
   }))
+}
+
+function currentRollsOfEntry(
+  entry: AffixLibraryEntry,
+  currentCounts: AffixCounts | undefined,
+  currentMainStats: Partial<AffixDriveDiscMainStats> | undefined,
+): number {
+  const mainMatch = /^main:slot([456]):(.+)$/.exec(entry.id)
+  if (mainMatch) {
+    const key = mainMatch[1] === '4'
+      ? 'slot4MainStat' : mainMatch[1] === '5' ? 'slot5MainStat' : 'slot6MainStat'
+    return currentMainStats?.[key] === mainMatch[2] ? 1 : 0
+  }
+  if (entry.group === '2件套' || !currentCounts) return 0
+  const field = panelFieldOfTarget(entry.target) ?? statKeyOfTarget(entry.target)
+  if (!field || !Object.hasOwn(currentCounts, field)) return 0
+  const statKey = field as keyof AffixCounts
+  const count = Number(currentCounts[statKey] ?? 0)
+  if (!Number.isFinite(count) || count <= 0) return 0
+  const base = AFFIX_VALUE_PER_COUNT[statKey]
+  if (!Number.isFinite(base) || base <= 0 || !Number.isFinite(entry.perRoll) || entry.perRoll <= 0) return count
+  return count * (base / entry.perRoll)
+}
+
+/**
+ * 当前已投入词条移除 `removedRolls` 档后的总伤差。
+ *
+ * - 传 1（或不足一档时的零头）→ 「当前这一档」的单独收益；
+ * - 传当前全部档数 → 「该词条当前总收益」。
+ */
+function currentEntryDamageDelta(
+  entry: AffixLibraryEntry,
+  removedRolls: number,
+  ctx: OptimalEvalContext,
+  baseCounts: AffixCounts,
+  basePanelDeltas: AffixDeltaMap | undefined,
+  valuePerCount: AffixValuePerCount,
+  baseExtraGains: ExtraBuffGain[] | undefined,
+  baselineDamage: number,
+): number {
+  if (isGainTarget(entry.target)) return 0
+  const field = panelFieldOfTarget(entry.target) ?? statKeyOfTarget(entry.target)
+  if (!field) return 0
+  const withoutDeltas: AffixDeltaMap = { ...(basePanelDeltas ?? {}) }
+  withoutDeltas[field] = (withoutDeltas[field] ?? 0) - removedRolls * entry.perRoll
+  const evaluated = evaluateAffixCounts(ctx, baseCounts, withoutDeltas, valuePerCount, baseExtraGains)
+  return baselineDamage - metricOf(evaluated)
+}
+
+function addCurrentMainStatRemoval(
+  removal: Record<string, number>,
+  currentMainStats: Partial<AffixDriveDiscMainStats> | undefined,
+  slotKey: keyof AffixDriveDiscMainStats,
+  options: readonly { id: string; value: number }[],
+): number {
+  const id = currentMainStats?.[slotKey]
+  const option = id ? options.find((item) => item.id === id) : undefined
+  if (!option) return 0
+  const field = option.id === 'externalAtkPercent'
+    ? 'atkPercent'
+    : option.id === 'externalHpPercent'
+      ? 'hpPercent'
+      : option.id === 'externalDefPercent'
+        ? 'defPercent'
+        : option.id
+  removal[field] = (removal[field] ?? 0) - option.value
+  return 1
+}
+
+function currentTotalAffixBenefit(
+  input: AffixBenefitInput,
+  ctx: OptimalEvalContext,
+  baseCounts: AffixCounts,
+  basePanelDeltas: AffixDeltaMap | undefined,
+  valuePerCount: AffixValuePerCount,
+  baseExtraGains: ExtraBuffGain[] | undefined,
+  baselineDamage: number,
+): AffixBenefitCurrentTotal {
+  const removal: Record<string, number> = { ...(basePanelDeltas ?? {}) }
+  let rolls = 0
+  const counts = input.currentCounts
+  if (counts) {
+    for (const key of Object.keys(AFFIX_VALUE_PER_COUNT) as (keyof AffixCounts)[]) {
+      const count = Number(counts[key] ?? 0)
+      if (!Number.isFinite(count) || count <= 0) continue
+      removal[key] = (removal[key] ?? 0) - count * AFFIX_VALUE_PER_COUNT[key]
+      rolls += count
+    }
+  }
+  const mainStatCount =
+    addCurrentMainStatRemoval(removal, input.currentMainStats, 'slot4MainStat', DRIVE_DISC_SLOT_4_OPTIONS) +
+    addCurrentMainStatRemoval(removal, input.currentMainStats, 'slot5MainStat', DRIVE_DISC_SLOT_5_OPTIONS) +
+    addCurrentMainStatRemoval(removal, input.currentMainStats, 'slot6MainStat', DRIVE_DISC_SLOT_6_OPTIONS)
+  if (rolls <= 0 && mainStatCount <= 0) {
+    return { rolls: 0, mainStatCount: 0, damageDelta: 0, percentDelta: 0 }
+  }
+  const evaluated = evaluateAffixCounts(
+    ctx,
+    baseCounts,
+    removal as AffixDeltaMap,
+    valuePerCount,
+    baseExtraGains,
+  )
+  const damageDelta = baselineDamage - metricOf(evaluated)
+  return {
+    rolls,
+    mainStatCount,
+    damageDelta,
+    percentDelta: baselineDamage > 0 ? (damageDelta / baselineDamage) * 100 : 0,
+  }
 }
 
 function bumpEntryCounts(

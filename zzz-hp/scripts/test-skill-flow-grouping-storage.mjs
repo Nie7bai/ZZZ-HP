@@ -73,7 +73,7 @@ for (const mode of ['merge', 'replace', 'shared']) {
 const b = variant('B', [row('retired',{memberOverrides:[{memberKey:'old'}]})])
 const missingRowId = variant('C', [row('')])
 const before = await open().readFullSnapshot()
-for (const invalid of [b, missingRowId, variant('X', [row('x', { editorGroupId: 'g', count: 2 })])]) {
+for (const invalid of [b, missingRowId]) {
   const payload = { ...base, slots: invalid.slots }
   const storage = open()
   const replaced = await importDamageCalcHistoryIntoStorage(pack(payload), { mode: 'replace', storage })
@@ -98,4 +98,18 @@ try {
   IDBObjectStore.prototype.put = put
 }
 assert.deepEqual(await open().readFullSnapshot(), before)
-console.log('K6 行例外、跨槽、复制解散、另存、导入重开、两类陈旧写与事务回滚通过')
+{
+  const countedVariant = variant('D', [
+    row('c2', { editorGroupId: 'g', count: 2 }),
+    row('c0', { editorGroupId: 'g', count: 0 }),
+  ])
+  const countedPayload = { ...base, slots: countedVariant.slots }
+  const storage = open()
+  const report = await importDamageCalcHistoryIntoStorage(pack(countedPayload), { mode: 'replace', storage })
+  assert.deepEqual(report.errors, [])
+  const stored = await storage.readFullSnapshot()
+  const saved = Object.values(stored.store.schemes).find(s => s.name === base.name)
+  assert.deepEqual(saved.slots[0].flow.map(r => [r.editorGroupId, r.count]), [['g', 2], ['g', 0]])
+  storage.close()
+}
+console.log('K6 行例外、跨槽、复制解散、另存、导入重开、次数不为 1 的组、两类陈旧写与事务回滚通过')

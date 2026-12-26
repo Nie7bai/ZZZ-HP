@@ -35,3 +35,8 @@ npm run export:boss-info -- --file scripts/data/snapshots/2026-11-28/zzz-hp-boss
 
 得分机制的**期数绑定**（`boss.scoring_note_set_id`）在`赛季内容快照`里，本轮已让 `seasonSnapshotService` 的导出 / 导入带上该字段；
 但仓库里没有对应的危局赛季内容快照文件（最近一份是 2026-08-25），需要时从管理端「危局 → 导入 / 导出」现导一份。
+
+## 防御精度归一（2026-12-13）
+
+防御精确值自 2026-12-01 起为 952.8 / 476.2。本快照的 `defense` 已归一：953 → 952.8（59 条）、477 → 476.2（4 条）。
+导入前确认 `boss_info.defense` 为 DECIMAL(8,1)；老库用 `cd zzz-hp-backend && npm run migrate:boss-defense-precision` 预检、加 `:write` 回填。

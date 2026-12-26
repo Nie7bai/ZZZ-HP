@@ -141,7 +141,8 @@ assert.equal(panel('奥菲丝&「鬼火」', 1, '小心脚下').resPen, 0)
 const billy = panel('比利', 4, '清场时间')
 assert.equal(billy.critRate, 47)
 assert.equal(billy.dmgBonus, 0)
-assert.equal(hit('爱芮', 2).result.effectiveDefense, 760)
+// 爱芮 2 影：8% 无视防御覆盖直伤与异放，16% 只覆盖异放
+assert.equal(hit('爱芮', 2).result.effectiveDefense, 920)
 assert.equal(hit('爱芮', 2, { kind: 'anomalyRelease' }).result.effectiveDefense, 760)
 assert.equal(hit('爱芮', 2, { kind: 'disorder' }).result.effectiveDefense, 1000)
 // 在「啮咬」生效时，简本人的直伤与全队强击各享受一次无视防御。

@@ -241,9 +241,7 @@ function emitCount(event: Event) {
       <span v-if="mult" class="sf-mult" :title="mult">{{ mult }}</span>
       <template v-if="count != null">
         <span v-if="!compact" class="sf-mult-label">次数</span>
-        <slot v-if="$slots.group" name="group" />
         <input
-          v-else
           class="sf-count"
           type="number"
           min="0"
@@ -255,6 +253,7 @@ function emitCount(event: Event) {
           @click.stop
           @input="emitCount"
         />
+        <slot v-if="$slots.group" name="group" />
         <label class="sf-stagger" draggable="false" @click.stop>
           <input
             type="checkbox"

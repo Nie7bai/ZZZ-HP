@@ -131,3 +131,17 @@ export function formatBuffRichHtml(raw: string | null | undefined): string {
 export function buffElementCssColor(element: string): string | null {
   return BUFF_ELEMENT_CSS_COLORS[element] ?? null
 }
+
+/**
+ * 说明文本分段：按换行与句号拆分，与危局 buff 文本同口径。
+ * 含 `<color=...>` 标签时整段保留，避免把标签拆成两半。
+ */
+export function splitBuffNoteParagraphs(text: string | null | undefined): string[] {
+  const source = String(text ?? '').trim()
+  if (!source) return []
+  if (source.includes('<color=')) return [source]
+  return source
+    .split(/\n+|(?<=。)(?![」』】])/u)
+    .map((part) => part.trim())
+    .filter(Boolean)
+}

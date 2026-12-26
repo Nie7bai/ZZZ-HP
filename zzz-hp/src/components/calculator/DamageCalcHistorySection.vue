@@ -1,9 +1,16 @@
 <script setup lang="ts">
 import InfoTip from '@/components/common/InfoTip.vue'
+import SchemeLegacyUpgradeDialog from '@/components/calculator/SchemeLegacyUpgradeDialog.vue'
 import SchemeTeamDetails from '@/components/calculator/SchemeTeamDetails.vue'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
-import { chooseV6Flow, convertV6File, exportV6Original, previewV6Upgrade } from '@/utils/calculatorV6Upgrade'
-import { downloadOriginalArchive, downloadArchiveJson } from '@/utils/calculatorStorageMigration'
+import { chooseV6Flow, convertV6File, previewV6Upgrade } from '@/utils/calculatorV6Upgrade'
+import {
+  detectLegacyArchiveSources,
+  downloadArchiveJson,
+  exportOriginalArchive,
+  markLegacyAutoUpgradeDone,
+} from '@/utils/calculatorStorageMigration'
+import { convertLegacySchemeInput } from '@shared/legacySchemeConversion.js'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { AgentBuffDoc, DriveDiscBuffDoc, WengineBuffDoc } from '@/types/calculator'
 import { summarizeSchemeTeam } from '@/utils/schemeTeamSummary'
@@ -103,20 +110,24 @@ const emit = defineEmits<{
 const importMode = ref<'replace' | 'merge'>('replace')
 /** 导出 / 导入 / 共用方案同一时段只跑一个，按钮真的开始后才置忙并防重复 */
 const packBusy = ref(false)
-const v6FileInput = ref<HTMLInputElement | null>(null)
+const legacyDialogOpen = ref(false)
+const legacyArchiveStatus = ref<{ hasV6: boolean; hasLegacy: boolean; legacySource: string } | null>(null)
 async function withUpgradeStatus(run: () => Promise<void>) {
   if (packBusy.value) return
   packBusy.value = true
   try { await run() }
-  catch (error) { reportAction('v6 操作未完成，原件未修改。' + String(error)) }
+  catch (error) { reportAction('旧版操作未完成，原件未修改。' + String(error)) }
   finally { packBusy.value = false }
 }
 
-function takeV6Original() {
-  return withUpgradeStatus(async () => {
-    downloadArchiveJson(await exportV6Original(), 'zzz-hp-v6-originals')
-    reportAction('v6 原件已生成，请核对浏览器下载记录。')
-  })
+async function openLegacyDialog() {
+  legacyDialogOpen.value = true
+  legacyArchiveStatus.value = null
+  try {
+    legacyArchiveStatus.value = await detectLegacyArchiveSources()
+  } catch {
+    legacyArchiveStatus.value = { hasV6: false, hasLegacy: false, legacySource: '' }
+  }
 }
 
 function upgradePresets() {
@@ -133,42 +144,103 @@ function upgradeV6Browser() {
       ? '已有本机数据，将合并方案并保留本机草稿和当前项。'
       : '本机库为空，将恢复方案、当前项及可用的工作草稿。'
     confirmAlways({
-      title: '升级浏览器 v6 方案库',
-      message: '请先确认已下载 v6 原件。待处理 ' + upgrade.count + ' 份。' + action +
+      title: '升级浏览器旧方案库',
+      message: '已下载 v6 原件备份。待处理 ' + upgrade.count + ' 份。' + action +
         '确认后请刷新页面读取新版库。' + upgrade.notices.join('；'),
       confirmText: '已备份，确认升级',
       importPreview: true,
     }, () => withUpgradeStatus(async () => {
       const report = await upgrade.commit()
+      if (!report.errors.length) markLegacyAutoUpgradeDone('v6')
       reportAction(formatImportResult(report) + '。请刷新页面读取升级后的方案和草稿。')
     }))
   })
 }
 
-function upgradeV6File(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
+/** 手动把浏览器里更早的旧版原件转换成 v7 合并进新版库（先下载原件备份） */
+function upgradeLegacyBrowserArchive() {
   return withUpgradeStatus(async () => {
-    const { converted, notices } = convertV6File(JSON.parse(await file.text()), upgradePresets().presetSkills, chooseV6Flow)
-    const json = JSON.stringify(converted, null, 2)
-    const preview = await props.previewImport(json, 'replace')
-    if (preview.errors.length) throw new Error([...notices, ...preview.errors].join('；'))
-    downloadArchiveJson(json, 'zzz-hp-schemes-v' + converted.version)
-    reportAction('已另存新版方案副本，本机库未修改。' + [...notices, ...preview.notices].join('；'))
+    const status = await detectLegacyArchiveSources()
+    if (!status.hasLegacy) throw new Error('未检测到更早的旧版浏览器原件')
+    const archiveJson = await exportOriginalArchive()
+    downloadArchiveJson(archiveJson, 'zzz-hp-originals')
+    const store = useCalculatorBuffStore()
+    const conversion = convertLegacySchemeInput(JSON.parse(archiveJson), {
+      presetSkills: store.presetSkills,
+      presetGroups: store.presetSkillGroups,
+      presetAgents: props.agents.map((agent) => ({ id: agent.id, profession: agent.profession })),
+    })
+    if (conversion.error) throw new Error(conversion.error)
+    if (!conversion.converted || !conversion.pack) throw new Error('旧版原件里没有可转换的方案库记录')
+    const json = JSON.stringify(conversion.pack)
+    const preview = await props.previewImport(json, 'merge')
+    if (preview.errors.length) throw new Error([...conversion.notices, ...preview.errors].join('；'))
+    const notices = [...conversion.notices, ...preview.notices]
+    confirmAlways({
+      title: '升级浏览器旧版方案库',
+      message: '已下载旧版原件备份。将把浏览器里的旧方案转换后合并进新版库，已有方案保留。' +
+        (notices.length ? '\n' + notices.join('\n') : ''),
+      confirmText: '确认升级',
+      importPreview: true,
+    }, () => { void withUpgradeStatus(async () => {
+      const outcome = await props.importSchemePack({ json, mode: 'merge', expected: preview.expected })
+      applyPackOutcome(outcome, 'import')
+      if (outcome.ok && !outcome.conflict) {
+        markLegacyAutoUpgradeDone('legacy')
+        await reloadCatalogSnapshot()
+      }
+    }) })
   })
 }
 
-async function requestOriginalArchive() {
-  if (packBusy.value) return
-  packBusy.value = true
-  try {
-    await downloadOriginalArchive()
-    reportAction('旧档原件已生成，请查看浏览器下载记录。')
-  } catch (err) {
-    reportAction('无法取回旧档：' + (err instanceof Error ? err.message : String(err)))
-  } finally { packBusy.value = false }
+function upgradeBrowserLegacy() {
+  const status = legacyArchiveStatus.value
+  if (!status) return
+  legacyDialogOpen.value = false
+  if (status.hasV6) {
+    void upgradeV6Browser()
+    return
+  }
+  if (status.hasLegacy) {
+    void upgradeLegacyBrowserArchive()
+    return
+  }
+  reportAction('未检测到浏览器里的旧方案库。')
+}
+
+/** 旧版文件统一入口：v6 文件先转 v7，旧版包 / 原件交给导入转换，再按合并导入 */
+function upgradeLegacyFile(file: File) {
+  legacyDialogOpen.value = false
+  return withUpgradeStatus(async () => {
+    const text = await file.text()
+    let json = text
+    let convertedNotices: string[] = []
+    try {
+      const parsed = JSON.parse(text)
+      if (parsed?.type === 'zzz-hp-schemes' && Number(parsed.version) === 6) {
+        const result = convertV6File(parsed, upgradePresets().presetSkills, chooseV6Flow)
+        json = JSON.stringify(result.converted)
+        convertedNotices = result.notices
+      }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
+      if (!(error instanceof SyntaxError)) throw error
+    }
+    const preview = await props.previewImport(json, 'merge')
+    const notices = [...convertedNotices, ...preview.notices]
+    if (preview.errors.length) throw new Error([...notices, ...preview.errors].join('；'))
+    confirmAlways({
+      title: '导入旧版文件',
+      message: `将把「${file.name}」转换后合并进新版库（不删除已有方案）。` +
+        (notices.length ? '\n' + notices.join('\n') : ''),
+      confirmText: '合并导入',
+      importPreview: true,
+    }, () => { void withUpgradeStatus(async () => {
+      const outcome = await props.importSchemePack({ json, mode: 'merge', expected: preview.expected })
+      applyPackOutcome(outcome, 'import')
+      if (outcome.ok && !outcome.conflict) await reloadCatalogSnapshot()
+    }) })
+  })
 }
 
 // ============ 2次确认锁 + 自定义弹窗（替代浏览器原生 confirm / prompt） ============
@@ -1704,15 +1776,8 @@ defineExpose({
           <details ref="toolbarMenu" class="scheme-toolbar-menu">
             <summary class="save-btn">更多</summary>
             <div class="scheme-toolbar-menu-panel">
-              <button v-if="!manageMode" type="button" class="save-btn" :disabled="saving"
-                @click="toolbarMenu?.removeAttribute('open'); requestOriginalArchive()">取回旧版原件</button>
               <button type="button" class="save-btn" :disabled="packBusy"
-                @click="toolbarMenu?.removeAttribute('open'); takeV6Original()">取回 v6 原件</button>
-              <button type="button" class="save-btn" :disabled="packBusy"
-                @click="toolbarMenu?.removeAttribute('open'); upgradeV6Browser()">升级浏览器 v6 方案库</button>
-              <input ref="v6FileInput" type="file" hidden accept=".json,application/json" @change="upgradeV6File" />
-              <button type="button" class="save-btn" :disabled="packBusy"
-                @click="toolbarMenu?.removeAttribute('open'); v6FileInput?.click()">转换 v6 文件副本</button>
+                @click="toolbarMenu?.removeAttribute('open'); openLegacyDialog()">旧版方案升级…</button>
               <template v-if="arcadeManaging">
                 <button type="button" class="save-btn" :disabled="packBusy || !selectedItems.length" @click="toolbarMenu?.removeAttribute('open'); exportSelected()">导出所选</button>
                 <button type="button" class="save-btn batch-bdel" :disabled="!selectedItems.length" @click="toolbarMenu?.removeAttribute('open'); batchDelete()">删除所选</button>
@@ -2081,6 +2146,15 @@ defineExpose({
       </div>
     </div>
   </Teleport>
+  <SchemeLegacyUpgradeDialog
+    :open="legacyDialogOpen"
+    :arcade="arcade"
+    :busy="packBusy"
+    :status="legacyArchiveStatus"
+    @close="legacyDialogOpen = false"
+    @upgrade-browser="upgradeBrowserLegacy"
+    @pick-file="upgradeLegacyFile"
+  />
 </template>
 
 <style scoped>

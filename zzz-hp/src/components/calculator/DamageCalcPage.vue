@@ -144,6 +144,7 @@ import { isEffectEnabled } from '@/utils/buffEffect'
 import { isEnvironmentBuffSourceKey } from '@/utils/buffEffect'
 import { buildDefaultBuffSelection, collectAllBuffEffects, excludeExtraGainEntries, createEmptyMultiSlotBuffSelection, getBuffEffectEnabled, mergeDefaultBuffSelectionIntoMulti, resolveLoadoutSelection, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, slotHasPanelConvertEffect, syncTeamProfessionAutoEnabled, toTeammateView, type MultiSlotBuffSelection, type ConvertResolveInputs, type ResolvedEffectParameters, type BuffSelectionState } from '@/utils/panelBuffCalc'
 import { computeExternalPanelFromTeamSlot, restoreAffixPanelPrecision } from '@/utils/affixPanelCalc'
+import { withBaseSharpenForDisplay } from '@/utils/teamPanelPreview'
 import { MULTI_SLOT_BUFF_SELECTION_KEY } from '@/utils/presetBuffScope'
 import {
   applySchemeEnvironmentBuffChecks,
@@ -1143,6 +1144,13 @@ const combatBuffBreakdown = computed(() => {
   return panelCalcSectionRef.value?.panelBreakdown ?? null
 })
 
+const showZeroBuffTotals = ref(false)
+const visibleBuffTotalFields = computed(() => {
+  const mods = combatBuffBreakdown.value?.totalMods
+  if (!mods) return []
+  return BUFF_STAT_FIELDS.filter((field) => showZeroBuffTotals.value || mods[field.key] !== 0)
+})
+
 const activeSlotData = computed(() => teamSlots[activeSlot.value]!)
 const activeAgent = computed(() =>
   agents.value.find((item) => item.id === activeSlotData.value.agentId),
@@ -1804,6 +1812,7 @@ const stickySlotPanelPreviews = computed(() => {
   return teamSlots.map((slot) => {
     if (!slot.agentId) return null
     const saved = activeSlotPanels.value[slot.agentId]
+    const agent = agents.value.find((item) => item.id === slot.agentId)
     const external =
       saved ??
       computeExternalPanelFromTeamSlot({
@@ -1812,7 +1821,10 @@ const stickySlotPanelPreviews = computed(() => {
         wengines: wengines.value,
         driveDiscs: driveDiscs.value,
       })
-    return { external, final: null as PanelStats | null }
+    return {
+      external: withBaseSharpenForDisplay(external, agent?.profession, agent?.basePanel.sharpenCritDmgBonus),
+      final: null as PanelStats | null,
+    }
   })
 })
 
@@ -2915,7 +2927,12 @@ async function retrySchemeSaveConflict(): Promise<SchemeSaveOutcome> {
 /** 导入 / 共用方案时用于识别预设自建组，交给数据层保持既有重映射口径 */
 function presetsForPack() {
   if (!calculatorBuffStore.skillTargetCatalogReady) throw new Error('招式目录尚未核实，请重新加载后再导入')
-  return { presetGroups: calculatorBuffStore.presetSkillGroups, presetSkills: calculatorBuffStore.presetSkills }
+  return {
+    presetGroups: calculatorBuffStore.presetSkillGroups,
+    presetSkills: calculatorBuffStore.presetSkills,
+    presetAgents: agents.value.map((agent) => ({ id: agent.id, profession: agent.profession })),
+    convertLegacy: true,
+  }
 }
 
 /** 页面所见版本：目录快照版本 + 最近一次成功落盘的草稿版本 */
@@ -3787,12 +3804,16 @@ defineExpose({ scrollToSection })
       </template>
       <template #summary>
         <template v-if="combatBuffBreakdown">
-          <ul class="bc-totals">
-            <li v-for="field in BUFF_STAT_FIELDS" :key="field.key">
+          <label class="buff-zero-toggle">
+            <input v-model="showZeroBuffTotals" type="checkbox" />显示为 0 的项
+          </label>
+          <ul v-if="visibleBuffTotalFields.length" class="bc-totals">
+            <li v-for="field in visibleBuffTotalFields" :key="field.key">
               <span>{{ buffStatFieldLabel(field) }}</span>
               <strong>{{ formatCalcDecimal(combatBuffBreakdown.totalMods[field.key]) }}</strong>
             </li>
           </ul>
+          <p v-else class="buff-zero-empty">当前没有非 0 的增益数值</p>
           <BuffModSourcesDisplay arcade :sources="combatBuffBreakdown.sources" />
         </template>
         <p v-else class="bc-empty">当前角色暂无增益汇总</p>
@@ -3825,12 +3846,16 @@ defineExpose({ scrollToSection })
 
       <details v-if="combatBuffBreakdown" class="buff-breakdown">
         <summary>查看局内增益汇总数值</summary>
-        <ul class="mods-summary">
-          <li v-for="field in BUFF_STAT_FIELDS" :key="field.key">
+        <label class="buff-zero-toggle">
+          <input v-model="showZeroBuffTotals" type="checkbox" />显示为 0 的项
+        </label>
+        <ul v-if="visibleBuffTotalFields.length" class="mods-summary">
+          <li v-for="field in visibleBuffTotalFields" :key="field.key">
             <span>{{ buffStatFieldLabel(field) }}</span>
             <strong>{{ combatBuffBreakdown.totalMods[field.key] }}</strong>
           </li>
         </ul>
+        <p v-else class="buff-zero-empty">当前没有非 0 的增益数值</p>
         <BuffModSourcesDisplay
           :sources="combatBuffBreakdown.sources"
         />
@@ -4311,6 +4336,29 @@ defineExpose({ scrollToSection })
   cursor: pointer;
   color: #d5dae4;
   font-size: 0.86rem;
+}
+
+.buff-zero-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.bc-summary-dialog .buff-zero-toggle {
+  margin-bottom: 0.5rem;
+}
+
+.combat-buff-section .buff-zero-toggle {
+  margin-top: 0.55rem;
+  color: #aeb6c6;
+}
+
+.buff-zero-empty {
+  margin: 0.55rem 0 0;
+  font-size: 0.8rem;
+  color: #8b93a3;
 }
 
 .combat-buff-section .mods-summary {
