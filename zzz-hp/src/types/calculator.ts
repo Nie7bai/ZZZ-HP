@@ -479,6 +479,7 @@ export interface BuffEffect {
    * 直到保存有效目标或明确保存「不限招式」。
    */
   skillTargetsPendingReview?: true
+  pendingCustomSkillRefs?: { skillId: string; fingerprint: string }[]
   /** 属性限定（属性增伤/属性异常增伤/抗性穿透等）；可多选 */
   elementFilter?: 'all' | string[]
   kind: BuffEffectKind

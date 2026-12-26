@@ -1,4 +1,5 @@
 import { isSkillCloneSource, inheritSkillDefinition, isSkillDamageType, resolveSkillDamageFormula } from './skillDefinition.js'
+import { definitionId, skillReferenceId, skillDefinitionFingerprint } from './personalSkill.js'
 import { containsRetiredSkillData } from './skillTargets.js'
 import { AGENT_ELEMENTS } from './agentElements.js'
 
@@ -184,15 +185,7 @@ export function normalizeSingleFlow(slots) {
   return normalized
 }
 
-/** 只整理招式引用。准备项和事件的自身编号是原样匹配的，隔离原文不经过这里。 */
-export function skillReferenceId(value) {
-  return typeof value === 'string' ? value.trim() : ''
-}
-
-// 旧定义及组成员允许安全整数。普通事件与准备项自身的编号仍遵守字符串契约。
-export function definitionId(value) {
-  return Number.isSafeInteger(value) ? String(value) : skillReferenceId(value)
-}
+export { definitionId, skillReferenceId }
 
 export const groupMemberSkillId = definitionId
 
@@ -325,7 +318,7 @@ export function buildSkillDirectory(presets, customs, blocked = new Set()) {
     const unavailableReason = issues.get(id)
     return unavailableReason ? { unavailableReason } : available.get(id) ?? null
   }
-  return { records, available, relation, issues, lookup }
+  return { records, available, relation, issues, lookup, isPreset: id => sources.has(id) }
 }
 
 export function resolveSkillReference(item, findSkill, agentId = '') {
@@ -427,33 +420,90 @@ export function inspectSchemeFlows(entry, directory) {
     : { ...config, flowVariants: {activeId, variants} }
   const reason = reports.filter(row => row.reason).map(row => row.reason).join('；')
   const privateTargets = []
-  if (entry.panelState) projected.panelState = reviewGainTargets(entry.panelState, directory, notices, privateTargets)
+  const targetNotices = []
+  if (entry.panelState) projected.panelState = reviewGainTargets(entry.panelState, directory, targetNotices, privateTargets)
+  notices.push(...targetNotices)
   const blockingReason = privateTargets.join('；') || (activeId ? '' : reason || '当前流程编号无效，请先选择可用流程')
   // 草稿保留仍可修正的引用。对外交换时才把缺少必需依赖的套隔离。
   const editableArchive = { ...archive, variants: variants.map((variant, i) =>
     variant.kind === 'isolated' ? archive.variants[i] : variant) }
-  return { reports, spare, notices, healthy, entry: projected, editableArchive, activeId, reason, blockingReason }
+  return { reports, spare, notices, targetNotices, healthy, entry: projected, editableArchive, activeId, reason, blockingReason }
 }
 
-// 在来源目录中确定绑定，之后合并到本地时不得用同号招式补齐缺失目标。
-export function reviewGainTargets(panel, directory, notices, privateTargets = []) {
+function concreteTargets(effect) {
+  return new Set(array(effect?.skillTargets).filter(t => t?.kind === 'skill')
+    .map(t => skillReferenceId(t.skillId)).filter(Boolean))
+}
+
+export function reservedSkillReferences(entries) {
+  const ids = new Set()
+  for (const entry of entries) {
+    for (const items of array(entry.preparation)) {
+      for (const item of array(items)) if (item.unboundReason) ids.add(skillReferenceId(item.skillId))
+    }
+    for (const gain of array(entry.panelState?.extraGains)) {
+      for (const effect of array(gain?.effects)) {
+        if (effect?.skillTargetsPendingReview) for (const id of concreteTargets(effect)) ids.add(id)
+      }
+    }
+  }
+  return ids
+}
+
+// 整条待补仍可有部分可追溯目标，不能据此恢复生效。
+export function boundTargetIds(effect) {
+  return effect?.skillTargetsPendingReview === true
+    ? new Set(array(effect.pendingCustomSkillRefs).map(ref => ref?.skillId).filter(Boolean))
+    : concreteTargets(effect)
+}
+
+export function reviewGainTargets(panel, directory, notices, blockers) {
   if (!Array.isArray(panel?.extraGains)) return panel
   const extraGains = panel.extraGains.map(gain => {
     if (!Array.isArray(gain?.effects)) return gain
     const effects = gain.effects.map(effect => {
-      if (effect?.skillTargetsPendingReview) return effect
-      let pending = false
-      for (const target of array(effect?.skillTargets)) {
-        if (target?.kind !== 'skill') continue
-        const id = skillReferenceId(target.skillId)
-        const owner = directory.records.get(id)?.ownerGroupId
-        if (owner) privateTargets.push('私有招式 ' + id + ' 属于组 ' + owner + '，不能独立用于增益')
-        else if (!directory.available.has(id)) {
-          notices.push('额外增益「' + (gain.name || gain.id) + '」招式 ' + id + ' 不可用，已标记待补')
-          pending = true
+      const ids = concreteTargets(effect)
+      if (effect?.skillTargetsPendingReview !== undefined && typeof effect.skillTargetsPendingReview !== 'boolean') {
+        blockers.push('额外增益待补标记无效 ' + (effect.id || gain.id))
+        return effect
+      }
+      const pending = effect?.skillTargetsPendingReview === true
+      const refs = effect?.pendingCustomSkillRefs
+      const previous = new Map()
+      if (refs !== undefined) {
+        if (!pending || !Array.isArray(refs) || refs.some(ref => {
+          if (!ids.has(ref?.skillId) || previous.has(ref.skillId) ||
+            typeof ref.fingerprint !== 'string' || !ref.fingerprint) return true
+          previous.set(ref.skillId, ref.fingerprint)
+          return false
+        })) {
+          blockers.push('额外增益待补招式记录无效 ' + (effect.id || gain.id))
+          return effect
         }
       }
-      return pending ? { ...effect, skillTargetsPendingReview: true } : effect
+      let missing = false
+      const customIds = []
+      for (const id of ids) {
+        if (pending && !previous.has(id)) continue
+        const owner = directory.records.get(id)?.ownerGroupId
+        if (owner) {
+          blockers.push('私有招式 ' + id + ' 属于组 ' + owner + '，不能独立用于增益')
+          continue
+        }
+        const skill = directory.available.get(id)
+        const custom = skill && !directory.isPreset(id)
+        if (!skill || (pending && (!custom || previous.get(id) !== skillDefinitionFingerprint(skill)))) {
+          notices.push('额外增益「' + (gain.name || gain.id) + '」招式 ' + id + ' 不可用，已标记待补')
+          missing = true
+        } else if (custom) customIds.push(id)
+      }
+      if (!missing) return effect
+      const next = { ...effect, skillTargetsPendingReview: true }
+      if (customIds.length) next.pendingCustomSkillRefs = customIds.map(skillId => ({
+        skillId, fingerprint: skillDefinitionFingerprint(directory.available.get(skillId)),
+      }))
+      else delete next.pendingCustomSkillRefs
+      return next
     })
     return { ...gain, effects }
   })
@@ -464,11 +514,8 @@ export function gainTargetSkillIds(gains, includePending = false) {
   const ids = new Set()
   for (const gain of array(gains)) {
     for (const effect of array(gain?.effects)) {
-      if (!includePending && effect?.skillTargetsPendingReview) continue
-      for (const target of array(effect?.skillTargets)) {
-        const id = skillReferenceId(target?.skillId)
-        if (target?.kind === 'skill' && id) ids.add(id)
-      }
+      if (!includePending && effect?.skillTargetsPendingReview === true) continue
+      for (const id of boundTargetIds(effect)) ids.add(id)
     }
   }
   return ids

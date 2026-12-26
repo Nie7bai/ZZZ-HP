@@ -8,7 +8,7 @@ import { getDefaultCalculatorStorage, type CalculatorStorage, type CalculatorV4B
 import { V6_DATABASE, readOriginalStores, serializeOriginalArchive } from './calculatorStorageMigration'
 import { previewSchemeImport, importDamageCalcHistoryIntoStorage } from './damageCalcHistory'
 import { stableJson } from '@shared/personalSkill.js'
-import { schemeStorageKey } from './schemePack'
+import { schemeStorageKey, rewriteScheme } from './schemePack'
 import type { SchemeQuarantineRecord } from './schemeQuarantine'
 
 export interface V6FlowChoice {
@@ -160,22 +160,29 @@ export async function previewV6Upgrade({
   const quarantine = source.quarantine.map(item => ({ ...item, id: 'v6:' + item.id }))
   const merge = Boolean(target.draft || target.currentSchemeId || target.schemeList.length ||
     Object.keys(target.directories).length || target.customSkills.length || target.customGroups.length || catalog.quarantinedSchemes.length)
+  let candidate
   if (merge && recovery) {
-    const { entry } = recovery
+    const { entry, clientKey, draft } = recovery
+    let key = entry.id
+    for (let suffix = 2; Object.hasOwn(converted.schemes, key); suffix++) key = schemeStorageKey(entry.folder, entry.name + '-' + suffix)
+    converted.schemes[key] = { ...entry, id: key, name: key.slice(key.lastIndexOf('/') + 1) }
     const previous = target.draft
     const linked = previous?.loadedSchemeId && target.store.schemes[previous.loadedSchemeId]
-    const sameBasis = recovery.clientKey ? linked && schemeStorageKey(linked.folder, linked.name) === recovery.clientKey
-      && stableJson({ ...linked, id: recovery.clientKey }) === stableJson(converted.schemes[recovery.clientKey]) : !linked
-    const sameDraft = sameBasis && previous && stableJson({ ...previous, loadedSchemeId: '', loadedSchemeRevision: undefined }) === stableJson(recovery.draft)
-    if (!sameDraft) {
-      let key = entry.id
-      for (let suffix = 2; Object.hasOwn(converted.schemes, key); suffix++) key = schemeStorageKey(entry.folder, entry.name + '-' + suffix)
-      converted.schemes[key] = { ...entry, id: key, name: key.slice(key.lastIndexOf('/') + 1) }
-      notices.push('源草稿作为「' + entry.folder + '/' + entry.name + '」合并，相同内容只保留一份。')
+    candidate = {
+      key,
+      matches(map: Record<string, string>) {
+        if (!previous) return false
+        if (clientKey) {
+          const basis = converted.schemes[clientKey]
+          if (!linked || !basis || schemeStorageKey(linked.folder, linked.name) !== clientKey ||
+            stableJson({ ...linked, id: clientKey }) !== stableJson(rewriteScheme(basis, map))) return false
+        } else if (previous.loadedSchemeId) return false
+        return stableJson({ ...previous, loadedSchemeId: '', loadedSchemeRevision: undefined }) === stableJson(rewriteScheme(draft, map))
+      },
     }
   }
   const json = JSON.stringify(converted)
-  const options = { storage, mode: merge ? 'merge' as const : 'replace' as const, presetSkills, presetGroups }
+  const options = { storage, recovery: candidate, mode: merge ? 'merge' as const : 'replace' as const, presetSkills, presetGroups }
   const preview = await previewSchemeImport(json, { ...options, expected: target })
   if (preview.errors.length) throw new Error([...notices, ...preview.errors].join('；'))
   notices.push(...preview.notices)
@@ -210,7 +217,7 @@ export async function previewV6Upgrade({
     return result
   }
   return {
-    backup: original.backup, merge, notices, count: Object.keys(converted.schemes).length,
+    backup: original.backup, merge, notices, count: Object.keys(converted.schemes).length - Number(!!preview.recoverySkipped),
     async commit() {
       if (await exportV6Original(factory) !== original.backup) throw new Error('v6 原库已变化，请重新取回并核对')
       const report = await importDamageCalcHistoryIntoStorage(json, { ...options, expected: preview.expected, transformBatch })

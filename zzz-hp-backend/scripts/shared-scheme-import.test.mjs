@@ -101,6 +101,15 @@ test('共用方案保留仅经额外 Buff 引用的完整自建招式依赖', ()
   const [row] = buildSharedSchemeRows(pack).rows
   assert.deepEqual(row.dependencies.customSkills, [customSkill])
   assert.match(JSON.stringify(row), /unavailable-id/)
+  const effect = row.payload.panelState.extraGains[0].effects[0]
+  assert.equal(effect.skillTargetsPendingReview, true)
+  assert.deepEqual(effect.pendingCustomSkillRefs.map(ref => ref.skillId), [id])
+  const stale = structuredClone(pack)
+  stale.schemes['/仅 Buff'].panelState.extraGains[0].effects = [effect]
+  stale.customSkills[0].baseMult = 777
+  const [again] = buildSharedSchemeRows(stale).rows
+  assert.deepEqual(again.dependencies.customSkills, [])
+  assert.equal(again.payload.panelState.extraGains[0].effects[0].skillTargetsPendingReview, true)
 })
 
 function spyOnImportTransaction(t, { failOnInsert = 0 } = {}) {

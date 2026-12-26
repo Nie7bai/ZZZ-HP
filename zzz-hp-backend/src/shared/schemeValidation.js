@@ -1,5 +1,5 @@
-import { invalidPrivateOwner, normalizePersonalSkill, personalSkillFingerprint, readOptionalCloneFields, stableJson } from './personalSkill.js'
-import { findRetiredSkillField, containsRetiredSkillData } from './skillTargets.js'
+import { invalidPrivateOwner, skillDefinitionFingerprint, stableJson } from './personalSkill.js'
+import { containsRetiredSkillData } from './skillTargets.js'
 import { definitionId, groupMemberCount, groupMemberSkillId, normalizeSchemeDefinitions } from './skillFlowArchive.js'
 import { validSlotDiscs, uniqueEquippedDiscs } from './driveDiscRules.js'
 
@@ -99,19 +99,6 @@ function collapseDefinitions(rows, fingerprint) {
   const items = rows && !conflicts.size && originalIndices.size < rows.length
     ? [...originalIndices.values()].map(index => rows[index]) : rows
   return { items, originalIndices, conflicts: [...conflicts] }
-}
-
-export function skillDefinitionFingerprint(row) {
-  // 不能先折叠掉一条待迁移定义，让发布校验的结果取决于输入顺序。
-  const original = () => stableJson({ multSource: null, ...row })
-  if (findRetiredSkillField(row)) return original()
-  // 旧直伤尚未转换，不能用当前默认值覆盖原始定义。
-  try {
-    const skill = normalizePersonalSkill(row, null, true)
-    return stableJson([personalSkillFingerprint(skill), skill.ownerGroupId ?? '', readOptionalCloneFields(row)])
-  } catch {
-    return original()
-  }
 }
 
 /** 预设招式只通过引用使用。包内允许携带预设组的等价副本。 */

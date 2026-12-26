@@ -152,6 +152,83 @@ for (const merge of [true,false]) for (const clear of [false,true]) {
   storage.close()
 }
 const checks = {
+  async '同批恢复目录已有相同内容时显示实际去向'() {
+    const factory = new IDBFactory()
+    await oldDatabase(factory)
+    const open = factory.open(V6_DATABASE)
+    await new Promise((ok, fail) => { open.onsuccess = ok; open.onerror = fail })
+    const tx = open.result.transaction(['directories', 'schemes', 'schemeList'], 'readwrite')
+    tx.objectStore('directories').add({ id: 'dest', parentId: 'root', name: 'v6 草稿恢复', createdAt: 1, order: 1 })
+    tx.objectStore('schemes').add({ id: 'copy', parentId: 'dest', revision: 1,
+      entry: { ...source, id: 'copy', name: '已恢复', bangbooRefine: 2 } })
+    tx.objectStore('schemeList').add({ id: 'copy', parentId: 'dest' })
+    await new Promise((ok, fail) => { tx.oncomplete = ok; tx.onabort = fail })
+    open.result.close()
+    const storage = createCalculatorStorage({ factory })
+    await seedCalculatorStorage(storage, { data: { store: {}, customSkills: [personal] } })
+    const preview = await previewV6Upgrade({ factory, storage, presetSkills: presets, presetGroups: [] })
+    await preview.commit()
+    assert.equal((await storage.readFullSnapshot()).schemeList.length, 2)
+    assert.match(preview.notices.join(' '), /复用.*已恢复/)
+    storage.close()
+  },
+  async '仅来源招式定义变化也要恢复独立草稿'() {
+    const factory = new IDBFactory()
+    await oldDatabase(factory, false, true)
+    const storage = createCalculatorStorage({ factory })
+    const options = { factory, storage, presetSkills: presets, presetGroups: [] }
+    await (await previewV6Upgrade(options)).commit()
+    const open = factory.open(V6_DATABASE)
+    await new Promise((ok, fail) => { open.onsuccess = ok; open.onerror = fail })
+    const tx = open.result.transaction('customSkills', 'readwrite')
+    tx.objectStore('customSkills').put({ ...personal, baseMult: 900 })
+    await new Promise((ok, fail) => { tx.oncomplete = ok; tx.onabort = fail })
+    open.result.close()
+    for (let i = 0; i < 2; i++) {
+      const preview = await previewV6Upgrade(options)
+      assert.equal(preview.count, 2)
+      await preview.commit()
+      storage.close()
+      const snapshot = await storage.readFullSnapshot()
+      const copies = Object.values(snapshot.store.schemes).filter(s => s.folder === '/v6 草稿恢复')
+      assert.equal(copies.length, 1)
+      const mult = s => snapshot.customSkills.find(skill => skill.id === s.slots[0].flow[0].skillId).baseMult
+      assert.equal(mult(snapshot.draft), 300)
+      assert.equal(mult(copies[0]), 900)
+    }
+    storage.close()
+  },
+  async '合并预检后仅修改本机草稿也拒绝旧决定'() {
+    const factory = new IDBFactory()
+    await oldDatabase(factory, false, true)
+    const storage = createCalculatorStorage({ factory })
+    const options = { factory, storage, presetSkills: presets, presetGroups: [] }
+    await (await previewV6Upgrade(options)).commit()
+    const stale = await previewV6Upgrade(options)
+    const snap = await storage.readFullSnapshot()
+    await storage.saveWorkingDraftV4({ expectedDraftRevision: snap.draftRevision, draft: { ...snap.draft, loadedSchemeId: '', savedAt: 123 } })
+    await assert.rejects(() => stale.commit(), /draft|草稿|冲突|版本/)
+    storage.close()
+  },
+  async '跨版本待补目标只保留来源确认的自建定义'() {
+    const { normalizeExtraGain } = await import('@/utils/extraBuffCalc')
+    const { effectTargetsSkill, setEffectSkillTargets } = await import('@/utils/buffEffect')
+    const effect = { id: 'e', stat: 'atkFlat', kind: 'fixed', value: 50,
+      skillTargets: ['a', personal.id, 'missing'].map(skillId => ({ kind: 'skill', skillId })) }
+    const gain = { id: 'g', name: '限定', applySlot: 'team', sourceSlot: 0, effects: [effect] }
+    const raw = { ...source, panelState: { extraGains: [gain] } }
+    const input = { ...pack, customSkills: [personal], schemes: { old: raw } }
+    const converted = convertV6File(input, presets.map(skill => ({ ...skill, source: undefined }))).converted
+    const card = normalizeExtraGain(converted.schemes.old.panelState.extraGains[0])
+    const actual = card.effects[0]
+    assert.deepEqual(actual.pendingCustomSkillRefs.map(ref => ref.skillId), [personal.id])
+    assert.equal(effectTargetsSkill(actual, { skillId: personal.id }), false)
+    actual.value++
+    assert.deepEqual(normalizeExtraGain(card).effects[0].pendingCustomSkillRefs, actual.pendingCustomSkillRefs)
+    setEffectSkillTargets(actual, [effect.skillTargets[1]])
+    assert.equal(actual.pendingCustomSkillRefs, undefined)
+    assert.equal(effectTargetsSkill(actual, { skillId: personal.id }), true)
+  },
   async targetBinding() {
     const { importDamageCalcHistoryIntoStorage, exportDamageCalcHistoryFromStorage } = await import('@/utils/damageCalcHistory')
     const { createEmptyBuffEffect, effectTargetsSkill } = await import('@/utils/buffEffect')

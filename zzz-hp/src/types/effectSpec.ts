@@ -42,6 +42,7 @@ export interface EffectConditions {
   skillTargets?: BuffSkillTarget[]
   /** 招式目标待补（Spec §2.2）：优先于残留目标 */
   skillTargetsPendingReview?: true
+  pendingCustomSkillRefs?: BuffEffect['pendingCustomSkillRefs']
   elementFilter?: 'all' | string[]
   applyProfession?: string | null
   teammateProfessions?: string[]

@@ -81,7 +81,11 @@ export function convertV6Entry(entry, { notices = [], directory, chooseFlow } = 
   if (!record(entry) || entry.preparation !== undefined ||
       (entry.slots !== undefined && entry.flowVariants !== undefined)) throw new Error('v6 方案结构冲突')
   const { slots, flowVariants, ...body } = entry
-  if (directory && body.panelState) body.panelState = reviewGainTargets(body.panelState, directory, notices)
+  if (directory && body.panelState) {
+    const blockers = []
+    body.panelState = reviewGainTargets(body.panelState, directory, notices, blockers)
+    if (blockers.length) throw new Error(blockers.join('；'))
+  }
   if (slots === undefined && flowVariants === undefined) return body
   const single = flowVariants === undefined
   const archive = single ? { activeId: 'initial', variants: [{ id: 'initial', kind: 'editable', name: '流程 1', slots }] } : flowVariants

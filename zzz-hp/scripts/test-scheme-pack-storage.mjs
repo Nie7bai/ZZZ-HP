@@ -884,5 +884,79 @@ console.log('')
   }
 }
 
+for (const pending of [false, true]) {
+  const storage = makeStorage()
+  await seed(storage, { customSkills: [skill('A', { baseMult: 777 }), skill('B')] })
+  const effect = { id: 'fx', kind: 'fixed', stat: 'atkFlat', value: 120,
+    skillTargets: ['A', 'B'].map(skillId => ({ kind: 'skill', skillId })),
+    ...(pending ? { skillTargetsPendingReview: true } : {}) }
+  const entry = scheme('混合', {
+    preparation: [[{ id: 'p', skillId: 'A', skillSource: 'custom' }]],
+    slots: [{ flow: [{ id: 'r', skillId: 'A', skillSource: 'custom', count: 1 }] }],
+    panelState: { extraGains: [{ id: 'gain', name: '混合', applySlot: 'team', sourceSlot: 0, effects: [effect] }] },
+  })
+  const file = pack({ schemes: { 's:/混合': entry }, customSkills: [skill('A', { baseMult: 300 })] })
+  const report = await importDamageCalcHistoryIntoStorage(file, { mode: 'merge', storage })
+  check('混合包可用', !report.errors.length, JSON.stringify(report))
+  storage.close()
+  const snapshot = await storage.readFullSnapshot()
+  const stored = byPath(snapshot, 's:/混合')
+  const id = snapshot.customSkills.find(s => s.baseMult === 300)?.id
+  const targets = s => s.panelState.extraGains[0].effects[0]
+  check('准备与流程同时换号', id && id !== 'A' && stored?.slots[0].flow[0].skillId === id &&
+    stored.preparation[0][0].skillId === id, JSON.stringify(stored))
+  const expected = pending ? 'A' : id
+  const matches = (e, first) => e.skillTargetsPendingReview && e.skillTargets[0].skillId === first && e.skillTargets[1].skillId === 'B'
+  check('混合目标仅换已确认项 pending=' + pending, matches(targets(stored), expected), JSON.stringify(targets(stored)))
+  const again = await exportDamageCalcHistoryFromStorage({ storage })
+  if (!pending) {
+    const conflict = makeStorage()
+    await seed(conflict, { customSkills: [skill('A', { baseMult: 777 })] })
+    const mixed = JSON.parse(file)
+    const original = mixed.schemes['s:/混合']
+    targets(original).skillTargets[1].skillId = id
+    for (const count of [1, 0]) {
+      const added = await importDamageCalcHistoryIntoStorage(JSON.stringify(mixed), { storage: conflict, mode: 'merge' })
+      const saved = byPath(await conflict.readFullSnapshot(), 's:/混合')
+      const [first, second] = targets(saved).skillTargets
+      check('新号不能占用未绑定的目标号', added.added === count && first.skillId !== id && second.skillId === id)
+    }
+    targets(original).skillTargetsPendingReview = 'true'
+    const before = await conflict.readFullSnapshot()
+    const invalid = await importDamageCalcHistoryIntoStorage(JSON.stringify(mixed), { storage: conflict, mode: 'merge' })
+    check('非布尔待补不能在导入后意外生效', invalid.errors.length && isDeepStrictEqual(before, await conflict.readFullSnapshot()))
+    conflict.close()
+    const shared = makeStorage()
+    await seed(shared, { customSkills: [skill('A', { baseMult: 777 }), skill('B')] })
+    const use = await useSharedSchemeIntoStorage({ version: 7, id: 'shared-mixed', name: entry.name,
+      folder: '', payload: entry, dependencies: { customSkills: JSON.parse(file).customSkills, skillGroups: [] } }, { storage: shared })
+    const used = await shared.readFullSnapshot()
+    check('共用方案与文件合并一致', use.loadedId && isDeepStrictEqual(targets(used.store.schemes[use.loadedId]), targets(stored)))
+    shared.close()
+    const tampered = structuredClone(stored)
+    targets(tampered).pendingCustomSkillRefs[0].skillId = 'outside'
+    const bad = await importDamageCalcHistoryIntoStorage(pack({ schemes: { bad: tampered }, customSkills: snapshot.customSkills }),
+      { storage, mode: 'replace' })
+    check('越界的待补记录不会替换本机方案', bad.errors.length && isDeepStrictEqual(snapshot, await storage.readFullSnapshot()))
+    const stale = structuredClone(stored)
+    const oldClient = await importDamageCalcHistoryIntoStorage(pack({ schemes: { stale },
+      customSkills: [skill(id, { baseMult: 999 })] }), { storage, mode: 'merge' })
+    const after = Object.values((await storage.readFullSnapshot()).store.schemes).find(e => e.id !== stored.id)
+    check('旧端只换了定义，残留目标不能跟着冒用者换号', !oldClient.errors.length && after &&
+      matches(targets(after), id) && !targets(after).pendingCustomSkillRefs)
+  }
+  const destination = makeStorage()
+  await seed(destination, { customSkills: [skill(id, { baseMult: 999 }), skill('A', { baseMult: 999 })] })
+  for (let i = 0; i < 2; i++) {
+    const retry = await importDamageCalcHistoryIntoStorage(again, { mode: 'merge', storage: destination })
+    check('再导入可重复', retry.added === 1 - i, JSON.stringify(retry))
+    const result = await destination.readFullSnapshot()
+    const next = result.customSkills.find(s => s.baseMult === 300)?.id
+    check('重开再碰撞，禁止冒用同号目标', next && next !== id && matches(targets(byPath(result, 's:/混合')), pending ? 'A' : next))
+  }
+  destination.close()
+  storage.close()
+}
+
 console.log(`结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exitCode = 1
