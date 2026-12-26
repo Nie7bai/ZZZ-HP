@@ -59,6 +59,9 @@ function scheme(id, folder, order, over = {}) {
     selectedBangbooId: 'none',
     bangbooRefine: 1,
     panelCalcMode: 'optimal',
+    customSkills: [
+      { id: 'skill-a', source: 'custom', name: '招式', damageType: 'normal', agentId: 'a', skillTypes: ['basic'], baseMult: 100, multiplierMode: 'fixed' },
+    ],
     panelState: { externalPanel: {}, enemyInput: {} },
     slots: [{ flow: [{ id: 'f1', skillId: 'skill-a', skillSource: 'custom', count: 1 }] }],
     folder,
@@ -86,7 +89,7 @@ async function makeMigratedStorage() {
   const databaseName = `zzz-hp-catalog-stale-test-${++dbSeq}`
   const storage = createCalculatorStorage({ factory, databaseName })
   await seedCalculatorStorage(storage, {
-    data: { store: seedStore, customSkills: [{ id: 'skill-a', source: 'custom', name: '招式', damageType: 'normal' }], loadedSchemeId: 's:/组A/方案一' },
+    data: { store: seedStore, loadedSchemeId: 's:/组A/方案一' },
   })
   return { factory, databaseName, storage }
 }

@@ -105,7 +105,7 @@ test('公共伤害模式的事件持有者和触发者都阻止角色改 ID', t 
 async function seedSharedSchemes(db, schemes, dependencies) {
   await db.query('CREATE TABLE ?? (id VARCHAR(64) PRIMARY KEY, dependencies JSON, payload JSON, format_version INT)', [SHARED_SCHEME_TABLE])
   for (const [id, payload] of Object.entries(schemes)) {
-    await db.query('INSERT INTO ?? (id,dependencies,payload,format_version) VALUES (?,?,?,6)',
+    await db.query('INSERT INTO ?? (id,dependencies,payload,format_version) VALUES (?,?,?,8)',
       [SHARED_SCHEME_TABLE, id, JSON.stringify(dependencies), JSON.stringify(payload)])
   }
   return async () => (await db.query('SELECT payload,dependencies FROM ?? ORDER BY id',[SHARED_SCHEME_TABLE]))[0]
@@ -116,15 +116,14 @@ const sharedSlot = ref => ({
   flow: [{ id: 'r', preparedId: 'p', count: 1 }],
 })
 const sharedEntry = { name: '预设', savedAt: 1, panelState: {}, teamSlots: [{ agentId: 'yixuan' }] }
-test('角色 ID 改名前检查共用方案队伍、招式、技能组和事件中的引用，不匹配普通文字', t => withUpgradeFixture(async db => {
+test('角色 ID 改名前检查共用方案队伍、内嵌招式和事件中的引用，不匹配普通文字', t => withUpgradeFixture(async db => {
   useTestConnection(t, db)
   for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) await upsertAgent({ id, name: id, profession: '强攻' }, null)
   const slot = sharedSlot({ skillId: 's' })
   Object.assign(slot.flow[0], { triggerAgentId: 'd', anomalyPowerAgentId: 'e' })
-  const read = await seedSharedSchemes(db, { A: { ...sharedEntry, name: 'f', teamSlots: [{ agentId: 'a' }],
+  const read = await seedSharedSchemes(db, { A: { ...sharedEntry, name: 'f', customSkills: [{ id: 's', agentId: 'b' }, { id: 't', agentId: 'c' }], teamSlots: [{ agentId: 'a' }],
     flowVariants: { activeId: 'v', variants: [{ id: 'v', kind: 'editable', slots: [slot] }] } } },
-  { customSkills: [{ id: 's', agentId: 'b', damageType: 'normal' }],
-    skillGroups: [{ id: 'g', agentId: 'c', members: [{ skillId: 's' }] }] })
+  {})
   const before = await read()
   for (const id of ['a', 'b', 'c', 'd', 'e']) {
     await assert.rejects(upsertAgent({ id: id+'2', name: id }, id), /共用方案.*引用.*ID/)
@@ -298,7 +297,10 @@ test('网页新建方案的毫秒排序值在合并、替换、预检和读取�
   const entry = { ...sharedEntry, id: 'local', order, savedAt: order + 1, slots: [{ prepared: [], flow: [] }] }
   const original = { type: 'zzz-hp-schemes', version: 6, dirs: {}, schemes: { local: entry }, customSkills: [], skillGroups: [] }
   await assert.rejects(importSharedSchemes(original), /版本 6/)
-  const pack = convertV6SchemePack(original)
+  const v7 = convertV6SchemePack(original)
+  await assert.rejects(importSharedSchemes(v7), /版本 7/)
+  const { convertV7SchemePack } = await import('../../src/shared/schemeV7Conversion.js')
+  const { pack } = convertV7SchemePack(v7, { presetSkills: [] })
   for (const mode of ['merge', 'replace']) {
     const result = await importSharedSchemes(pack, { mode })
     assert.equal(result.imported, 1)
@@ -307,16 +309,16 @@ test('网页新建方案的毫秒排序值在合并、替换、预检和读取�
     assert.equal(row.sortOrder, order)
     assert.equal(row.payload.order, order)
   }
-  const skill = { id: 'local-a', name: 'A', damageType: 'normal', multiplierMode: 'fixed', baseMult: 300 }
-  const effect = { id: 'e', skillTargets: [skill.id, 'missing'].map(skillId => ({ kind: 'skill', skillId })) }
-  pack.customSkills = [skill]
+  const skill = { source: 'custom', id: 'local-a', name: 'A', damageType: 'normal', multiplierMode: 'fixed', baseMult: 300 }
+  const effect = { id: 'e', skillTargets: [skill.id, 'missing'].map(skillId => ({ kind: 'skill', skillId, skillSource: 'custom' })) }
+  pack.schemes.local.customSkills = [skill]
   pack.schemes.local.panelState = { extraGains: [{ id: 'g', effects: [effect] }] }
   await importSharedSchemes(pack, { mode: 'replace' })
   const before = await listSharedSchemes()
   const saved = before[0].payload.panelState.extraGains[0].effects[0]
   assert.equal(saved.skillTargetsPendingReview, true)
   assert.deepEqual(saved.pendingCustomSkillRefs.map(ref => ref.skillId), [skill.id])
-  assert.equal(before[0].dependencies.customSkills[0].baseMult, 300)
+  assert.equal(before[0].payload.customSkills[0].baseMult, 300)
   await db.query(`CREATE TRIGGER fail_replace BEFORE INSERT ON ${SHARED_SCHEME_TABLE}
     FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'simulated import failure'`)
   await assert.rejects(importSharedSchemes(pack, { mode: 'replace' }), /simulated import failure/)

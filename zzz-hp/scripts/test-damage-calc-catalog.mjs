@@ -43,7 +43,6 @@ const {
 const {
   readCatalogSnapshot,
   readCatalogScheme,
-  findSchemeSkillReferences,
   listCatalogSchemes,
   listCatalogFolders,
   catalogExpectedFromSnapshot,
@@ -95,8 +94,12 @@ function scheme(id, folder, order, over = {}) {
     selectedBangbooId: 'none',
     bangbooRefine: 1,
     panelCalcMode: 'optimal',
+    customSkills: [
+      { id: 'skill-a', source: 'custom', name: '招式', damageType: 'normal', agentId: 'a', skillTypes: ['basic'], baseMult: 100, multiplierMode: 'fixed' },
+      { id: 'only-gain', source: 'custom', name: '增益目标', damageType: 'normal', agentId: 'a', skillTypes: ['basic'], baseMult: 100, multiplierMode: 'fixed' },
+    ],
     panelState: { externalPanel: {}, enemyInput: {}, extraGains: [
-      { id: 'gain', effects: [{ id: 'effect', skillTargets: [{ kind: 'skill', skillId: 'only-gain' }] }] },
+      { id: 'gain', effects: [{ id: 'effect', skillTargets: [{ kind: 'skill', skillId: 'only-gain', skillSource: 'custom' }] }] },
     ] },
     slots: [{ flow: [{ id: 'f1', skillId: 'skill-a', skillSource: 'custom', count: 1 }] }],
     folder,
@@ -120,21 +123,13 @@ const seedStore = {
   },
 }
 
-const catalogSkills = [{ id: 'only-gain', source: 'custom', name: '增益目标', damageType: 'normal' }, { id: 'skill-a', source: 'custom', name: '招式', damageType: 'normal' }]
-
-async function seedCatalogSkills(storage) {
-  await storage.commitSchemeIdentityBatchV4({
-    customSkills: { put: catalogSkills }, expected: await storage.readVersion(),
-  })
-}
-
 let dbSeq = 0
 async function makeMigratedStorage() {
   const factory = new IDBFactory()
   const databaseName = `zzz-hp-catalog-test-${++dbSeq}`
   const storage = createCalculatorStorage({ factory, databaseName })
   await seedCalculatorStorage(storage, {
-    data: { store: seedStore, customSkills: catalogSkills, loadedSchemeId: 's:/组A/方案一' },
+    data: { store: seedStore, loadedSchemeId: 's:/组A/方案一' },
   })
   const ids = Object.fromEntries((await storage.readSchemeList()).map(row => [row.name, row.id]))
   return { factory, databaseName, storage, ids }
@@ -183,13 +178,15 @@ console.log('[1] 轻量目录快照与按 ID 读取范围')
   check('按 ID 读取正文只读一条记录', bodyReads === 1)
   check('按 ID 读到的正文完整', !!body?.entry.panelState && Array.isArray(body.entry.slots))
 
-  check('仅由增益引用时仍能定位方案', (await findSchemeSkillReferences('only-gain', storage)).length === 4)
-  const references = await findSchemeSkillReferences('skill-a', storage)
-  check('引用查询按 flow[].skillId 命中四份方案', references.length === 4)
-  check(
-    '引用查询返回方案与出招行',
-    references.some((item) => item.schemeId === ids.方案一 && item.referenceIds.includes('f1')),
-  )
+  const entries = await Promise.all(snapshot.schemeList.map(async row => (await readCatalogScheme(row.id, storage)).entry))
+  check('仅由增益引用的定义随四份方案各自保存', entries.length === 4 && entries.every(entry => {
+    const target = entry.panelState.extraGains[0].effects[0].skillTargets[0]
+    return target.skillSource === 'custom' && target.skillId === 'only-gain' && entry.customSkills.some(skill => skill.id === target.skillId)
+  }))
+  check('四份方案的出招行各自引用本份招式', entries.length === 4 && entries.every(entry => {
+    const row = entry.slots[0].flow[0]
+    return row.id === 'f1' && row.skillId === 'skill-a' && entry.customSkills.some(skill => skill.id === row.skillId)
+  }))
 }
 
 console.log('[2] 列表与目录排序语义')
@@ -440,7 +437,6 @@ console.log('[12] 新建核对 revision=0 与同 ID 设当前项的显式预期'
   const identity = createCalculatorStorage({
     factory: new IDBFactory(), databaseName: 'catalog-current-v4',
   })
-  await seedCatalogSkills(identity)
   const created = await identity.createSchemeV4({ entry: scheme('', '', 0, { name: '当前' }), makeCurrent: true })
   const id = created.entry.id
   const oldDraft = await identity.readWorkingDraft()
@@ -511,7 +507,6 @@ console.log('[R4] v4 目录操作保留 UUID；只在真实删除时原子解绑
   const storage = createCalculatorStorage({ factory, databaseName })
   const otherTab = createCalculatorStorage({ factory, databaseName })
   for (const path of ['/组A', '/组A/子', '/组B']) await createCatalogFolder({ storage, path })
-  await seedCatalogSkills(storage)
   const first = await storage.createSchemeV4({ entry: scheme('s:/组A/方案一', '/组A', 0), makeCurrent: true })
   const source = await storage.createSchemeV4({ entry: scheme('s:/组A/子/方案三', '/组A/子', 0) })
   const id = source.entry.id

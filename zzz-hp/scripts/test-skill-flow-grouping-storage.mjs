@@ -1,3 +1,4 @@
+import { SCHEME_PACK_VERSION } from '../src/types/damageCalcHistory.ts'
 import { exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage, useSharedSchemeIntoStorage } from '../src/utils/damageCalcHistory.ts'
 import { duplicateFlowSlots } from '../src/utils/skillFlowVariants.ts'
 import assert from 'node:assert/strict'
@@ -9,9 +10,9 @@ const prepared = [{ id: 'p', skillId: 'own', skillSource: 'custom', alias: '招�
 const row = (id, extra = {}) => ({ id, count: 1, skillId: 'own', skillSource: 'custom', staggerPhase: 'normal', ...extra })
 const variant = (id, flow) => ({ kind: 'editable', name: '流程' + id, id,
   slots: [{ flow }] })
-const base = { preparation: [prepared], id: 's:/示例', name: '示例', order: 1, folder: '', teamSlots: [{ agentId: 'agent' }], panelState: {}, savedAt: 1 }
-const pack = (item, extra = {}) => JSON.stringify({ type: 'zzz-hp-schemes', version: 7, dirs: {},
-  schemes: { [item.id]: item }, customSkills: [skill], ...extra })
+const base = { customSkills: [skill], preparation: [prepared], id: 's:/示例', name: '示例', order: 1, folder: '', teamSlots: [{ agentId: 'agent' }], panelState: {}, savedAt: 1 }
+const pack = (item, extra = {}) => JSON.stringify({ type: 'zzz-hp-schemes', version: SCHEME_PACK_VERSION, dirs: {},
+  schemes: { [item.id]: item }, ...extra })
 const storageFactory = () => {
   const factory = new IDBFactory()
   return () => createCalculatorStorage({ factory, databaseName: 'grouping' })
@@ -29,7 +30,6 @@ const left = open()
 const right = open()
 const entry = { ...base, teamSlots:[{agentId:'agent'},{agentId:'teammate'}], flowVariants: ungrouped }
 const draft = { ...entry, loadedSchemeId:'' }
-await left.commitSchemeIdentityBatchV4({ customSkills:{put:[skill]}, expected:await left.readVersion() })
 const {entry:{id:schemeId}}=await left.createSchemeV4({entry,makeCurrent:true})
 await left.saveWorkingDraftV4({draft:{...draft,loadedSchemeId:schemeId}, expectedDraftRevision:0})
 const basis = await left.readRestoreSnapshot()
@@ -61,7 +61,7 @@ for (const mode of ['merge', 'replace', 'shared']) {
   const reopen = storageFactory()
   const storage = reopen()
   const report = mode === 'shared'
-    ? await useSharedSchemeIntoStorage({ version:7,dependencies:{customSkills:[skill]},id: 'shared', name: '另存', payload: checked.scheme }, { storage })
+    ? await useSharedSchemeIntoStorage({ version: SCHEME_PACK_VERSION,dependencies: {},id: 'shared', name: '另存', payload: checked.scheme }, { storage })
     : await importDamageCalcHistoryIntoStorage(exported, { mode, storage })
   assert.deepEqual(report.errors, [])
   storage.close()
@@ -77,7 +77,7 @@ for (const invalid of [b, missingRowId, variant('X', [row('x', { editorGroupId: 
   const payload = { ...base, slots: invalid.slots }
   const storage = open()
   const replaced = await importDamageCalcHistoryIntoStorage(pack(payload), { mode: 'replace', storage })
-  const shared = await useSharedSchemeIntoStorage({ version:7,dependencies:{customSkills:[skill]},id: 'bad', name: base.name, payload }, { storage })
+  const shared = await useSharedSchemeIntoStorage({ version: SCHEME_PACK_VERSION,dependencies: {},id: 'bad', name: base.name, payload }, { storage })
   for (const report of [replaced, shared]) {
     assert.equal(report.added, 0)
     assert.match(report.errors.join(), /旧技能组|分组|行号|不兼容|旧成员/)

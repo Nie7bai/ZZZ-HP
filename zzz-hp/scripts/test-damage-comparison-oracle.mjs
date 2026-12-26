@@ -223,8 +223,8 @@ async function restorePanel(panelSources, discs = [], original = originalSlot) {
   const factory = new IDBFactory()
   const storage = createCalculatorStorage({ factory })
   const pack = buildDamageCalcHistoryPack({
-    store: { schemes: { [entry.id]: entry }, dirs: {} }, currentSchemeId: entry.id,
-    customSkills: [fixture.skill], customGroups: [],
+    store: { schemes: { [entry.id]: { ...entry, customSkills: [fixture.skill] } }, dirs: {} }, currentSchemeId: entry.id,
+
   })
   const report = await importDamageCalcHistoryIntoStorage(JSON.stringify(pack), { mode: 'merge', storage })
   storage.close()

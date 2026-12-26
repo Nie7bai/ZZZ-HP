@@ -1,8 +1,7 @@
-import { buildSkillDirectory, inspectSchemeFlows, gainTargetSkillIds } from '@shared/skillFlowArchive.js'
-import { retiredExecutionField, selectionStructureIssue, INCOMPATIBLE_SCHEME } from '@shared/schemeValidation.js'
+import { inspectLocalScheme, localSkillDefinitions, retiredExecutionField, selectionStructureIssue, INCOMPATIBLE_SCHEME } from '@shared/schemeValidation.js'
 import { SCHEME_PACK_VERSION, schemeVersionIssue } from '@shared/schemeValidation.js'
 import { requireSkillDamageType } from '@shared/skillDefinition.js'
-import { allEditableSchemeSlots, inspectStoredFlows, normalizeStoredFlows } from './skillFlowVariants'
+import { inspectStoredFlows, normalizeStoredFlows } from './skillFlowVariants'
 /**
  * 计算页共享 IndexedDB 存档模块（P2）
  *
@@ -21,7 +20,7 @@ import { allEditableSchemeSlots, inspectStoredFlows, normalizeStoredFlows } from
  * - 写入接口在事务内先核对预期版本，不一致抛 `StorageVersionConflictError`（携带 actual），
  *   检查通过后才写入，失败整体回滚。
  */
-import type { Skill, SkillGroup } from '@/types/calculator'
+import type { Skill } from '@/types/calculator'
 import type {
   DamageCalcHistoryEntry,
   DamageCalcWorkingDraft,
@@ -53,10 +52,6 @@ export const CALCULATOR_STORAGE_SCHEMA = {
     draft: { keyPath: 'part' },
     /** 全局元数据：完成标记、当前方案、整库版本 */
     meta: { keyPath: 'key' },
-    /** 自建招式，按招式 ID 存 */
-    customSkills: { keyPath: 'id' },
-    /** 自建技能组，按组 ID 存 */
-    customGroups: { keyPath: 'id' },
   },
 } as const
 
@@ -65,8 +60,6 @@ const ALL_STORAGE_STORES = Object.keys(CALCULATOR_STORAGE_SCHEMA.stores) as Stor
 
 const META_STORE_REVISION = 'storeRevision'
 const META_CURRENT_SCHEME_ID = 'currentSchemeId'
-const META_SKILL_CATALOG = 'independentSkillsImported'
-const META_CUSTOM_CATALOG_REVISION = 'customCatalogRevision'
 
 const DRAFT_BODY_PART = 'body'
 const DRAFT_SLOTS_PART = 'slots'
@@ -105,7 +98,7 @@ export class StorageTransactionError extends Error {
   }
 }
 
-export type StorageVersionScope = 'store' | 'draft' | 'scheme' | 'folder' | 'customCatalog'
+export type StorageVersionScope = 'store' | 'draft' | 'scheme' | 'folder'
 
 /** 一条版本冲突：作用域、定位键、预期值与发现冲突时的当前值 */
 export interface StorageVersionConflictDetail {
@@ -182,12 +175,6 @@ interface StoreRevisionRecord {
   value: number
 }
 
-/** 自建招式与组共享的内部版本：只有自建目录真正变更时才推进，与草稿/整库版本解耦 */
-interface CustomCatalogRevisionRecord {
-  key: typeof META_CUSTOM_CATALOG_REVISION
-  value: number
-}
-
 interface CurrentSchemeIdRecord {
   key: typeof META_CURRENT_SCHEME_ID
   value: string | null
@@ -212,7 +199,6 @@ export interface ExpectedStorageVersions {
   schemeRevisions?: { id: string; revision: number; folder?: string }[]
   folderRevisions?: { path: string; revision: number }[]
   /** 自建招式与组共享的内部版本预期 */
-  customCatalogRevision?: number
 }
 
 export interface SchemeReadResult {
@@ -224,14 +210,6 @@ export interface SchemeReadResult {
 export interface WorkingDraftReadResult {
   draft: DamageCalcWorkingDraft | null
   revision: number
-}
-
-/** 删除个人招式提示用：引用该招式的命名方案及准备条目实例 ID */
-export interface SchemeSkillReference {
-  schemeId: string
-  name: string
-  folder: string
-  referenceIds: string[]
 }
 
 /** 轻量目录快照：列表投影、目录、当前方案与版本都在同一只读事务内读出，不含方案正文 */
@@ -261,15 +239,12 @@ export interface RestoreSnapshot {
 
 /** 一致的全量快照：导入、导出、人工恢复共用 */
 export interface CalculatorStorageSnapshot {
-  customCatalogRevision: number
   store: SchemeStore
   schemeList: SchemeListEntry[]
   directories: Record<string, SchemeFolderMeta>
   currentSchemeId: string | null
   draft: DamageCalcWorkingDraft | null
   draftRevision: number
-  customSkills: Skill[]
-  customGroups: SkillGroup[]
   storeRevision: number
 }
 
@@ -287,8 +262,6 @@ export interface CalculatorStorageDirectoryWrite {
 /** P4C 用的多记录变更：同一事务提交多个方案 / 目录 / 草稿 / 自建招式与组 */
 export interface CalculatorStorageChanges {
   quarantine?: SchemeQuarantineRecord[]
-  customSkills?: { put?: Skill[]; delete?: string[] }
-  customGroups?: { put?: SkillGroup[]; delete?: string[] }
 }
 
 export interface CalculatorStorageOptions {
@@ -343,15 +316,6 @@ export function buildSchemeListEntry(entry: DamageCalcHistoryEntry, revision: nu
   }
 }
 
-function collectSkillInstanceIds(entry: DamageCalcHistoryEntry, skillId: string): string[] {
-  const instanceIds: string[] = []
-  const items = [...(entry.preparation ?? []).flat(), ...allEditableSchemeSlots(entry).flatMap(slot => slot.flow)]
-  for (const item of items) {
-    if (item.skillSource === 'custom' && item.skillId === skillId && !('unboundReason' in item && item.unboundReason)) instanceIds.push(item.id)
-  }
-  return instanceIds
-}
-
 interface SplitDraftResult {
   body: WorkingDraftBody
   savedAt: number
@@ -385,6 +349,7 @@ function assembleDraft(
     if (slotsRecord.flowVariants !== undefined) draft.flowVariants = slotsRecord.flowVariants
     else draft.slots = slotsRecord.slots
   }
+  localSkillDefinitions(draft)
   const issue = selectionStructureIssue(draft)
   if (issue) throw new Error(issue)
   return inspectStoredFlows(draft)
@@ -406,14 +371,6 @@ async function readStoreRevision(tx: IDBTransaction): Promise<number> {
   return record?.value ?? 0
 }
 
-async function readCustomCatalogRevision(tx: IDBTransaction): Promise<number> {
-  const record = (await requestToPromise(
-    tx.objectStore('meta').get(META_CUSTOM_CATALOG_REVISION),
-  )) as CustomCatalogRevisionRecord | undefined
-  return record?.value ?? 0
-}
-
-/** 判断本次变更是否真正改动了自建招式/组目录（用于决定是否推进内部版本） */
 async function readCurrentSchemeId(tx: IDBTransaction): Promise<string | null> {
   const record = (await requestToPromise(
     tx.objectStore('meta').get(META_CURRENT_SCHEME_ID),
@@ -529,12 +486,6 @@ async function collectVersionConflicts(
       conflicts.push({ scope: 'folder', key: item.path, expected: item.revision, actual })
     }
   }
-  if (expected.customCatalogRevision != null) {
-    const actual = await readCustomCatalogRevision(tx)
-    if (actual !== expected.customCatalogRevision) {
-      conflicts.push({ scope: 'customCatalog', key: '', expected: expected.customCatalogRevision, actual })
-    }
-  }
   return conflicts
 }
 
@@ -554,6 +505,7 @@ function writeDraftRecords(
   const snapshot = draft.panelState == null && previousDraft?.panelState != null
     ? { ...draft, panelState: previousDraft.panelState }
     : draft
+  if (writeMode !== 'slots-only' || !previousDraft) localSkillDefinitions(snapshot)
   const issue = selectionStructureIssue(writeMode === 'slots-only'
     ? { slots: snapshot.slots, flowVariants: snapshot.flowVariants }
     : snapshot)
@@ -587,6 +539,7 @@ function putQuarantine(tx: IDBTransaction, record: SchemeQuarantineRecord): void
 }
 
 function storedSchemeReason(record: StoredSchemeRecord) {
+  try { localSkillDefinitions(record.entry) } catch { return 'invalid-record' }
   const reason = schemeQuarantineReason(record.entry)
   if (reason) return reason
   if (record.entry.id !== record.id || typeof record.entry.folder !== 'string'
@@ -602,10 +555,8 @@ async function isolateDamagedStoredSchemes(tx: IDBTransaction, records: StoredSc
   })
   const ids = new Set(damaged.map(({ record }) => record.id))
   if (!ids.size) return ids
-  const [storeRevision, currentSchemeId, draft, customSkills, skillGroups] = await Promise.all([
+  const [storeRevision, currentSchemeId, draft] = await Promise.all([
     readStoreRevision(tx), readCurrentSchemeId(tx), readDraftRecords(tx),
-    requestToPromise(tx.objectStore('customSkills').getAll()),
-    requestToPromise(tx.objectStore('customGroups').getAll()),
   ])
   const listStore = tx.objectStore('schemeList')
   const affectedFolders = new Set(damaged.map(({record}) => record.entry.folder))
@@ -615,7 +566,7 @@ async function isolateDamagedStoredSchemes(tx: IDBTransaction, records: StoredSc
   for (const { record, reason } of damaged) {
     putQuarantine(tx, makeQuarantineRecord({
       id: `storage:${storeRevision + 1}:${record.id}`, sourceKey: record.id,
-      source: 'storage', reason, raw: record, entry: record.entry, customSkills, skillGroups,
+      source: 'storage', reason, raw: record, entry: record.entry, customSkills: record.entry?.customSkills,
     }))
     tx.objectStore('schemes').delete(record.id)
     listStore.delete(record.id)
@@ -1185,7 +1136,14 @@ export interface CalculatorV4BatchDirectoryDeleteInput {
  * v4 身份批量事务输入：新增只 add（事务内分配本机 UUID），修改/删除/当前项只接受本机 UUID。
  * 目录、草稿、自建招式/组与隔离记录与方案同一事务提交；只写显式提供的操作。
  */
+export interface UpgradeArchive {
+  key: string
+  backup: string
+  history: string
+}
+
 export interface CalculatorV4BatchCommitInput {
+  upgradeArchive?: UpgradeArchive
   presetSkills?: Skill[]
   createSchemes?: CalculatorV4BatchCreateSchemeInput[]
   updateSchemes?: CalculatorV4BatchUpdateSchemeInput[]
@@ -1206,8 +1164,6 @@ export interface CalculatorV4BatchCommitInput {
   /** 将本次选中的实际本机正文连同版本原子写为草稿（用于共用方案）。 */
   draftFromCurrentScheme?: boolean
   draftSchemeClientKey?: string
-  customSkills?: { put?: Skill[]; delete?: string[] }
-  customGroups?: { put?: SkillGroup[]; delete?: string[] }
   quarantine?: SchemeQuarantineRecord[]
   expected?: ExpectedStorageVersions
   generateId?: () => string
@@ -1281,7 +1237,7 @@ function commitV4IdentityBatchInTransaction(
     if (!input.createSchemes?.length && !input.updateSchemes?.length && !input.deleteSchemes?.length &&
         !input.directories?.put?.length && !input.directories?.delete?.length && !input.relocateSchemes?.length &&
         !input.draft && input.currentSchemeId === undefined && !input.currentSchemeClientKey && !input.draftFromCurrentScheme &&
-        !input.customSkills && !input.customGroups && !input.quarantine?.length) {
+        !input.upgradeArchive && !input.quarantine?.length) {
       return { storeRevision, draftRevision: draftRead.revision, created: [], updated: [], deleted: [], folderRevisions: {}, directoryIds: {} }
     }
     const nextStoreRevision = storeRevision + 1
@@ -1566,28 +1522,7 @@ function commitV4IdentityBatchInTransaction(
         value: resolvedCurrentSchemeId,
       } satisfies CurrentSchemeIdRecord)
     }
-    if (input.customSkills) {
-      const skillStore = tx.objectStore('customSkills')
-      for (const skill of input.customSkills.put ?? []) {
-        requireSkillDamageType(skill.damageType, skill.id)
-        skillStore.put(skill)
-      }
-      for (const id of input.customSkills.delete ?? []) skillStore.delete(id)
-    }
-    if (input.customGroups) {
-      const groupStore = tx.objectStore('customGroups')
-      for (const group of input.customGroups.put ?? []) groupStore.put(group)
-      for (const id of input.customGroups.delete ?? []) groupStore.delete(id)
-    }
-    const customCatalogMutations =
-      (input.customSkills?.put?.length ?? 0) + (input.customSkills?.delete?.length ?? 0) +
-      (input.customGroups?.put?.length ?? 0) + (input.customGroups?.delete?.length ?? 0)
-    if (customCatalogMutations > 0) {
-      tx.objectStore('meta').put({
-        key: META_CUSTOM_CATALOG_REVISION,
-        value: (await readCustomCatalogRevision(tx)) + 1,
-      } satisfies CustomCatalogRevisionRecord)
-    }
+    if (input.upgradeArchive) tx.objectStore('meta').add(input.upgradeArchive)
     for (const record of input.quarantine ?? []) putQuarantine(tx, record)
     tx.objectStore('meta').put({
       key: META_STORE_REVISION,
@@ -1616,7 +1551,7 @@ function commitV4IdentityBatchInTransaction(
  * 调用方可修正环境后重试（下一次调用会重新尝试打开）。
  */
 export class CalculatorStorage {
-  private liveCatalog?: () => { ready: boolean; presetSkills: Skill[]; customRevision: number }
+  private liveCatalog?: () => { ready: boolean; presetSkills: Skill[] }
 
   attachSkillCatalog(read: NonNullable<CalculatorStorage['liveCatalog']>) {
     this.liveCatalog = read
@@ -1625,21 +1560,18 @@ export class CalculatorStorage {
     }
   }
 
-  private checkedCatalog(customRevision: number) {
+  private checkedCatalog() {
     const catalog = this.liveCatalog?.()
     if (catalog && !catalog.ready) throw new Error('招式目录尚未核实，请重新加载')
-    if (catalog && catalog.customRevision !== customRevision) throw new Error('自建招式目录已变化，请刷新后重新核对')
     return catalog
   }
 
-  presetSkillsForExport(customRevision: number) {
-    return this.checkedCatalog(customRevision)?.presetSkills ?? []
+  presetSkillsForExport() {
+    return this.checkedCatalog()?.presetSkills ?? []
   }
 
   private async prepareSchemeWrites(
-    tx: IDBTransaction,
     entries: DamageCalcHistoryEntry[],
-    change?: CalculatorV4BatchCommitInput['customSkills'],
     presetSkills: Skill[] = [],
   ) {
     if (!entries.length) return entries
@@ -1649,14 +1581,8 @@ export class CalculatorStorage {
       const field = retiredExecutionField(entry)
       if (field) throw new Error(field + ' ' + INCOMPATIBLE_SCHEME)
     }
-    const catalog = this.checkedCatalog(await readCustomCatalogRevision(tx))
-    const skills = await requestToPromise(tx.objectStore('customSkills').getAll()) as Skill[]
-    const updated = new Map(skills.map(skill => [skill.id,skill]))
-    for (const id of change?.delete ?? []) updated.delete(id)
-    for (const skill of change?.put ?? []) updated.set(skill.id,skill)
-    const directory = buildSkillDirectory(catalog?.presetSkills ?? presetSkills, [...updated.values()])
     return entries.map(entry => {
-      const report = inspectSchemeFlows(entry, directory)
+      const report = inspectLocalScheme(entry, this.checkedCatalog()?.presetSkills ?? presetSkills)
       if (report.blockingReason) throw new Error(report.blockingReason)
       return report.entry as DamageCalcHistoryEntry
     })
@@ -1804,7 +1730,16 @@ export class CalculatorStorage {
     })
   }
 
-  /** 读整库版本与草稿版本 */
+  async hasUpgradeArchive(version: 6 | 7): Promise<boolean> {
+    return this.runTransaction(['meta'], 'readonly', async tx =>
+      (await requestToPromise(tx.objectStore('meta').getKey('upgrade-v' + version))) !== undefined)
+  }
+
+  async readUpgradeArchive(version: 6 | 7): Promise<UpgradeArchive | undefined> {
+    return this.runTransaction(['meta'], 'readonly', tx =>
+      requestToPromise(tx.objectStore('meta').get('upgrade-v' + version)))
+  }
+
   async readVersion(): Promise<{ storeRevision: number; draftRevision: number }> {
     return this.runTransaction(['meta', 'draft'], 'readonly', async (tx) => {
       const storeRevision = await readStoreRevision(tx)
@@ -1845,35 +1780,6 @@ export class CalculatorStorage {
     )
   }
 
-  async importedSkillCatalog(): Promise<boolean> {
-    return this.runTransaction(['meta'], 'readonly', async tx =>
-      Boolean(await requestToPromise(tx.objectStore('meta').get(META_SKILL_CATALOG))))
-  }
-
-  /** 首次成功时仅补入同号未占用的独立招式。标记和目录在同一个事务内提交。 */
-  async addIndependentSkillsOnce(skills: Skill[], presetIds: ReadonlySet<string>): Promise<string[]> {
-    return this.runTransaction(['meta','customSkills'], 'readwrite', async tx => {
-      const meta = tx.objectStore('meta')
-      if (await requestToPromise(meta.get(META_SKILL_CATALOG))) return []
-      const store = tx.objectStore('customSkills')
-      const skipped: string[] = []
-      for (const skill of skills) {
-        if (skill.ownerGroupId != null || presetIds.has(skill.id) || await requestToPromise(store.getKey(skill.id)) != null) {
-          skipped.push(skill.id)
-          continue
-        }
-        store.add(skill)
-      }
-      if (skills.length > skipped.length) {
-        const revision = await requestToPromise(meta.get(META_CUSTOM_CATALOG_REVISION))
-        meta.put({ key: META_CUSTOM_CATALOG_REVISION, value: (revision?.value ?? 0) + 1 })
-        meta.put({ key: META_STORE_REVISION, value: await readStoreRevision(tx) + 1 })
-      }
-      meta.add({ key: META_SKILL_CATALOG, skipped })
-      return skipped
-    })
-  }
-
   /** 列表只读投影与父键索引，不反序列化正文。 */
   async readSchemeList(): Promise<SchemeListEntry[]> {
     return (await this.readCatalogSnapshot()).schemeList
@@ -1896,9 +1802,7 @@ export class CalculatorStorage {
         key = node.parentId
       }
       return { kind, id, scheme, directories: [...directories.values()],
-        list: scheme && await requestToPromise(tx.objectStore('schemeList').get(id)),
-        customSkills: await requestToPromise(tx.objectStore('customSkills').getAll()),
-        customGroups: await requestToPromise(tx.objectStore('customGroups').getAll()) }
+        list: scheme && await requestToPromise(tx.objectStore('schemeList').get(id)) }
     })
   }
 
@@ -1992,31 +1896,6 @@ export class CalculatorStorage {
     })
   }
 
-  /**
-   * 查找引用了指定普通招式（共享准备列表和各套出招）的命名方案。
-   * 这是删除个人招式提示专用的只读查询；普通列表不读取方案正文。
-   */
-  async listSchemeSkillReferences(skillId: string): Promise<SchemeSkillReference[]> {
-    if (!skillId) return []
-    return this.readWithQuarantine(['schemes'], async (tx, isolate) => {
-      const records = await projectedBodies(tx)
-      if (!isolate && records.some(storedSchemeReason)) return null
-      const isolated = isolate ? await isolateDamagedStoredSchemes(tx, records) : new Set<string>()
-      const references: SchemeSkillReference[] = []
-      for (const record of records) {
-        if (isolated.has(record.id)) continue
-        const referenceIds = collectSkillInstanceIds(record.entry, skillId)
-        if (!referenceIds.length && !gainTargetSkillIds(record.entry.panelState?.extraGains).has(skillId)) continue
-        references.push({
-          schemeId: record.id,
-          name: record.entry.name,
-          folder: record.entry.folder,
-          referenceIds,
-        })
-      }
-      return references
-    })
-  }
   async readCurrentSchemeId(): Promise<string | null> {
     return this.runTransaction(['meta'], 'readonly', async (tx) => readCurrentSchemeId(tx))
   }
@@ -2074,18 +1953,16 @@ export class CalculatorStorage {
   /** 一致的全量快照：导入、导出与人工恢复共用同一只读事务 */
   async readFullSnapshot(): Promise<CalculatorStorageSnapshot> {
     return this.readWithQuarantine(ALL_STORAGE_STORES, async (tx, isolate) => {
-      const [schemeRecords, listRecords, directoryRecords, skillRecords, groupRecords] =
+      const [schemeRecords, listRecords, directoryRecords] =
         await Promise.all([
           projectedBodies(tx), readV4SchemeList(tx), projectedDirectories(tx),
-          requestToPromise(tx.objectStore('customSkills').getAll()) as Promise<Skill[]>,
-          requestToPromise(tx.objectStore('customGroups').getAll()) as Promise<SkillGroup[]>,
         ])
       if (!isolate && schemeRecords.some(storedSchemeReason)) return null
       const isolated = isolate ? await isolateDamagedStoredSchemes(tx, schemeRecords) : new Set<string>()
-      const [storeRevision, currentSchemeId, draftRead, customCatalogRevision] = await Promise.all([
+      const [storeRevision, currentSchemeId, draftRead] = await Promise.all([
         readStoreRevision(tx),
         readCurrentSchemeId(tx),
-        readDraftRecords(tx), readCustomCatalogRevision(tx),
+        readDraftRecords(tx),
       ])
       const dirs: Record<string, SchemeFolderMeta> = {}
       for (const record of directoryRecords) {
@@ -2103,27 +1980,8 @@ export class CalculatorStorage {
         currentSchemeId,
         draft: draftRead.draft,
         draftRevision: draftRead.revision,
-        customSkills: skillRecords,
-        customGroups: groupRecords,
-        customCatalogRevision, storeRevision,
+        storeRevision,
       }
-    })
-  }
-
-  /** 自建招式与自建组一次读出 */
-  async readCustomSkillsAndGroups(): Promise<{
-    customSkills: Skill[]
-    customGroups: SkillGroup[]
-    customCatalogRevision: number
-  }> {
-    return this.runTransaction(['customSkills', 'customGroups', 'meta'], 'readonly', async (tx) => {
-      const [customSkills, customGroups, customCatalogRevision] = await Promise.all([
-        requestToPromise(tx.objectStore('customSkills').getAll()) as Promise<Skill[]>,
-        requestToPromise(tx.objectStore('customGroups').getAll()) as Promise<SkillGroup[]>,
-        readCustomCatalogRevision(tx),
-      ])
-      // 自建目录版本与招式/组在同一读事务返回，供调用方在提交事务内比对。
-      return { customSkills, customGroups, customCatalogRevision }
     })
   }
 
@@ -2131,10 +1989,10 @@ export class CalculatorStorage {
   async createSchemeV4(input: CalculatorV4CreateSchemeInput): Promise<CalculatorV4CreateSchemeResult> {
     const identity = await loadSchemeIdentityModule()
     return this.runTransaction(
-      ['schemes', 'schemeList', 'directories', 'meta', 'draft', 'customSkills'],
+      ['schemes', 'schemeList', 'directories', 'meta', 'draft'],
       'readwrite',
       async (tx) => {
-        const [entry] = await this.prepareSchemeWrites(tx, [input.entry])
+        const [entry] = await this.prepareSchemeWrites([input.entry])
         return createSchemeInV4Transaction(tx, identity, { ...input, entry: entry! })
       },
     )
@@ -2146,10 +2004,10 @@ export class CalculatorStorage {
   ): Promise<CalculatorV4OverwriteSchemeResult> {
     const identity = await loadSchemeIdentityModule()
     return this.runTransaction(
-      ['schemes', 'schemeList', 'directories', 'meta', 'draft', 'customSkills'],
+      ['schemes', 'schemeList', 'directories', 'meta', 'draft'],
       'readwrite',
       async (tx) => {
-        const [entry] = await this.prepareSchemeWrites(tx, [input.entry])
+        const [entry] = await this.prepareSchemeWrites([input.entry])
         return overwriteSchemeInV4Transaction(tx, identity, { ...input, entry: entry! })
       },
     )
@@ -2212,7 +2070,7 @@ export class CalculatorStorage {
     const identity = await loadSchemeIdentityModule()
     return this.runTransaction(ALL_STORAGE_STORES, 'readwrite', async tx => {
       const writes = [...input.createSchemes ?? [], ...input.updateSchemes ?? []]
-      const entries = await this.prepareSchemeWrites(tx, writes.map(row => row.entry), input.customSkills, input.presetSkills)
+      const entries = await this.prepareSchemeWrites(writes.map(row => row.entry), input.presetSkills)
       let index = 0
       return commitV4IdentityBatchInTransaction(tx, identity, {
         ...input,
@@ -2220,23 +2078,6 @@ export class CalculatorStorage {
         updateSchemes: input.updateSchemes?.map(item => ({ ...item, entry: entries[index++]! })),
       })
     })
-  }
-
-  /** v4 纯自建库事务：只写自建招式/组与隔离记录，不触碰方案、目录、草稿与当前项。 */
-  async commitCustomCatalogV4(input: {
-    customSkills?: { put?: Skill[]; delete?: string[] }
-    customGroups?: { put?: SkillGroup[]; delete?: string[] }
-    quarantine?: SchemeQuarantineRecord[]
-    expected?: ExpectedStorageVersions
-  }): Promise<CalculatorV4BatchCommitResult> {
-    const identity = await loadSchemeIdentityModule()
-    return this.runTransaction(ALL_STORAGE_STORES, 'readwrite', (tx) =>
-      commitV4IdentityBatchInTransaction(tx, identity, {
-        customSkills: input.customSkills,
-        customGroups: input.customGroups,
-        quarantine: input.quarantine,
-        expected: input.expected,
-      }))
   }
 
 

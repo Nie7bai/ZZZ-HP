@@ -56,6 +56,7 @@ function check(name, ok, detail) {
 }
 
 const draftBase = (over = {}) => ({
+  customSkills: [],
   savedAt: 1,
   loadedSchemeId: '',
   teamSlots: [{ agentId: 'a' }],
@@ -206,9 +207,10 @@ const stableLoadStart = page.indexOf('async function loadHistoryEntryV4(')
 const overwriteStart = page.indexOf('async function overwriteHistoryEntry(')
 const stableLoad = page.slice(stableLoadStart, legacyLoadStart)
 check(
-  '源码：唯一日常载入入口先登记方案 id 与来源版本，再应用对应正文',
+  '源码：唯一日常载入入口把方案 id 与来源版本交给正文校验后的切换步骤',
   stableLoadStart >= 0 && legacyLoadStart > stableLoadStart && overwriteStart > legacyLoadStart
-    && /activeHistoryId\.value = id[\s\S]*?setEditorBasis\(id, record\.revision\)[\s\S]*?await applyWorkingState\(\{ \.\.\.draftFromScheme\(record\.entry/.test(stableLoad),
+    && stableLoad.includes('await applyWorkingState({ ...draftFromScheme(record.entry, record.revision) }, { id, revision: record.revision })')
+    && /const inspected = inspectLocalScheme[\s\S]*?if \(selection\) applyWorkingSelection\(selection\)/.test(page),
 )
 check(
   '源码：v4 载入将同一个 id 和草稿交给同一选择事务',
@@ -553,6 +555,8 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
     ['captureWorkingDraft', 'cloneDraftAsPlainJson', 'cloneTeamSlots', 'captureSchemeSlotPanels'],
     {
       panelCalcSectionRef: { value: { getSnapshot } },
+      calculatorBuffStore: { customSkills: [] },
+      reviewGainTargets: panel => panel,
       skillTalentLevelsByAgent: reactive({}),
       activeHistoryId: { value: '' },
       editorBasis: null,

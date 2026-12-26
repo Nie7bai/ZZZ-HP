@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
-import { convertV6File, previewV6Upgrade, exportV6Original } from '../src/utils/calculatorV6Upgrade.ts'
-import { V6_DATABASE, clearConfirmedLegacyArchive } from '../src/utils/calculatorStorageMigration.ts'
+import { convertV6File, previewBrowserUpgrade, exportV6Original, readUpgradeHistory, originalForDownload, upgradeFile } from '../src/utils/calculatorV6Upgrade.ts'
+import { V7_DATABASE, V6_DATABASE, clearConfirmedLegacyArchive } from '../src/utils/calculatorStorageMigration.ts'
 import { seedCalculatorStorage } from './_seedCalculatorStorage.mjs'
 import { eventParticipants } from '@shared/skillFlowArchive.js'
 import { convertV6Entry } from '@shared/schemeV6Conversion.js'
 
+const previewV6Upgrade = options => previewBrowserUpgrade({ ...options, version:6 })
 const base = {
   savedAt: 1, teamSlots: [{ agentId: 'alice', rank: 0, wengineId: '', wengineRefine: 1,
     twoPieceDriveDiscId: '', fourPieceDriveDiscId: '' }],
@@ -47,8 +48,11 @@ assert.throws(() => convertV6File({ ...pack, version: 5 }, presets))
 assert.throws(() => convertV6File({ ...pack, version: undefined }, presets))
 
 const personal = { ...presets[0], id: 'collision', source: 'custom', baseMult: 300 }
-async function oldDatabase(factory, clear = false, custom = false, revision = 4, x = 1) {
-  const open = factory.open(V6_DATABASE, 1)
+async function oldDatabase(factory, clear = false, custom = false, revision = 4, x = 1, version = 6) {
+  const open = factory.open(version === 7 ? V7_DATABASE : V6_DATABASE, 1)
+  const current = version === 7 ? { ...source, preparation:[[]], slots:[{ flow:[
+    { id:'r', skillId: personal.id, skillSource:'custom', count:1, ownerAgentId:'alice' },
+  ] }] } : source
   open.onupgradeneeded = () => {
     const db = open.result
     const save = (name, keyPath, ...rows) => {
@@ -57,10 +61,12 @@ async function oldDatabase(factory, clear = false, custom = false, revision = 4,
     }
     save('directories', 'id', { id: 'root', parentId: null, name: '' },
       { id: 'folder', parentId: 'root', name: 'old', createdAt: 1, order: 0 })
-    save('schemes', 'id', { id: source.id, parentId: 'folder', entry: source, revision: 4 })
-    save('schemeList', 'id', { id: source.id, parentId: 'folder' })
-    save('meta', 'key', { key: 'schemePackVersion', value: 6 }, { key: 'currentSchemeId', value: source.id })
-    save('customSkills', 'id', ...(custom ? [personal] : []))
+    save('schemes', 'id', { id: source.id, parentId: 'folder', entry: current, revision: 4 },
+      ...(version === 7 ? [{id:'second', parentId:'folder', entry:{...current,id:'second',name:'second'},revision:1}] : []))
+    save('schemeList', 'id', { id: source.id, parentId: 'folder' },
+      ...(version === 7 ? [{id:'second',parentId:'folder'}] : []))
+    save('meta', 'key', { key: 'schemePackVersion', value: version }, { key: 'currentSchemeId', value: source.id })
+    save('customSkills', 'id', ...(version === 7 ? [personal, { ...personal, id:'unassigned' }] : custom ? [personal] : []))
     save('customGroups', 'id')
     save('schemeQuarantine', 'id', { id: 'old-bad', sourceKey: 'bad', source: 'storage',
       name: 'damaged', reason: 'invalid-record', raw: { x }, dependencies: {} })
@@ -76,7 +82,7 @@ async function oldDatabase(factory, clear = false, custom = false, revision = 4,
 for (const merge of [true,false]) for (const clear of [false,true]) {
   const factory = new IDBFactory()
   const storage = createCalculatorStorage({ factory })
-  const options = { factory, storage, presetSkills: presets, presetGroups: [] }
+  const options = { factory, storage, presetSkills: presets }
   await assert.rejects(() => exportV6Original(factory))
   await oldDatabase(factory, clear)
   if (merge) {
@@ -87,7 +93,7 @@ for (const merge of [true,false]) for (const clear of [false,true]) {
   const add = IDBObjectStore.prototype.add
   try {
     IDBObjectStore.prototype.add = function (...args) {
-      if (this.name === 'schemeQuarantine') throw new Error('injected')
+      if (this.name === 'meta' && args[0].key === 'upgrade-v6') throw new Error('injected')
       return add.apply(this,args)
     }
     await assert.rejects(() => preview.commit(), /injected/)
@@ -97,19 +103,19 @@ for (const merge of [true,false]) for (const clear of [false,true]) {
   storage.close()
   const reopened = createCalculatorStorage({ factory })
   const snapshot = await reopened.readFullSnapshot()
-  assert.deepEqual(Object.values(snapshot.store.schemes).map(entry => entry.bangbooRefine).sort(), merge ? [1,2] : [1])
+  assert.deepEqual(Object.values(snapshot.store.schemes).map(entry => entry.bangbooRefine).sort(), [1])
   assert.equal(snapshot.draft.savedAt, merge ? 2 : 3)
   const saved = Object.values(snapshot.store.schemes).find(entry => entry.name === 'source')
   assert.equal(saved.folder, '/old')
   assert.equal(snapshot.currentSchemeId, merge ? null : saved.id)
   if (!merge) assert.equal(snapshot.draft.loadedSchemeId, saved.id)
-  const recovered = merge ? Object.values(snapshot.store.schemes).find(item => item.bangbooRefine === 2) : snapshot.draft
+  const history = JSON.parse(await readUpgradeHistory(6, reopened))
+  const recovered = merge ? history.draft : snapshot.draft
   if (clear) assert.deepEqual(recovered.slots, [])
-  else if (merge) assert.equal(recovered.slots[0].flow[0].anomalyPowerAgentId, 'bob')
-  else assert.equal(recovered.slots, undefined)
-  await (await previewV6Upgrade({ ...options, storage: reopened })).commit()
-  assert.equal((await reopened.readFullSnapshot()).schemeList.length, merge ? 2 : 1)
-  assert.equal((await reopened.readCatalogSnapshot()).quarantinedSchemes.length, 1)
+  else assert.equal(recovered.slots[0].flow[0].anomalyPowerAgentId, 'bob')
+  await assert.rejects(previewV6Upgrade({ ...options, storage: reopened }), /已执行/)
+  assert.equal((await reopened.readFullSnapshot()).schemeList.length, 1)
+  assert.equal(history.quarantine.length, 1)
   await clearConfirmedLegacyArchive({ factory, getLegacyItem: () => null })
   assert.equal(await exportV6Original(factory), preview.backup)
   reopened.close()
@@ -119,9 +125,9 @@ for (const merge of [true,false]) for (const clear of [false,true]) {
   const factory = new IDBFactory()
   await oldDatabase(factory, false, true)
   const storage = createCalculatorStorage({ factory })
-  await seedCalculatorStorage(storage, { data: { store: {}, customSkills: [{ ...personal, baseMult: 100 }],
-    draft: { ...base, savedAt: 2, slots: [], loadedSchemeId: '' } } })
-  const options = { factory, storage, presetSkills: presets, presetGroups: [] }
+  await seedCalculatorStorage(storage, { data: { store: {},
+    draft: { ...base, customSkills: [{ ...personal, baseMult: 100 }], savedAt: 2, slots: [], loadedSchemeId: '' } } })
+  const options = { factory, storage, presetSkills: presets }
   const stale = await previewV6Upgrade(options)
   const edit = async version => {
     const open = factory.open(V6_DATABASE)
@@ -136,74 +142,28 @@ for (const merge of [true,false]) for (const clear of [false,true]) {
   await assert.rejects(() => previewV6Upgrade(options), /版本 6/)
   assert.equal((await storage.readFullSnapshot()).schemeList.length, 0)
   await edit(6)
-  for (let i = 0; i < 2; i++) {
-    await (await previewV6Upgrade(options)).commit()
-    storage.close()
-    const snapshot = await storage.readFullSnapshot()
-    assert.equal(snapshot.schemeList.length, 2)
-    assert.equal(snapshot.customSkills.length, 2)
-    const recovered = Object.values(snapshot.store.schemes).find(entry => entry.bangbooRefine === 2)
-    const skillId = recovered.slots[0].flow[0].skillId
-    assert.notEqual(skillId, personal.id)
-    assert.equal(snapshot.customSkills.find(item => item.id === skillId).baseMult, 300)
-    assert.equal(snapshot.customSkills.find(item => item.id === personal.id).baseMult, 100)
-    assert.equal(snapshot.draft.savedAt, 2)
-  }
+  const next = await previewV6Upgrade(options)
+  await next.commit()
+  storage.close()
+  const snapshot = await storage.readFullSnapshot()
+  assert.equal(snapshot.schemeList.length,1)
+  const recovered = JSON.parse(await readUpgradeHistory(6,storage)).draft
+  assert.equal(recovered.slots[0].flow[0].skillId, personal.id)
+  assert.equal(recovered.customSkills[0].baseMult,300)
+  assert.equal(snapshot.draft.customSkills[0].baseMult,100)
+  assert.equal(snapshot.draft.savedAt,2)
+  await edit(7)
+  assert.equal(await originalForDownload(6,storage,factory),next.backup)
+  await assert.rejects(previewV6Upgrade(options), /已执行/)
   storage.close()
 }
 const checks = {
-  async '同批恢复目录已有相同内容时显示实际去向'() {
-    const factory = new IDBFactory()
-    await oldDatabase(factory)
-    const open = factory.open(V6_DATABASE)
-    await new Promise((ok, fail) => { open.onsuccess = ok; open.onerror = fail })
-    const tx = open.result.transaction(['directories', 'schemes', 'schemeList'], 'readwrite')
-    tx.objectStore('directories').add({ id: 'dest', parentId: 'root', name: 'v6 草稿恢复', createdAt: 1, order: 1 })
-    tx.objectStore('schemes').add({ id: 'copy', parentId: 'dest', revision: 1,
-      entry: { ...source, id: 'copy', name: '已恢复', bangbooRefine: 2 } })
-    tx.objectStore('schemeList').add({ id: 'copy', parentId: 'dest' })
-    await new Promise((ok, fail) => { tx.oncomplete = ok; tx.onabort = fail })
-    open.result.close()
-    const storage = createCalculatorStorage({ factory })
-    await seedCalculatorStorage(storage, { data: { store: {}, customSkills: [personal] } })
-    const preview = await previewV6Upgrade({ factory, storage, presetSkills: presets, presetGroups: [] })
-    await preview.commit()
-    assert.equal((await storage.readFullSnapshot()).schemeList.length, 2)
-    assert.match(preview.notices.join(' '), /复用.*已恢复/)
-    storage.close()
-  },
-  async '仅来源招式定义变化也要恢复独立草稿'() {
-    const factory = new IDBFactory()
-    await oldDatabase(factory, false, true)
-    const storage = createCalculatorStorage({ factory })
-    const options = { factory, storage, presetSkills: presets, presetGroups: [] }
-    await (await previewV6Upgrade(options)).commit()
-    const open = factory.open(V6_DATABASE)
-    await new Promise((ok, fail) => { open.onsuccess = ok; open.onerror = fail })
-    const tx = open.result.transaction('customSkills', 'readwrite')
-    tx.objectStore('customSkills').put({ ...personal, baseMult: 900 })
-    await new Promise((ok, fail) => { tx.oncomplete = ok; tx.onabort = fail })
-    open.result.close()
-    for (let i = 0; i < 2; i++) {
-      const preview = await previewV6Upgrade(options)
-      assert.equal(preview.count, 2)
-      await preview.commit()
-      storage.close()
-      const snapshot = await storage.readFullSnapshot()
-      const copies = Object.values(snapshot.store.schemes).filter(s => s.folder === '/v6 草稿恢复')
-      assert.equal(copies.length, 1)
-      const mult = s => snapshot.customSkills.find(skill => skill.id === s.slots[0].flow[0].skillId).baseMult
-      assert.equal(mult(snapshot.draft), 300)
-      assert.equal(mult(copies[0]), 900)
-    }
-    storage.close()
-  },
   async '合并预检后仅修改本机草稿也拒绝旧决定'() {
     const factory = new IDBFactory()
     await oldDatabase(factory, false, true)
     const storage = createCalculatorStorage({ factory })
-    const options = { factory, storage, presetSkills: presets, presetGroups: [] }
-    await (await previewV6Upgrade(options)).commit()
+    const options = { factory, storage, presetSkills: presets }
+    await seedCalculatorStorage(storage, {data:{store:{},draft:{...base,slots:[],loadedSchemeId:''}}})
     const stale = await previewV6Upgrade(options)
     const snap = await storage.readFullSnapshot()
     await storage.saveWorkingDraftV4({ expectedDraftRevision: snap.draftRevision, draft: { ...snap.draft, loadedSchemeId: '', savedAt: 123 } })
@@ -218,7 +178,7 @@ const checks = {
     const gain = { id: 'g', name: '限定', applySlot: 'team', sourceSlot: 0, effects: [effect] }
     const raw = { ...source, panelState: { extraGains: [gain] } }
     const input = { ...pack, customSkills: [personal], schemes: { old: raw } }
-    const converted = convertV6File(input, presets.map(skill => ({ ...skill, source: undefined }))).converted
+    const converted = upgradeFile(input, presets).converted
     const card = normalizeExtraGain(converted.schemes.old.panelState.extraGains[0])
     const actual = card.effects[0]
     assert.deepEqual(actual.pendingCustomSkillRefs.map(ref => ref.skillId), [personal.id])
@@ -236,11 +196,11 @@ const checks = {
     const effect = createEmptyBuffEffect({ id: 'e', value: 50, skillTargets: [{ kind: 'skill', skillId: personal.id }] })
     const gain = { id: 'g', name: '限定', applySlot: 'team', sourceSlot: 0, effects: [effect] }
     const raw = { ...source, panelState: { extraGains: [gain] } }
-    const converted = convertV6File({ ...pack, schemes: { old: raw } }, presets).converted
-    for (const entry of [converted.schemes.old, { ...converted.schemes.old, panelState: raw.panelState }]) {
+    const converted = upgradeFile({ ...pack, schemes: { old: raw } }, presets).converted
+    for (const entry of [converted.schemes.old]) {
       const factory = new IDBFactory()
       const storage = createCalculatorStorage({ factory })
-      await seedCalculatorStorage(storage, { data: { store: {}, customSkills: [personal] } })
+      await seedCalculatorStorage(storage, { data: { store: {}, draft:{...base,slots:[],customSkills:[personal],loadedSchemeId:''} } })
       const result = await importDamageCalcHistoryIntoStorage(JSON.stringify({ ...converted, schemes: { old: entry } }),
         { storage, presetSkills: presets, mode: 'merge' })
       assert.deepEqual(result.errors, [])
@@ -306,7 +266,7 @@ const checks = {
       await new Promise((ok, fail) => { tx.oncomplete = ok; tx.onabort = fail })
       db.close()
       const storage = createCalculatorStorage({ factory })
-      const opts = { factory, storage, presetSkills: presets, presetGroups: [] }
+      const opts = { factory, storage, presetSkills: presets }
       await assert.rejects(previewV6Upgrade({ ...opts, chooseFlow() { throw new DOMException('取消', 'AbortError') } }), /取消/)
       assert.equal((await storage.readFullSnapshot()).schemeList.length, 0)
       await (await previewV6Upgrade({ ...opts, chooseFlow: () => 'two' })).commit()
@@ -325,8 +285,8 @@ const checks = {
       await oldDatabase(factory, false, false, null)
       const storage = createCalculatorStorage({ factory })
       if (merge) await seedCalculatorStorage(storage, { data: { store: {}, draft: { ...base, slots: [], savedAt: 2, loadedSchemeId: '' } } })
-      const preview = await previewV6Upgrade({ factory, storage, presetSkills: presets, presetGroups: [] })
-      assert.match(preview.notices.join(' '), /修订/)
+      const preview = await previewV6Upgrade({ factory, storage, presetSkills: presets })
+      assert.match(preview.notices.join(' '), /草稿资料不完整/)
       await preview.commit()
       assert.equal((await storage.readFullSnapshot()).draft?.savedAt, merge ? 2 : undefined)
       storage.close()
@@ -334,13 +294,14 @@ const checks = {
   },
   async quarantine() {
     const storage = createCalculatorStorage({ factory: new IDBFactory() })
-    for (const x of [1,2,2]) {
-      const factory = new IDBFactory()
-      await oldDatabase(factory, false, false, 4, x)
-      await (await previewV6Upgrade({ factory, storage, presetSkills: presets, presetGroups: [] })).commit()
-    }
-    const records = await Promise.all((await storage.readCatalogSnapshot()).quarantinedSchemes.map(q => storage.readQuarantineRecord(q.id)))
-    assert.deepEqual(records.map(q => q.raw.x).sort(), [1,2])
+    const factory = new IDBFactory()
+    await oldDatabase(factory)
+    await (await previewV6Upgrade({ factory, storage, presetSkills: presets })).commit()
+    const second = new IDBFactory()
+    await oldDatabase(second, false, false, 4, 2)
+    await assert.rejects(previewV6Upgrade({factory:second,storage,presetSkills:presets,presetGroups:[]}), /已执行/)
+    const records = JSON.parse(await readUpgradeHistory(6,storage)).quarantine
+    assert.deepEqual(records.map(q => q.raw.x), [1])
     storage.close()
   },
 }
@@ -350,3 +311,50 @@ for (const [name, run] of Object.entries(checks)) {
 }
 assert.deepEqual(failures, [])
 console.log('v6 upgrade passed')
+
+{
+  const factory = new IDBFactory()
+  await oldDatabase(factory)
+  await oldDatabase(factory, false, false, 4, 1, 7)
+  const storage = createCalculatorStorage({ factory })
+  const options = { factory, storage, presetSkills: presets, version: 7 }
+  const preview = await previewBrowserUpgrade(options)
+  assert.equal((await storage.readFullSnapshot()).schemeList.length, 0)
+  await preview.commit()
+  storage.close()
+  const reopened = createCalculatorStorage({ factory })
+  const saved = await reopened.readFullSnapshot()
+  const entry = Object.values(saved.store.schemes).find(s => s.name === source.name)
+  assert.deepEqual(entry.customSkills.map(s => s.id), [personal.id])
+  assert.equal(saved.draft.loadedSchemeId, entry.id)
+  assert.equal(saved.draft.customSkills[0].baseMult, 300)
+  assert.equal(await reopened.hasUpgradeArchive(6), false)
+  assert.equal(await reopened.hasUpgradeArchive(7), true)
+  const history = JSON.parse(await readUpgradeHistory(7, reopened))
+  assert.deepEqual(history.unassigned.map(s => s.id), ['unassigned'])
+  assert.equal(await originalForDownload(7, reopened, factory), preview.backup)
+  await assert.rejects(previewBrowserUpgrade({ ...options, storage:reopened }), /已执行/)
+  reopened.close()
+}
+
+{
+  const ref = {kind:'skill',skillId:'a',skillSource:'custom'}
+  const one = { ...source, slots:[{flow:[]}], preparation:[[]], panelState:{
+    extraGains:[{id:'g', effects:[{id:'e',skillTargets:[ref]}]}],
+  }}
+  const old = { ...pack, version:7, schemes:{ old:one } }
+  assert.equal(upgradeFile(old, presets).converted.schemes.old.panelState.extraGains[0].effects[0].skillTargetsPendingReview, true)
+  one.slots[0].flow.push({id:'r',ownerAgentId:'alice',skillId:'absent',skillSource:'custom',count:1})
+  assert.throws(() => upgradeFile(old, presets), /没有可用方案/)
+}
+
+{
+  const factory = new IDBFactory()
+  await oldDatabase(factory, false, false, 4, 1, 7)
+  const storage = createCalculatorStorage({factory})
+  await seedCalculatorStorage(storage,{data:{store:{},draft:{...base,slots:[],customSkills:[],loadedSchemeId:''}}})
+  const preview = await previewBrowserUpgrade({factory,storage,presetSkills:presets,version:7})
+  await preview.commit()
+  assert.equal((await storage.readFullSnapshot()).schemeList.length,2)
+  storage.close()
+}

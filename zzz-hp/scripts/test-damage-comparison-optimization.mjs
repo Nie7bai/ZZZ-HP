@@ -202,8 +202,8 @@ const entry = {
   teamSlots: gear.context.teamSlots, slots: gear.flows[0].slots,
 }
 const pack = buildDamageCalcHistoryPack({
-  store: { schemes: { [entry.id]: entry }, dirs: {} }, currentSchemeId: entry.id,
-  customSkills: Object.values(gear.skills), customGroups: [],
+  store: { schemes: { [entry.id]: { ...entry, customSkills: Object.values(gear.skills) } }, dirs: {} }, currentSchemeId: entry.id,
+
 })
 const storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'partial-mains' })
 const imported = await importDamageCalcHistoryIntoStorage(JSON.stringify(pack), { storage, mode: 'merge' })

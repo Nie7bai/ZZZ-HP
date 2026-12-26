@@ -31,20 +31,21 @@ export async function readPresetSkills(db, ids, { lock = false } = {}) {
   return currentSkillDefinitionsFromRows(rows)
 }
 
-export async function readSchemePresets(db, packs, entries) {
+export async function readSchemePresets(db, packs, entries, options) {
   function idsFor(field) {
-    const ids = field === 'customSkills' ? collectSchemeRefs(entries).skillIds : new Set()
+    const ids = field === 'customSkills' ? collectSchemeRefs(entries, true).skillIds : new Set()
     for (const pack of packs) {
       if (!Array.isArray(pack?.[field])) continue
       for (const row of pack[field]) {
         const id = definitionId(row?.id)
         if (id) ids.add(id)
-        if (field === 'customSkills' && row?.clonedFromSkillId) ids.add(row.clonedFromSkillId)
+        const source = definitionId(row?.clonedFromSkillId)
+        if (field === 'customSkills' && source) ids.add(source)
       }
     }
     return ids
   }
-  const skills = await readPresetSkills(db, idsFor('customSkills'))
+  const skills = await readPresetSkills(db, idsFor('customSkills'), options)
   const groupIds = idsFor('skillGroups')
   const [groups] = groupIds.size ? await db.query(
     'SELECT id, agent_id, name, note, members FROM calculator_skill_groups WHERE id IN (?)', [[...groupIds]],

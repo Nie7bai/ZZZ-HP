@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { resolveSkillReference, eventParticipants, gainTargetSkillIds } from '@shared/skillFlowArchive.js'
+import { resolveSkillReference, eventParticipants, reservedSkillReferences, gainTargetSkillIds } from '@shared/skillFlowArchive.js'
 import { presetGroupIssue } from '@shared/presetSkillGroup.js'
 import { createFlowEntry, createPresetFlowEntries, reserveFlowId } from '@/utils/flowIds'
 import { resourceRecoveryRows } from '@/utils/calculatorUi'
@@ -40,7 +40,6 @@ import type { CalculatorWorkspace } from '@/components/calculator/calculatorWork
 import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import SkillDefinitionForm from '@/components/calculator/SkillDefinitionForm.vue'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
-import { findSchemeSkillReferences } from '@/utils/damageCalcCatalog'
 import type { DamageCalcResult } from '@/utils/damageCalc'
 import {
   DAMAGE_EVENT_KIND_OPTIONS,
@@ -119,6 +118,7 @@ const props = defineProps<{
   workspace?: CalculatorWorkspace
   flowEditable?: boolean
   allFlowSlots?: SchemeSlot[]
+  flowNames?: string[]
   extraGains?: import('@/types/extraBuff').ExtraBuffGain[]
   teamSlots: TeamSlot[]
   agents: AgentBuffDoc[]
@@ -389,6 +389,8 @@ const detail = ref<
 >(null)
 watch([activeSlotIndex, () => props.flowGeneration], () => {
   detail.value = null
+  closeCustomForm()
+  closeConfirm()
   buffOverrideEntryId.value = null
   onFlowDragEnd()
   prepDraggingId.value = null
@@ -588,7 +590,7 @@ const librarySkills = computed(() => {
   if (!q) return list
   return list.filter((skill) => {
     if (skill.name.toLowerCase().includes(q)) return true
-    return resolveSkillNote(skill.id, skill.note).toLowerCase().includes(q)
+    return skill.source === 'preset' ? resolveSkillNote(skill.id, skill.note) : (skill.note ?? '').trim().toLowerCase().includes(q)
   })
 })
 
@@ -1404,7 +1406,7 @@ watch(
     detailDraft.multiplierCorrectionPercent = skill.multiplierCorrectionPercent ?? 100
     detailDraft.isPolarDisorder = skill.isPolarDisorder === true
     detailDraft.settlementMult = skill.settlementMult ?? 0
-    detailDraft.note = resolveSkillNote(skill.id, skill.note)
+    detailDraft.note = displaySkillNote(skill)
     detailDraft.alias = detailPrepared.value?.alias ?? ''
   },
 )
@@ -1425,7 +1427,7 @@ function validatedCustomMultiplier(draft: typeof customDraft, source?: Skill) {
   })
 }
 
-async function saveCustomSkill() {
+function saveCustomSkill() {
   const name = customDraft.name.trim()
   if (!name) {
     customSaveHint.value = '请填写招式名称'
@@ -1440,8 +1442,14 @@ async function saveCustomSkill() {
     customSaveHint.value = error instanceof Error ? error.message : '倍率设置无效'
     return
   }
+  const reserved = reservedSkillReferences(props.allFlowSlots ?? slots.value, props.extraGains)
+  for (const item of buffStore.presetSkills) reserved.add(item.id)
+  for (const item of buffStore.customSkills) reserved.add(item.id)
+  const candidate = createCustomSkillId()
+  let id = candidate
+  for (let suffix = 1; reserved.has(id); suffix++) id = candidate + '-' + suffix
   const skill: Skill = {
-    id: createCustomSkillId(),
+    id,
     name,
     agentId: currentAgentId.value,
     source: 'custom',
@@ -1457,7 +1465,7 @@ async function saveCustomSkill() {
     note: customDraft.note.trim() || undefined,
   }
   try {
-    await buffStore.upsertCustomSkillDoc(skill)
+    buffStore.upsertCustomSkillDoc(skill, 'create')
   } catch (error) {
     customSaveHint.value = error instanceof Error ? error.message : '保存招式失败'
     return
@@ -1477,17 +1485,17 @@ async function saveCustomSkill() {
 
 function displaySkillNote(skill: Skill | null | undefined): string {
   if (!skill) return ''
-  return resolveSkillNote(skill.id, skill.note)
+  return skill.source === 'preset' ? resolveSkillNote(skill.id, skill.note) : (skill.note ?? '').trim()
 }
 
-async function saveDetailNote(): Promise<boolean> {
+function saveDetailNote(): boolean {
   const skill = detailSkill.value
   if (!skill) return false
   const note = detailDraft.note.trim()
   const base = (skill.note ?? '').trim()
-  if (skill.source === 'custom' && detailCanEditDefinition.value) {
+  if (skill.source === 'custom') {
     try {
-      await buffStore.upsertCustomSkillDoc({
+      buffStore.upsertCustomSkillDoc({
         ...skill,
         note: note || undefined,
       })
@@ -1495,8 +1503,7 @@ async function saveDetailNote(): Promise<boolean> {
       detailSaveHint.value = error instanceof Error ? error.message : '保存备注失败'
       return false
     }
-    clearSkillNoteOverride(skill.id)
-    detailSaveHint.value = '备注已保存'
+    detailSaveHint.value = '备注已保存到当前工作区'
     return true
   }
   if (note === base) {
@@ -1510,11 +1517,10 @@ async function saveDetailNote(): Promise<boolean> {
 }
 
 /** 保存本页可编辑内容：本方案显示名 + 备注（招式定义仍只读） */
-async function saveDetailPage() {
-  const flowGeneration = props.flowGeneration
+function saveDetailPage() {
   const prepared = detailPrepared.value
   const alias = detailDraft.alias.trim()
-  if (!(await saveDetailNote()) || flowGeneration !== props.flowGeneration) return
+  if (!saveDetailNote()) return
   if (prepared && (prepared.alias ?? '') !== alias) {
     updatePrepared(prepared.id, { alias: alias || null })
   }
@@ -1523,14 +1529,13 @@ async function saveDetailPage() {
 
 function resetDetailNote() {
   const skill = detailSkill.value
-  if (!skill) return
+  if (skill?.source !== 'preset') return
   clearSkillNoteOverride(skill.id)
   detailDraft.note = (skill.note ?? '').trim()
   detailSaveHint.value = '已恢复管理端备注'
 }
 
-async function saveDetailSkill() {
-  const flowGeneration = props.flowGeneration
+function saveDetailSkill() {
   const skill = detailSkill.value
   if (!skill || skill.source !== 'custom' || detail.value?.kind !== 'library') return
   const name = detailDraft.name.trim()
@@ -1541,7 +1546,7 @@ async function saveDetailSkill() {
   const anomaly = skillNeedsDualAgents(detailDraft.damageType)
   const intrinsicMultipliers = normalizeIntrinsicMultipliers(detailDraft.intrinsicMultipliers)
   try {
-    await buffStore.upsertCustomSkillDoc({
+    buffStore.upsertCustomSkillDoc({
       ...skill,
       name,
       damageType: detailDraft.damageType,
@@ -1558,52 +1563,50 @@ async function saveDetailSkill() {
     detailSaveHint.value = error instanceof Error ? error.message : '保存招式失败'
     return
   }
-  clearSkillNoteOverride(skill.id)
-  if (flowGeneration !== props.flowGeneration) return
   detailDraft.intrinsicMultipliers = intrinsicMultipliers
   detailSaveHint.value = '已保存'
 }
 
-/** 已保存方案的引用只读查询，等读完再提示 */
-async function skillRefPlaces(skillId: string): Promise<{ inCurrent: boolean; saved: string[] }> {
-  const inCurrent = gainTargetSkillIds(props.extraGains).has(skillId) || (props.allFlowSlots ?? slots.value).some((slot) =>
-    slot.flow.some(item => item.skillSource === 'custom' && item.skillId === skillId)
-    || slot.prepared?.some(item => !item.unboundReason && item.skillSource === 'custom' && item.skillId === skillId),
-  )
-  const references = await findSchemeSkillReferences(skillId)
-  return { inCurrent, saved: references.map(row => row.folder + '/' + row.name) }
+function skillRefPlaces(skillId: string): string[] {
+  const places = new Set<string>()
+  const teamSize = props.teamSlots.length || 3
+  for (const [index, slot] of (props.allFlowSlots ?? slots.value).entries()) {
+    const position = '队伍第 ' + (index % teamSize + 1) + ' 位'
+    if (slot.prepared?.some(item => !item.unboundReason && item.skillSource === 'custom' && item.skillId === skillId)) {
+      places.add(position + '的准备列表')
+    }
+    slot.flow.forEach((item, row) => {
+      if (item.skillSource === 'custom' && item.skillId === skillId) {
+        const name = props.flowNames?.[Math.floor(index / teamSize)]
+        places.add((name ? '流程「' + name + '」' : '流程') + position + '第 ' + (row + 1) + ' 次出招')
+      }
+    })
+  }
+  props.extraGains?.forEach((gain, index) => {
+    if (gainTargetSkillIds([gain], true).has(skillId)) places.add('额外增益「' + (gain.name || index + 1) + '」')
+  })
+  return [...places]
 }
 
-async function deleteCustomSkill(skill: Skill) {
+function deleteCustomSkill(skill: Skill) {
   if (skill.source !== 'custom') return
-  let places: { inCurrent: boolean; saved: string[] }
-  try {
-    places = await skillRefPlaces(skill.id)
-  } catch (error) {
-    // 读取失败保留招式数据，不改动引用；只报错
-    libraryWriteHint.value = `读取方案引用失败：${error instanceof Error ? error.message : String(error)}`
-    return
+  const generation = props.flowGeneration
+  function blocked() {
+    const places = skillRefPlaces(skill.id)
+    libraryWriteHint.value = places.length ? '请先解除以下引用：' + places.join('、') : ''
+    return places.length > 0
   }
-  const locations = [...(places.inCurrent ? ['当前方案'] : []), ...places.saved]
-  const message = locations.length
-    ? `「${skill.name}」仍被以下方案引用，删除后招式或增益目标将不可用。确定删除？\n${locations.join('\n')}`
-    : `删除自定义招式「${skill.name}」？`
+  if (blocked()) return
   openConfirm(
     {
       title: '删除自定义招式',
-      message,
+      message: '从当前工作区删除自建招式「' + skill.name + '」？',
       confirmText: '删除',
       danger: true,
     },
-    async () => {
-      libraryWriteHint.value = ''
-      try {
-        await buffStore.removeCustomSkillDoc(skill.id)
-      } catch (error) {
-        libraryWriteHint.value = error instanceof Error ? error.message : '删除招式失败'
-        return
-      }
-      clearSkillNoteOverride(skill.id)
+    () => {
+      if (generation !== props.flowGeneration || blocked()) return
+      buffStore.removeCustomSkillDoc(skill.id)
     },
   )
 }
@@ -2833,7 +2836,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
                 单次预览按当前角色、非失衡计算，不含行级设置，不计入总伤。异常强度提供者和触发者可在流程详情分别设置。
               </p>
               <p v-else class="empty-hint">
-                次数和失衡在流程行改。招式定义请回招式库。备注可在此本机修改。
+                次数和失衡在流程行改。招式定义请回招式库修改。
               </p>
 
               <label v-if="detailPrepared" class="detail-alias">
@@ -2851,8 +2854,9 @@ function scrollToAppend(list: 'flow' | 'prep') {
                 预设招式定义只读。备注可本机修改，未改时用管理端备注。
               </p>
               <p v-else-if="!detailCanEditDefinition" class="empty-hint">
-                自定义招式的定义只在招式库可改。备注可在此本机修改。
+                自建招式的备注随当前方案保存。其他设置请到招式库修改。
               </p>
+              <p v-else class="empty-hint">修改会影响当前工作区内所有引用。更新方案或另存后才会写入方案库。</p>
               <SkillDefinitionForm
                 :model-value="detailDraft"
                 :readonly="!detailCanEditDefinition"
@@ -3103,14 +3107,6 @@ function scrollToAppend(list: 'flow' | 'prep') {
               <button type="button" class="primary-btn save-action" @click="saveDetailSkill">
                 保存招式
               </button>
-              <button
-                v-if="hasSkillNoteOverride(detailSkill.id)"
-                type="button"
-                class="mini-btn"
-                @click="resetDetailNote"
-              >
-                恢复管理端备注
-              </button>
               <p v-if="detailSaveHint" class="empty-hint foot-hint">{{ detailSaveHint }}</p>
             </div>
             <div v-else-if="detailSkill" class="skill-detail-foot">
@@ -3118,7 +3114,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
                 保存本页内容
               </button>
               <button
-                v-if="hasSkillNoteOverride(detailSkill.id)"
+                v-if="detailSkill.source === 'preset' && hasSkillNoteOverride(detailSkill.id)"
                 type="button"
                 class="mini-btn"
                 @click="resetDetailNote"
@@ -3144,6 +3140,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
               <button type="button" class="close-btn" aria-label="关闭" @click="closeCustomForm">×</button>
             </header>
             <div class="skill-detail-body">
+              <p class="empty-hint">自建招式仅在当前工作区共用。切换方案前请更新方案或另存。</p>
               <SkillDefinitionForm :model-value="customDraft" />
             </div>
             <div class="skill-detail-foot">

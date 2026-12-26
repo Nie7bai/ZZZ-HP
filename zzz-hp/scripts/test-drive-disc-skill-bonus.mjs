@@ -81,7 +81,7 @@ for (const [enabled, firstOnly, expected] of [[true, false, 4964], [true, true, 
   const open = () => createCalculatorStorage({ factory, databaseName: 'shadow' })
   const storage = open()
   const pack = buildDamageCalcHistoryPack({
-    store: { schemes: { [entry.id]: entry }, dirs: {} }, currentSchemeId: entry.id, customSkills: [], customGroups: [],
+    store: { schemes: { [entry.id]: { ...entry, customSkills: [] } }, dirs: {} }, currentSchemeId: entry.id,
   })
   const result = await importDamageCalcHistoryIntoStorage(JSON.stringify(pack), {
     storage, mode: 'merge', presetSkills: [{ ...shadow.skill, source: 'preset' }],

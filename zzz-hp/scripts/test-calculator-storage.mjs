@@ -29,6 +29,7 @@ function check(name, ok, detail) {
   }
 }
 
+const customSkill = { id: 's1', source: 'custom', name: '自建招式', damageType: 'normal', agentId: 'a', skillTypes: ['basic'], baseMult: 100, multiplierMode: 'fixed' }
 const emptyStore = () => ({ version: 4, dirs: {}, schemes: {} })
 const teamSlot = (agentId) => ({
   agentId,
@@ -47,6 +48,7 @@ const scheme = (over = {}) => ({
   selectedBangbooId: 'none',
   bangbooRefine: 1,
   panelCalcMode: 'optimal',
+  customSkills: [],
   panelState: { externalPanel: {}, enemyInput: {} },
   slots: [
     fixtureSlot('f1'),
@@ -58,6 +60,7 @@ const scheme = (over = {}) => ({
 })
 const draft = (over = {}) => ({
   savedAt: 2000,
+  customSkills: [],
   loadedSchemeId: '/方案A',
   teamSlots: [teamSlot('a')],
   activeSlot: 0,
@@ -123,14 +126,12 @@ console.log('[2] 条件初始化写入完整数据')
         version: 4,
         dirs: { '/目录': { createdAt: 1, order: 1 } },
         schemes: {
-          '/方案A': scheme(),
+          '/方案A': scheme({ customSkills: [customSkill] }),
           '/目录/方案B': scheme({ id: '/目录/方案B', name: '方案B', folder: '/目录', order: 2 }),
         },
       },
       draft: draft({ slots: [] }),
       loadedSchemeId: '/方案A',
-      customSkills: [{ id: 's1', damageType: 'normal', name: '自建招式' }],
-      customGroups: [{ id: 'g1', name: '自建组' }],
     },
   })
   const list = await storage.readSchemeList()
@@ -153,10 +154,10 @@ console.log('[2] 条件初始化写入完整数据')
   )
   const snapshot = await storage.readFullSnapshot()
   check(
-    '全量快照含五类数据',
+    '全量快照中的定义归属对应方案',
     Object.keys(snapshot.store.schemes).length === 2 &&
-      snapshot.customSkills.length === 1 &&
-      snapshot.customGroups.length === 1 &&
+      snapshot.store.schemes[listedA.id].customSkills[0].id === 's1' &&
+      single.entry.customSkills.length === 0 && !('customSkills' in snapshot) &&
       snapshot.currentSchemeId === listedA.id &&
       Array.isArray(snapshot.draft.slots),
   )
@@ -251,7 +252,7 @@ console.log('[6] body-only 不触碰 slots 记录')
 console.log('[7] 方案保存与列表投影')
 {
   const { storage } = makeStorage()
-  await seedCalculatorStorage(storage, { data: { store: emptyStore() } })
+  await seedCalculatorStorage(storage, { data: { store: { ...emptyStore(), schemes: { '/方案A': scheme() } } } })
   const saved = await storage.createSchemeV4({ makeCurrent: true, entry: scheme({ id: '/新方案', name: '新方案', order: 1 }) })
   check('首次保存正文版本独立于整库版本', saved.schemeRevision === 1 && saved.folderRevisions[''] === 2)
   const list = await storage.readSchemeList()
@@ -263,7 +264,7 @@ console.log('[7] 方案保存与列表投影')
     '全量快照与当前方案一致',
     snapshot.currentSchemeId === saved.entry.id &&
       snapshot.store.schemes[saved.entry.id].name === '新方案' &&
-      snapshot.schemeList.length === 1,
+      snapshot.schemeList.length === 2,
   )
 }
 
@@ -364,18 +365,15 @@ console.log('[11] 恢复草稿的单事务读取视图')
   check('恢复视图带方案版本', restore.schemeRevision === 1)
 }
 
-console.log('[12] 自建招式与组一次读出')
+console.log('[12] 未关联草稿独立读回自建招式')
 {
   const { storage } = makeStorage()
   await seedCalculatorStorage(storage, {
-    data: {
-      store: emptyStore(),
-      customSkills: [{ id: 's1', damageType: 'normal', name: '招式' }],
-      customGroups: [{ id: 'g1', name: '组' }],
-    },
+    data: { store: emptyStore(), draft: draft({ loadedSchemeId: '', customSkills: [customSkill] }) },
   })
-  const { customSkills, customGroups } = await storage.readCustomSkillsAndGroups()
-  check('自建招式与组完整', customSkills.length === 1 && customGroups.length === 1)
+  storage.close()
+  const { draft: restored } = await storage.readWorkingDraft()
+  check('自建招式随草稿保留', restored.customSkills.length === 1 && restored.customSkills[0].name === customSkill.name)
 }
 console.log('[15] versionchange 释放连接')
 {
@@ -431,16 +429,20 @@ console.log('[15c] 打开或恢复时发现新增损坏，仅隔离目标')
   raw.close()
 }
 
-console.log('[16] 打开失败与 blocked 可结束并重试')
+console.log('[16] 打开失败后可在同一实例重试')
 {
-  const throwing = createCalculatorStorage({
+  const factory = new IDBFactory()
+  let firstOpen = true
+  const throwing = withFixtureCatalog(createCalculatorStorage({
     databaseName: 'broken',
     factory: {
-      open() {
+      open(...args) {
+        if (!firstOpen) return factory.open(...args)
+        firstOpen = false
         throw new Error('open boom')
       },
     },
-  })
+  }))
   let openError = null
   try {
     await throwing.readVersion()
@@ -449,11 +451,8 @@ console.log('[16] 打开失败与 blocked 可结束并重试')
   }
   check('open 抛错转为 StorageOpenError', openError instanceof StorageOpenError)
 
-  // [15b] 以真实的旧连接阻塞并恢复，v4 等待旧连接释放，不提前报错。
-  const { factory, databaseName } = makeStorage()
-  const retried = withFixtureCatalog(createCalculatorStorage({ factory, databaseName }))
-  await seedCalculatorStorage(retried, { data: { store: emptyStore() } })
-  check('失败后可重试打开', (await retried.readVersion()).storeRevision >= 1)
+  const saved = await throwing.createSchemeV4({ entry: scheme() })
+  check('失败后可重试打开', (await throwing.readVersion()).storeRevision === 1 && (await throwing.readScheme(saved.entry.id)).revision === 1)
 }
 
 console.log('[17] 同名重建分配新 ID，单事务与分次重建都拒绝旧覆盖')

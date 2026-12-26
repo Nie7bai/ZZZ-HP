@@ -35,6 +35,7 @@ active.value = 0
 assert.deepEqual(order(), ['开场', 'a', ''])
 
 const base = {
+  customSkills: [{ id: 'skill', name: '普攻', source: 'custom', damageType: 'normal', multiplierMode: 'fixed', baseMult: 100 }],
   savedAt: 1, teamSlots: [{ agentId: 'agent', rank: 0, wengineId: '', wengineRefine: 1 }], activeSlot: 0,
   selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'panel', panelState: {},
 }
@@ -63,14 +64,13 @@ await storage.saveWorkingDraftV4({ draft: updated, writeMode: 'slots-only',
   expectedDraftRevision: (await storage.readWorkingDraft()).revision })
 assert.deepEqual((await open('blank-draft').readWorkingDraft()).draft.flowVariants, updated.flowVariants)
 
-await storage.commitSchemeIdentityBatchV4({customSkills:{put:[{id:'skill', name:'普攻',source:'custom',damageType:'normal',multiplierMode:'fixed',baseMult:100}]}})
 await storage.createSchemeV4({ entry: { ...base, id: 's:/空白行', name: '空白行', order: 0, folder: '', flowVariants: archive } })
 const pack = await exportDamageCalcHistoryFromStorage({ storage })
 for (const mode of ['merge', 'replace']) {
   const dest = open('blank-' + mode)
   assert.equal((await importDamageCalcHistoryIntoStorage(pack, { storage: dest, mode })).added, 1)
   const [saved] = Object.values((await open('blank-' + mode).readFullSnapshot()).store.schemes)
-  // 合并导入会给没有定义的可选技能组字段补 undefined，比较文件实际保存的内容。
+  assert.equal(saved.customSkills[0].id, 'skill')
   assert.deepEqual(JSON.parse(JSON.stringify(saved.flowVariants)), archive)
 }
 console.log('空白行通过：顺序与槽位、旧版与异常数据隔离、草稿、方案包合并及覆盖往返')

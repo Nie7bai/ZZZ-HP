@@ -1,12 +1,10 @@
-import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME } from '../shared/schemeValidation.js'
+import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME, inspectLocalScheme, schemePackFormatError, schemeStructureIssue } from '../shared/schemeValidation.js'
+import { convertV7SchemePack } from '../shared/schemeV7Conversion.js'
 import { readSchemePresets } from './schemePresets.js'
-import { presetDefinitionIssue, privateSkillOwnerIssue, inspectSchemePack, inspectSchemeDefinitions, collectRecoveryDependencies, schemeStructureIssue } from '../shared/schemeValidation.js'
-import { inspectSchemeFlows, buildSkillDirectory, referencedSchemeDependencies } from '../shared/skillFlowArchive.js'
-import { normalizePersonalSkill } from '../shared/personalSkill.js'
 import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 import crypto from 'node:crypto'
 import pool from '../config/db.js'
-import { migrateAttributeAnomalyNamingDeep } from '../utils/attributeAnomalyMigration.js'
+import { isDeepStrictEqual } from 'node:util'
 
 /**
  * 共用方案（服务端预设方案）。
@@ -19,17 +17,20 @@ import { migrateAttributeAnomalyNamingDeep } from '../utils/attributeAnomalyMigr
 const TABLE = 'calculator_shared_scheme_v' + SCHEME_PACK_VERSION
 const RECOVERY_TABLE = TABLE + '_recovery'
 const V6_TABLE = 'calculator_shared_scheme_v6'
+const V7_TABLE = 'calculator_shared_scheme_v7'
+const BACKUP_TABLE = TABLE + '_v7_backup'
 const ORIGINAL_TABLES = ['calculator_shared_scheme', 'calculator_shared_scheme_recovery',
-  V6_TABLE, V6_TABLE + '_recovery']
+  V6_TABLE, V6_TABLE + '_recovery', V7_TABLE, V7_TABLE + '_recovery']
 
 // 只读追溯，不建旧表。JSON 列按原始文本返回，避免把旧档中的大整数转成 JS 数字。
-async function readOriginalTables(db, locked = false) {
+async function readOriginalTables(db, locked = false, olderOnly = false) {
   const tables = {}
   for (const table of ORIGINAL_TABLES) {
-    if (locked && !table.startsWith(V6_TABLE)) continue
+    if (locked && !table.startsWith(V7_TABLE)) continue
+    if (olderOnly && table.startsWith(V7_TABLE)) continue
     try {
       const [rows] = await db.query({
-        sql: 'SELECT * FROM ' + table + (table.startsWith(V6_TABLE) ? ' ORDER BY id' : '') + (locked ? ' FOR UPDATE' : ''),
+        sql: 'SELECT * FROM ' + table + (table.startsWith(V7_TABLE) ? ' ORDER BY id' : '') + (locked ? ' FOR UPDATE' : ''),
         typeCast(field, next) {
           return ['JSON','LONGLONG','NEWDECIMAL','TIMESTAMP','DATETIME','DATE'].includes(field.type)
             ? field.string('utf8') : next()
@@ -41,19 +42,6 @@ async function readOriginalTables(db, locked = false) {
     }
   }
   return tables
-}
-
-function v6Revision(tables) {
-  return crypto.createHash('sha256').update(JSON.stringify([tables[V6_TABLE], tables[V6_TABLE + '_recovery']])).digest('hex')
-}
-
-export async function readOriginalSharedSchemes() {
-  const tables = await readOriginalTables(pool)
-  return {
-    type: 'zzz-hp-scheme-recovery', tables,
-    revision: tables[V6_TABLE]?.length ? v6Revision(tables) : '',
-    reason: '原件仅供追溯。管理员可将 v6 共用方案升级到空的新版库，旧版恢复表仅随原件取回。',
-  }
 }
 
 const MAX_PACK_BYTES = 8 * 1024 * 1024
@@ -136,36 +124,15 @@ export function sharedSchemeId(folder, name) {
   return `schv${SCHEME_PACK_VERSION}-${hash}`
 }
 
-function publicDependencies(pack, entry) {
-  const referenced = referencedSchemeDependencies(pack, entry)
-  const dependencies = migrateAttributeAnomalyNamingDeep(
-    prepareCurrentSkillTargetDocument(referenced, '共用方案依赖'),
-  )
-  const checked = inspectSchemeDefinitions(dependencies)
-  if (checked.issue || checked.skillConflict) throw invalid(checked.issue || checked.skillConflict)
-  const ownerIssue = privateSkillOwnerIssue(checked.customSkills, checked.skillGroups)
-  if (ownerIssue) throw invalid(ownerIssue)
-  for (const skill of checked.customSkills) normalizePersonalSkill(skill, null, true)
-  return { customSkills: checked.customSkills, skillGroups: checked.skillGroups }
-}
-
-// 仅在公开投影时去除隔离原文。审核与写入使用同一逐套结论。
-function buildPublicationDirectory(pack, presets) {
-  const skills = (pack.customSkills ?? []).map(skill => normalizePersonalSkill(skill, null, true))
-  return buildSkillDirectory(presets?.definitions ?? [], skills)
-}
-
-export function inspectSharedPayload(entry, pack, presets, directory) {
-  const issue = schemeStructureIssue(entry)
-  if (issue) return { reason: issue }
+// 发布和下载共用同一个投影。依赖列仅保留空容器。
+function inspectSharedPayload(entry, presets) {
   try {
-    const report = inspectSchemeFlows(entry, directory ?? buildPublicationDirectory(pack, presets))
-    if (report.blockingReason) return { reason: report.blockingReason }
-    const { rawJson, customSkills, skillGroups, ...config } = report.entry
-    if (config.flowVariants) config.flowVariants = { activeId: report.activeId, variants: report.healthy }
-    const payload = prepareCurrentSkillTargetDocument(config, '共用方案')
-    const dependencies = publicDependencies(pack, payload)
-    return { payload, dependencies, notices: report.notices, reason: report.reason ? readString('部分流程已隔离：' + report.reason, 500) : '' }
+    const issue = schemeStructureIssue(entry)
+    if (issue) return { reason: issue }
+    const report = inspectLocalScheme(structuredClone(entry), presets.definitions, { publish: true })
+    const payload = prepareCurrentSkillTargetDocument(report.entry, '共用方案')
+    return { payload, dependencies: {}, notices: report.notices,
+      reason: report.reason ? readString('部分流程已隔离：' + report.reason, 500) : '' }
   } catch (error) {
     return { reason: readString(error.message, 500) || '方案或依赖校验失败' }
   }
@@ -177,16 +144,15 @@ async function inspectStoredSchemes(db, rows) {
     const dependencies = row.dependencies_json ?? row.dependencies
     return { row, raw: parseJson(payload, payload), originalDependencies: parseJson(dependencies, dependencies) }
   })
-  const presets = await readSchemePresets(db, originals.map(s => s.originalDependencies), originals.map(s => s.raw))
+  const entries = originals.map(s => s.raw)
+  const presets = await readSchemePresets(db, entries, entries)
   return originals.map(original => ({ ...original, ...inspectStoredScheme(original, presets) }))
 }
 
 function inspectStoredScheme({ row, raw, originalDependencies }, presets) {
   if (row.format_version !== SCHEME_PACK_VERSION) return { reason: row.id + ' ' + INCOMPATIBLE_SCHEME }
-  const definitions = inspectSchemeDefinitions(originalDependencies)
-  const reason = definitions.issue || definitions.skillConflict || presetDefinitionIssue(definitions, presets)
-  if (reason) return { reason }
-  return inspectSharedPayload(raw, definitions, presets)
+  if (!isDeepStrictEqual(originalDependencies ?? {}, {})) return { reason: 'v8 依赖列必须为空' }
+  return inspectSharedPayload(raw, presets)
 }
 
 export async function preflightSharedSchemes(db) {
@@ -207,8 +173,8 @@ function archivedScheme(sourceKey, raw, dependencies, reason) {
 
 /** 只处理可解析的方案包；逐条校验，不把损坏条目交给发布路径。 */
 function checkSharedSchemePack(rawPack) {
-  const definitions = inspectSchemePack(rawPack)
-  if (definitions.issue || definitions.skillConflict) throw invalid(definitions.issue || definitions.skillConflict)
+  const issue = schemePackFormatError(rawPack)
+  if (issue) throw invalid(issue)
   const entries = Object.entries(rawPack.schemes)
   if (!entries.length) throw invalid('方案包里没有方案')
   if (entries.length > MAX_SCHEMES) throw invalid(`方案数量过多（上限 ${MAX_SCHEMES}）`)
@@ -216,35 +182,26 @@ function checkSharedSchemePack(rawPack) {
     throw invalid('方案包过大（上限 8MB）')
   }
 
-  return { rawPack, definitions, entries }
+  return { entries }
 }
 
 export function buildSharedSchemeRows(rawPack) {
   return projectSharedSchemeRows(checkSharedSchemePack(rawPack))
 }
 
-function projectSharedSchemeRows({ rawPack, definitions, entries }, presets) {
-  const ownerIssue = privateSkillOwnerIssue(definitions.customSkills, definitions.skillGroups, presets?.groups)
-  if (ownerIssue) throw invalid(ownerIssue)
-  let directory
-  try { directory = buildPublicationDirectory(definitions, presets) }
-  catch (error) { throw invalid(error.message) }
+function projectSharedSchemeRows({ entries }, presets = { definitions: [] }) {
   const usedIds = new Set()
   const rows = []
   const quarantined = []
   entries.forEach(([key, original], index) => {
-    const preserve = (reason) => quarantined.push(
-      archivedScheme(key, original, collectRecoveryDependencies(rawPack, original), reason),
-    )
     if (Buffer.byteLength(JSON.stringify(original), 'utf8') > MAX_SCHEME_BYTES) {
-      preserve('单条方案超出发布大小上限')
-      return
+      throw invalid(key + ' 单条方案超出发布大小上限')
     }
-    const { payload: entry, dependencies, reason } = inspectSharedPayload(original, definitions, presets, directory)
-    if (!entry) { preserve(reason); return }
+    const { payload: entry, dependencies, reason } = inspectSharedPayload(original, presets)
+    if (!entry) throw invalid(key + ' ' + reason)
     const name = readString(entry.name, MAX_NAME_LENGTH)
-    if (!name) { preserve('方案名为空'); return }
-    if (reason) preserve(reason)
+    if (!name) throw invalid(key + ' 方案名为空')
+    if (reason) quarantined.push(archivedScheme(key, original, {}, reason))
     const folder = normalizeFolder(entry.folder)
     let id = sharedSchemeId(folder, name)
     if (usedIds.has(id)) {
@@ -363,79 +320,135 @@ async function protectStoredSchemes(conn, ids, deleting = false) {
   return existing.length
 }
 
-// 单独的管理员入口。按旧行独立解析依赖，避免两份同号自建招式互相覆盖。
-class FlowChoiceRequired extends Error {
-  constructor(choice) {
-    super('请选择可用流程')
-    this.choice = choice
+async function readV7Backup(db, locked = false) {
+  try {
+    const [[row]] = await db.query('SELECT snapshot FROM ' + BACKUP_TABLE + ' WHERE id = 1' + (locked ? ' FOR UPDATE' : ''))
+    return row ? JSON.parse(row.snapshot) : null
+  } catch (error) {
+    if (locked || error.code !== 'ER_NO_SUCH_TABLE') throw error
+    return null
   }
 }
 
-export async function upgradeV6SharedSchemes(revision, selections = {}) {
-  const { convertV6SchemePack } = await import('../shared/schemeV6Conversion.js')
+async function hasUpgradeTarget(db, locked) {
+  for (const table of [TABLE, RECOVERY_TABLE]) {
+    try {
+      const [rows] = await db.query('SELECT id FROM ' + table + (locked ? ' FOR UPDATE' : ' LIMIT 1'))
+      if (rows.length) return true
+    } catch (error) {
+      if (locked || error.code !== 'ER_NO_SUCH_TABLE') throw error
+    }
+  }
+  return false
+}
+
+// 仅管理端显式预览和确认时运行。每条旧记录是一个独立来源。
+async function planV7Upgrade(db, tables, locked) {
+  const originals = tables[V7_TABLE] ?? []
+  const recovered = tables[V7_TABLE + '_recovery'] ?? []
+  const rows = []
+  const archive = []
+  const assignments = []
+  const rejected = []
+  const notices = []
+  const unassigned = []
+  const conflict = await hasUpgradeTarget(db, locked) ? '新版共用库或恢复表已有数据，未覆盖现有记录' : ''
+  for (const row of recovered) {
+    const record = archivedScheme('v7/recovery/' + row.id, row, {}, readString(row.reason, 500) || 'v7 恢复资料')
+    archive.push(record)
+    assignments.push({ source: 'recovery', oldId: row.id, recoveryId: record.id })
+  }
+  for (const row of originals) {
+    const raw = parseJson(row.payload, null)
+    const dependencies = parseJson(row.dependencies, row.dependencies == null ? {} : null)
+    const presets = await readSchemePresets(db, [dependencies], [raw], { lock: locked })
+    try {
+      if (row.format_version !== 7 || !raw || !dependencies || typeof dependencies !== 'object' || Array.isArray(dependencies)) {
+        throw invalid('v7 原件格式错误')
+      }
+      const pack = { type: 'zzz-hp-schemes', version: 7, schemes: { [row.id]: raw },
+        customSkills: dependencies.customSkills ?? [], skillGroups: dependencies.skillGroups ?? [] }
+      const converted = convertV7SchemePack(pack, { presetSkills: presets.definitions })
+      if (converted.rejected.length) throw invalid(converted.rejected[0].reason)
+      const result = projectSharedSchemeRows(checkSharedSchemePack(converted.pack), presets)
+      if (result.rows.length !== 1) throw invalid('转换结果数量不符')
+      const { payload } = result.rows[0]
+      // 名称与目录可以被管理员修改。新身份由旧记录编号决定。
+      const id = 'schv' + SCHEME_PACK_VERSION + '-' + crypto.createHash('sha256').update('v7/' + row.id).digest('hex').slice(0, 32)
+      const assignment = { source: 'scheme', oldId: row.id, newId: id, skillIds: payload.customSkills.map(skill => skill.id) }
+      for (const item of converted.unassigned) unassigned.push({ oldId: row.id, item })
+      for (const message of converted.notices) notices.push(row.id + ' ' + message)
+      for (const item of result.quarantined) {
+        const record = archivedScheme('v7/' + row.id, row, {}, item.reason)
+        archive.push(record)
+        assignment.recoveryId = record.id
+      }
+      assignments.push(assignment)
+      rows.push({ ...row, id, payload })
+    } catch (error) {
+      const reason = readString(error.message, 500) || '无法无损升级'
+      const record = archivedScheme('v7/' + row.id, row, {}, reason)
+      archive.push(record)
+      rejected.push({ oldId: row.id, name: row.name, reason, recoveryId: record.id })
+      unassigned.push({ oldId: row.id, reason, dependencies: row.dependencies })
+    }
+  }
+  const preview = { imported: rows.length, recoveryCount: archive.length, rejected, unassigned, assignments, notices, conflict }
+  const source = Object.fromEntries(Object.entries(tables).filter(([name]) => name.startsWith(V7_TABLE)))
+  const revision = conflict || (!originals.length && !recovered.length) ? '' :
+    crypto.createHash('sha256').update(JSON.stringify([source, preview, rows])).digest('hex')
+  return { source, rows, archive, preview, revision }
+}
+
+export async function readOriginalSharedSchemes() {
+  const backup = await readV7Backup(pool)
+  if (backup) {
+    const older = await readOriginalTables(pool, false, true)
+    return { ...backup, tables: { ...older, ...backup.tables }, archived: true, revision: '',
+      reason: 'v7 为升级时的固定备份。更早版本只提供原库记录，均仅供追溯。' }
+  }
+  const tables = await readOriginalTables(pool)
+  const { preview, revision } = await planV7Upgrade(pool, tables, false)
+  return { type: 'zzz-hp-scheme-recovery', tables, revision, preview, archived: false,
+    reason: '仅 v7 可显式升级。旧版恢复资料和无法转换的记录只留档，不会发布。' }
+}
+
+export async function upgradeV7SharedSchemes(revision) {
+  if (!revision) throw invalid('请先预览 v7 共用库')
   await ensureTable()
   await ensureRecoveryTable()
+  await pool.query(`CREATE TABLE IF NOT EXISTS ${BACKUP_TABLE} (
+    id TINYINT NOT NULL PRIMARY KEY, snapshot LONGTEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`)
   return runSharedSchemeWrite(async conn => {
+    if (await readV7Backup(conn, true)) throw invalid('本次升级已确认，请取回固定备份')
     const tables = await readOriginalTables(conn, true)
-    if (!tables[V6_TABLE]?.length || revision !== v6Revision(tables)) throw invalid('v6 共用库已变化或为空，请重新取回原件')
-    const [existing] = await conn.query(`SELECT id FROM ${TABLE} FOR UPDATE`)
-    if (existing.length) throw invalid('新版共用库已有方案，升级已停止，未覆盖现有记录')
-    const notices = []
-    let imported = 0
-    for (const row of tables[V6_TABLE]) {
-      if (row.format_version !== 6) throw invalid(row.id + ' 不是 v6 共用方案')
-      const raw = parseJson(row.payload, null)
-      const dependencies = parseJson(row.dependencies, row.dependencies == null ? {} : null)
-      if (!raw || !dependencies) throw invalid(row.id + ' 原件无法解析')
-      const pack = { type: 'zzz-hp-schemes', version: 6, schemes: { [row.id]: raw },
-        customSkills: dependencies.customSkills ?? [], skillGroups: dependencies.skillGroups ?? [] }
-      const variants = Array.isArray(raw.flowVariants?.variants) ? raw.flowVariants.variants : [raw]
-      const preparation = variants.flatMap(variant => Array.isArray(variant?.slots)
-        ? variant.slots.map(slot => slot?.prepared) : [])
-      const presets = await readSchemePresets(conn, [pack], [{ ...raw, preparation }])
-      const messages = []
-      let result
-      try {
-        const directory = buildPublicationDirectory(pack, presets)
-        const checked = checkSharedSchemePack(convertV6SchemePack(pack, {
-          directory, notices: messages,
-          chooseFlow(choice) {
-            if (Object.hasOwn(selections, row.id)) return selections[row.id]
-            throw new FlowChoiceRequired({ ...choice, name: row.name, schemeId: row.id })
-          },
-        }))
-        const conflict = presetDefinitionIssue(checked.definitions, presets)
-        if (conflict) throw invalid(conflict)
-        result = projectSharedSchemeRows(checked, presets)
-      } catch (error) {
-        if (error instanceof FlowChoiceRequired) throw error
-        throw invalid(row.name + '（' + row.id + '）升级失败：' + error.message)
-      }
-      for (const item of result.quarantined) messages.push(item.reason)
-      if (messages.length) {
-        const reason = messages.join('；')
-        notices.push(row.name + '（' + row.id + '）：' + reason)
-        await writeRecoveryRow(conn, archivedScheme(row.id, raw, dependencies, reason.slice(0, 500)))
-      }
-      const entry = result.rows[0]
-      if (!entry) continue
+    const plan = await planV7Upgrade(conn, tables, true)
+    if (plan.preview.conflict) throw invalid(plan.preview.conflict)
+    if (plan.revision !== revision) throw invalid('v7 共用库或转换结果已变化，请重新预览')
+    const backup = { type: 'zzz-hp-scheme-recovery', tables: plan.source, preview: plan.preview, sourceRevision: revision }
+    const snapshot = JSON.stringify(backup)
+    await conn.query(`INSERT INTO ${BACKUP_TABLE} (id, snapshot) VALUES (1, ?)`, [snapshot])
+    if (JSON.stringify(await readV7Backup(conn)) !== snapshot) throw invalid('升级原件备份核对失败')
+    for (const row of plan.rows) {
       await conn.query(
         `INSERT INTO ${TABLE} (id, name, folder, description, payload, dependencies, sort_order, enabled, format_version)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [row.id, row.name, row.folder, row.description, JSON.stringify(entry.payload),
-          JSON.stringify(entry.dependencies), row.sort_order, row.enabled, SCHEME_PACK_VERSION],
+        [row.id, row.name, row.folder, row.description, JSON.stringify(row.payload), '{}', row.sort_order, row.enabled, SCHEME_PACK_VERSION],
       )
-      imported++
     }
-    if (!imported) throw invalid(notices.join('；') || '没有可升级的共用方案')
+    for (const record of plan.archive) await writeRecoveryRow(conn, record)
     const [saved] = await conn.query(`SELECT * FROM ${TABLE}`)
-    const verified = await inspectStoredSchemes(conn, saved)
-    if (saved.length !== imported || verified.some(item => !item.payload || item.reason)) throw invalid('新版共用方案读回核对失败')
-    return { imported, notices }
-  }).catch(error => {
-    // 等用户选择期间不能持有写锁，也不能留下前面已转换的记录。
-    if (error instanceof FlowChoiceRequired) return { imported: 0, notices: [], choice: error.choice }
-    throw error
+    const [archived] = await conn.query(`SELECT id FROM ${RECOVERY_TABLE}`)
+    const inspected = await inspectStoredSchemes(conn, saved)
+    if (saved.length !== plan.rows.length || archived.length !== plan.archive.length ||
+        plan.archive.some(record => !archived.some(row => row.id === record.id)) ||
+        plan.rows.some(expected => !inspected.some(({ row, payload, reason }) =>
+          !reason && row.id === expected.id && row.name === expected.name && row.folder === expected.folder &&
+          row.description === expected.description && row.enabled === expected.enabled && row.sort_order === expected.sort_order &&
+          isDeepStrictEqual(payload, JSON.parse(JSON.stringify(expected.payload)))))) throw invalid('新版共用方案或恢复表读回核对失败')
+    return plan.preview
   })
 }
 
@@ -446,11 +459,8 @@ export async function importSharedSchemes(pack, options = {}) {
   await ensureRecoveryTable()
 
   return runSharedSchemeWrite(async conn => {
-    const presets = await readSchemePresets(conn, [pack], pack.schemes)
-    const conflict = presetDefinitionIssue(checked.definitions, presets)
-    if (conflict) throw invalid(conflict)
+    const presets = await readSchemePresets(conn, Object.values(pack.schemes), pack.schemes, { lock: true })
     const { rows, skipped, quarantined } = projectSharedSchemeRows(checked, presets)
-    if (!rows.length) throw invalid(quarantined[0]?.reason || '方案中没有可用流程')
     // 合并只锁定本次会覆盖的旧行，替换则检查整库。
     const ids = rows.map((row) => row.id).sort()
     await protectStoredSchemes(conn, mode === 'merge' ? ids : null)

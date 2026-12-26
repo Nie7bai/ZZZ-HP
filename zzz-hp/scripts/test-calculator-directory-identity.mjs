@@ -41,6 +41,7 @@ const entry = (name, folder = '', marker = 2) => ({
   selectedBangbooId: 'none',
   bangbooRefine: 1,
   panelCalcMode: 'optimal',
+  customSkills: [],
   panelState: { externalPanel: {}, enemyInput: { level: marker } },
   slots: [fixtureSlot('hit')],
 })

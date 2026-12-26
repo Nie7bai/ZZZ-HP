@@ -2,7 +2,7 @@
 import InfoTip from '@/components/common/InfoTip.vue'
 import SchemeTeamDetails from '@/components/calculator/SchemeTeamDetails.vue'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
-import { chooseV6Flow, convertV6File, exportV6Original, previewV6Upgrade } from '@/utils/calculatorV6Upgrade'
+import { chooseV6Flow, upgradeFile, originalForDownload, previewBrowserUpgrade, readUpgradeHistory } from '@/utils/calculatorV6Upgrade'
 import { downloadOriginalArchive, downloadArchiveJson } from '@/utils/calculatorStorageMigration'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { AgentBuffDoc, DriveDiscBuffDoc, WengineBuffDoc } from '@/types/calculator'
@@ -103,60 +103,63 @@ const emit = defineEmits<{
 const importMode = ref<'replace' | 'merge'>('replace')
 /** 导出 / 导入 / 共用方案同一时段只跑一个，按钮真的开始后才置忙并防重复 */
 const packBusy = ref(false)
-const v6FileInput = ref<HTMLInputElement | null>(null)
+const oldFileInput = ref<HTMLInputElement | null>(null)
 async function withUpgradeStatus(run: () => Promise<void>) {
   if (packBusy.value) return
   packBusy.value = true
   try { await run() }
-  catch (error) { reportAction('v6 操作未完成，原件未修改。' + String(error)) }
+  catch (error) { reportAction('升级操作未完成，原件未修改。' + String(error)) }
   finally { packBusy.value = false }
 }
 
-function takeV6Original() {
+function takeOriginal(version: 6 | 7, history = false) {
   return withUpgradeStatus(async () => {
-    downloadArchiveJson(await exportV6Original(), 'zzz-hp-v6-originals')
-    reportAction('v6 原件已生成，请核对浏览器下载记录。')
+    const data = history ? await readUpgradeHistory(version) : await originalForDownload(version)
+    downloadArchiveJson(data, 'zzz-hp-v' + version + (history ? '-history' : '-originals'))
+    reportAction('已生成文件，请核对浏览器下载记录。')
   })
 }
 
 function upgradePresets() {
   const store = useCalculatorBuffStore()
   if (!store.skillTargetCatalogReady) throw new Error('招式目录尚未核实，请重新加载后重试')
-  return { presetSkills: store.presetSkills, presetGroups: store.presetSkillGroups }
+  return { presetSkills: store.presetSkills }
 }
 
-function upgradeV6Browser() {
+function upgradeBrowser(version: 6 | 7) {
   return withUpgradeStatus(async () => {
-    const upgrade = await previewV6Upgrade({ ...upgradePresets(), chooseFlow: chooseV6Flow })
-    downloadArchiveJson(upgrade.backup, 'zzz-hp-v6-originals')
+    const upgrade = await previewBrowserUpgrade({ version, ...upgradePresets(), chooseFlow: chooseV6Flow })
+    downloadArchiveJson(upgrade.backup, 'zzz-hp-v' + version + '-originals')
     const action = upgrade.merge
       ? '已有本机数据，将合并方案并保留本机草稿和当前项。'
       : '本机库为空，将恢复方案、当前项及可用的工作草稿。'
     confirmAlways({
-      title: '升级浏览器 v6 方案库',
-      message: '请先确认已下载 v6 原件。待处理 ' + upgrade.count + ' 份。' + action +
+      title: '升级浏览器 v' + version + ' 方案库',
+      message: '请关闭旧版页面并确认已下载原件。可升级 ' + upgrade.count + ' 份。' + action +
         '确认后请刷新页面读取新版库。' + upgrade.notices.join('；'),
       confirmText: '已备份，确认升级',
       importPreview: true,
     }, () => withUpgradeStatus(async () => {
       const report = await upgrade.commit()
-      reportAction(formatImportResult(report) + '。请刷新页面读取升级后的方案和草稿。')
+      reportAction(formatImportResult(report) + '。' + upgrade.summary +
+        '。在「更多」中可取回 v' + version + ' 升级历史与原件。请刷新页面读取升级后的方案和草稿。')
     }))
   })
 }
 
-function upgradeV6File(event: Event) {
+function convertOldFile(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
   return withUpgradeStatus(async () => {
-    const { converted, notices } = convertV6File(JSON.parse(await file.text()), upgradePresets().presetSkills, chooseV6Flow)
+    const { converted, notices, history } = upgradeFile(JSON.parse(await file.text()), upgradePresets().presetSkills, chooseV6Flow)
+    if (history) downloadArchiveJson(history, 'zzz-hp-scheme-history')
     const json = JSON.stringify(converted, null, 2)
     const preview = await props.previewImport(json, 'replace')
     if (preview.errors.length) throw new Error([...notices, ...preview.errors].join('；'))
     downloadArchiveJson(json, 'zzz-hp-schemes-v' + converted.version)
-    reportAction('已另存新版方案副本，本机库未修改。' + [...notices, ...preview.notices].join('；'))
+    reportAction((history ? '离开前请核对新版副本与历史资料两份下载，若下载受阻请保留原文件。' : '已另存新版方案副本。') + '本机库未修改。' + [...notices, ...preview.notices].join('；'))
   })
 }
 
@@ -597,25 +600,27 @@ function enterSharedFolder(path: string) {
   sharedCurrentFolder.value = path
 }
 
-/**
- * 使用预设：把它复制进本机方案库（必要时合并自建招式 / 技能组），再交给父组件加载。
- * 服务端预设本身不改；本机这份之后可正常改名 / 覆盖 / 删除。
- */
-/** 使用预设：数据层一次提交复制与选中项，父页面随后按事务结果加载；失败保留页面。 */
-async function useSharedScheme(preset: SharedSchemeDoc) {
+function useSharedScheme(preset: SharedSchemeDoc) {
   if (packBusy.value) return
   if (!preset.payload) {
     formMessage.value = '该预设缺少方案内容，无法使用'
     return
   }
-  packBusy.value = true
-  formMessage.value = `正在使用预设「${preset.name}」…`
-  try {
-    const outcome = await props.useSharedSchemePreset(preset)
-    applyPackOutcome(outcome, 'shared', preset.name)
-  } finally {
-    packBusy.value = false
-  }
+  confirmAlways({
+    title: '使用预设方案',
+    message: '使用「' + preset.name + '」将替换当前工作草稿，包括尚未保存到方案的自建招式。需要保留请取消并先保存方案。',
+    confirmText: '放弃草稿并使用',
+  }, async () => {
+    if (packBusy.value) return
+    packBusy.value = true
+    formMessage.value = `正在使用预设「${preset.name}」…`
+    try {
+      const outcome = await props.useSharedSchemePreset(preset)
+      applyPackOutcome(outcome, 'shared', preset.name)
+    } finally {
+      packBusy.value = false
+    }
+  })
 }
 
 /** 导入 / 共用方案结果的统一展示；冲突时保留所选文件或预设，等待明确再次提交 */
@@ -1167,7 +1172,7 @@ function pendingImportHint(result: DamageCalcHistoryImportResult): string {
   const pending: string[] = []
   if (result.pendingSkillTargetCount) pending.push(result.pendingSkillTargetCount + ' 条增益的招式目标待补')
   if (result.missingSkillCount) pending.push('方案库有 ' + result.missingSkillCount + ' 处自建招式引用待补')
-  if (result.missingSkillCount) pending.push('请将原方案与对应的自建招式一起导入')
+  if (result.missingSkillCount) pending.push('请在对应方案内核对招式来源')
   if (result.isolatedFlowWarnings?.length) {
     pending.unshift(...result.isolatedFlowWarnings, '载入对应方案，在流程列表的「不可用」处导出原文并自行重建')
   }
@@ -1182,9 +1187,9 @@ function formatImportResult(result: DamageCalcHistoryImportResult): string {
   const pendingHint = pendingImportHint(result) + isolatedHint
   if (result.mode === 'merge') {
     const renameHint = result.renamed ? `（其中改名 ${result.renamed}）` : ''
-    return `已合并 ${result.added} 个方案${renameHint}；自建招式 +${result.customSkillCount}，技能组 +${result.customGroupCount}，招式换号 ${result.remappedSkills}${pendingHint}`
+    return `已合并 ${result.added} 个方案${renameHint}；自建招式 +${result.customSkillCount}${pendingHint}`
   }
-  return `已覆盖导入 ${result.added} 个方案、${result.customSkillCount} 条自建招式、${result.customGroupCount} 个技能组${pendingHint}`
+  return `已覆盖导入 ${result.added} 个方案、${result.customSkillCount} 条自建招式${pendingHint}`
 }
 
 function describePackFailure(error: unknown): string {
@@ -1230,7 +1235,7 @@ function exportFileName(prefix = 'schemes') {
 
 function exportAll() {
   confirmThen(
-    { title: '导出全部方案', message: '确认将当前方案库、自建招式和技能组导出为 JSON 文件？' },
+    { title: '导出全部方案', message: '确认将当前方案库及各自的自建招式导出为 JSON 文件？' },
     async () => {
       if (packBusy.value) return
       packBusy.value = true
@@ -1241,8 +1246,8 @@ function exportAll() {
         const parsed = JSON.parse(json) as { warnings?: string[] }
         const n = parsed.warnings?.length ?? 0
         formMessage.value = n
-          ? `已导出全部方案、自建招式和技能组（有 ${n} 条引用缺口，见文件 warnings）`
-          : '已导出全部方案、自建招式和技能组'
+          ? `已导出全部方案及各自的自建招式（有 ${n} 条引用缺口，见文件 warnings）`
+          : '已导出全部方案及各自的自建招式'
       } catch (error) {
         formMessage.value = `导出失败：${describePackFailure(error)}`
       } finally {
@@ -1276,7 +1281,7 @@ function exportSelected() {
   confirmThen(
     {
       title: '导出所选方案',
-      message: `确认导出选中的 ${ids.length} 个方案（连同其引用的自建招式 / 技能组）？`,
+      message: `确认导出选中的 ${ids.length} 个方案（连同各自全部自建招式）？`,
     },
     async () => {
       if (packBusy.value) return
@@ -1305,7 +1310,7 @@ function triggerImport() {
     {
       title: '导入会清空本机存档',
       message:
-        '将删除本机全部方案（含准备招式、流程）、全部自建招式、自建技能组，以及当前工作草稿，再用文件内容替换。主题、账号、管理端登录不受影响。请先点「导出全部」在本地存档。确定已存档并继续？',
+        '将删除本机全部方案（含准备招式、流程）及各自的自建招式，以及当前工作草稿，再用文件内容替换。主题、账号、管理端登录不受影响。请先点「导出全部」在本地存档。确定已存档并继续？',
       danger: true,
       confirmText: '已存档，继续',
     },
@@ -1313,7 +1318,7 @@ function triggerImport() {
       confirmThen(
         {
           title: '再次确认导入',
-          message: '确定清空本机方案、自建招式和自建技能组，然后选择导入文件？',
+          message: '确定清空本机方案及各自的自建招式，然后选择导入文件？',
           danger: true,
         },
         () => {
@@ -1329,7 +1334,7 @@ function triggerMergeImport() {
   confirmAlways(
     {
       title: '合并导入',
-      message: '加到本机，不删除已有方案、自建招式和技能组。重名方案会改成「原名-复制」。',
+      message: '加到本机，不删除已有方案及各自的自建招式。重名方案会改成「原名-复制」。',
       confirmText: '选择文件',
     },
     () => {
@@ -1417,7 +1422,7 @@ function onFilePicked(event: Event) {
       confirmAlways(
         {
           title: '用文件覆盖本机',
-          message: `即将用「${file.name}」替换本机全部方案、自建招式和自建技能组。此操作无法撤销。${details}`,
+          message: `即将用「${file.name}」替换本机全部方案及各自的自建招式。未保存的工作草稿也将清空，此操作无法撤销。${details}`,
           danger: true,
           confirmText: '覆盖导入',
           highlight: file.name,
@@ -1529,7 +1534,7 @@ defineExpose({
         <div>
           <h2>
             方案库
-            <InfoTip label="方案库说明" text="保存当前队伍与面板配置为方案，支持目录分组、搜索、整理、导出 / 导入全部。导入会清空本机方案和自建招式。存储使用浏览器站点存储（IndexedDB）。" />
+            <InfoTip label="方案库说明" text="保存当前队伍与面板配置为方案，支持目录分组、搜索、整理、导出 / 导入全部。合并保留本机方案，覆盖会替换全部方案并清空草稿。存储使用浏览器站点存储（IndexedDB）。" />
           </h2>
           <p v-if="storageUsageText" class="history-desc">{{ storageUsageText }}</p>
         </div>
@@ -1588,7 +1593,7 @@ defineExpose({
                   <dt>覆盖导入</dt><dd>会清空本机方案和自建招式，操作前请先备份。</dd>
                 </dl>
               </InfoTip>
-              <InfoTip v-else label="方案库说明" text="保存当前队伍与面板配置为方案，支持目录分组、搜索、整理、导出 / 导入全部。导入会清空本机方案和自建招式。存储使用浏览器站点存储（IndexedDB）。" />
+              <InfoTip v-else label="方案库说明" text="保存当前队伍与面板配置为方案，支持目录分组、搜索、整理、导出 / 导入全部。合并保留本机方案，覆盖会替换全部方案并清空草稿。存储使用浏览器站点存储（IndexedDB）。" />
             </h2>
             <p v-if="storageUsageText" class="history-modal-desc">{{ storageUsageText }}</p>
             <p v-if="formMessage || message" class="history-message scheme-header-message" role="status"
@@ -1706,13 +1711,17 @@ defineExpose({
             <div class="scheme-toolbar-menu-panel">
               <button v-if="!manageMode" type="button" class="save-btn" :disabled="saving"
                 @click="toolbarMenu?.removeAttribute('open'); requestOriginalArchive()">取回旧版原件</button>
+              <template v-for="version in ([7,6] as const)" :key="version">
+                <button type="button" class="save-btn" :disabled="packBusy"
+                  @click="toolbarMenu?.removeAttribute('open'); takeOriginal(version)">取回 v{{ version }} 原件</button>
+                <button type="button" class="save-btn" :disabled="packBusy"
+                  @click="toolbarMenu?.removeAttribute('open'); upgradeBrowser(version)">升级浏览器 v{{ version }} 方案库</button>
+                <button type="button" class="save-btn" :disabled="packBusy"
+                  @click="toolbarMenu?.removeAttribute('open'); takeOriginal(version,true)">取回 v{{ version }} 升级历史与未归属招式</button>
+              </template>
+              <input ref="oldFileInput" type="file" hidden accept=".json,application/json" @change="convertOldFile" />
               <button type="button" class="save-btn" :disabled="packBusy"
-                @click="toolbarMenu?.removeAttribute('open'); takeV6Original()">取回 v6 原件</button>
-              <button type="button" class="save-btn" :disabled="packBusy"
-                @click="toolbarMenu?.removeAttribute('open'); upgradeV6Browser()">升级浏览器 v6 方案库</button>
-              <input ref="v6FileInput" type="file" hidden accept=".json,application/json" @change="upgradeV6File" />
-              <button type="button" class="save-btn" :disabled="packBusy"
-                @click="toolbarMenu?.removeAttribute('open'); v6FileInput?.click()">转换 v6 文件副本</button>
+                @click="toolbarMenu?.removeAttribute('open'); oldFileInput?.click()">转换 v7 / v6 文件副本</button>
               <template v-if="arcadeManaging">
                 <button type="button" class="save-btn" :disabled="packBusy || !selectedItems.length" @click="toolbarMenu?.removeAttribute('open'); exportSelected()">导出所选</button>
                 <button type="button" class="save-btn batch-bdel" :disabled="!selectedItems.length" @click="toolbarMenu?.removeAttribute('open'); batchDelete()">删除所选</button>

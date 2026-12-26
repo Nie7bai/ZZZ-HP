@@ -16,7 +16,6 @@ import {
   type ExpectedStorageVersions,
   type SchemeListEntry,
   type SchemeReadResult,
-  type SchemeSkillReference,
 } from '@/utils/calculatorStorage'
 import {
   childFolders,
@@ -76,14 +75,6 @@ export async function readCatalogScheme(
   storage?: CalculatorStorage,
 ): Promise<SchemeReadResult | null> {
   return resolveStorage(storage).readScheme(id)
-}
-
-/** 删除个人招式提示：找出命名方案里 有效准备项和各套出招 的只读引用 */
-export async function findSchemeSkillReferences(
-  skillId: string,
-  storage?: CalculatorStorage,
-): Promise<SchemeSkillReference[]> {
-  return resolveStorage(storage).listSchemeSkillReferences(skillId)
 }
 
 /** 列表占位对象仅供导航、排序和查重。 */

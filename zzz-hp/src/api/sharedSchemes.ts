@@ -1,8 +1,7 @@
-import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME } from '@shared/schemeValidation.js'
+import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME, inspectLocalScheme, schemePackFormatError, schemeStructureIssue } from '@shared/schemeValidation.js'
 import { SKILL_FORMULA_VERSION } from '@shared/skillDefinition.js'
-import type { Skill, SkillGroup } from '@/types/calculator'
 import type { DamageCalcHistoryEntry } from '@/types/damageCalcHistory'
-import { CalculatorBuffApiError } from '@/api/calculatorBuffs'
+import { CalculatorBuffApiError, fetchPresetSkills } from '@/api/calculatorBuffs'
 import { handleAdminSessionExpired, withAdminAuthHeaders } from '@/utils/adminAuth'
 
 /**
@@ -11,11 +10,6 @@ import { handleAdminSessionExpired, withAdminAuthHeaders } from '@/utils/adminAu
  * 读公开；写（导入 / 启停 / 删除）全部带管理员凭据。用户侧拿到的只是只读副本，
  * 点「使用」时由前端复制进本机方案库。
  */
-
-export interface SharedSchemeDependencies {
-  customSkills?: Skill[]
-  skillGroups?: SkillGroup[]
-}
 
 export interface SharedSchemeDoc {
   version: number
@@ -28,7 +22,7 @@ export interface SharedSchemeDoc {
   updatedAt?: string
   /** 公开接口带回；管理端列表不带 */
   payload?: DamageCalcHistoryEntry
-  dependencies?: SharedSchemeDependencies
+  dependencies?: Record<string, never>
 }
 
 export interface SharedSchemeRecoverySummary {
@@ -102,8 +96,23 @@ export async function importSharedSchemesFile(
   file: File,
   mode: 'merge' | 'replace',
 ): Promise<SharedSchemeImportSummary> {
+  if (file.size > 8 * 1024 * 1024) throw new Error('方案包过大（上限 8 MB）')
+  const pack = JSON.parse(await file.text())
+  const issue = schemePackFormatError(pack)
+  if (issue) throw new Error(issue)
+  const presets = await fetchPresetSkills()
+  const schemes = Object.fromEntries(Object.entries(pack.schemes).map(([key, entry]) => {
+    try {
+      const error = schemeStructureIssue(entry)
+      if (error) throw new Error(error)
+      return [key, inspectLocalScheme(entry, presets, { publish: true }).entry]
+    } catch (error) {
+      throw new Error(key + ' ' + String(error))
+    }
+  }))
+  const projected = { type: pack.type, version: pack.version, schemes }
   const form = new FormData()
-  form.append('file', file)
+  form.append('file', new Blob([JSON.stringify(projected)], { type: 'application/json' }), 'shared-schemes.json')
   form.append('mode', mode)
   return requestJson<SharedSchemeImportSummary>(
     `/api/shared-schemes/v${SCHEME_PACK_VERSION}/admin/import`,
@@ -135,15 +144,33 @@ export async function deleteSharedScheme(id: string): Promise<void> {
   )
 }
 
+interface SharedUpgradePreview {
+  imported: number
+  recoveryCount: number
+  rejected: { oldId: string; name: string; reason: string; recoveryId: string }[]
+  assignments: { oldId: string; newId?: string; recoveryId?: string; skillIds?: string[] }[]
+  unassigned: unknown[]
+  notices: string[]
+  conflict: string
+}
+
+export interface SharedSchemeOriginals {
+  reason: string
+  revision: string
+  tables: Record<string, unknown[]>
+  archived: boolean
+  preview: SharedUpgradePreview
+}
+
 export async function fetchOriginalSharedSchemes() {
-  return requestJson<{ reason: string; revision: string; tables: Record<string, unknown[]> }>(
+  return requestJson<SharedSchemeOriginals>(
     `/api/shared-schemes/v${SCHEME_PACK_VERSION}/admin/originals`, {}, { admin: true })
 }
 
-export function upgradeV6SharedSchemes(revision: string, selections: Record<string, string> = {}) {
-  return requestJson<{ imported: number; notices: string[]; choice?: import('@/utils/calculatorV6Upgrade').V6FlowChoice & { schemeId: string } }>(
-    `/api/shared-schemes/v${SCHEME_PACK_VERSION}/admin/upgrade-v6`,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, selections }) },
+export function upgradeV7SharedSchemes(revision: string) {
+  return requestJson<SharedUpgradePreview>(
+    `/api/shared-schemes/v${SCHEME_PACK_VERSION}/admin/upgrade-v7`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision }) },
     { admin: true },
   )
 }

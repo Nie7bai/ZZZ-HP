@@ -213,7 +213,7 @@ try {
     setBuffEffectEnabled(selection, 1, id, 'self', false)
     setBuffEffectEnabled(selection, 0, id, 'team', true)
     const draft = {
-      loadedSchemeId: '', savedAt: 1, teamSlots: f.teamSlots, activeSlot: 0,
+      customSkills:[f.skill], loadedSchemeId: '', savedAt: 1, teamSlots: f.teamSlots, activeSlot: 0,
       selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'optimal', multiSlotBuffSelection: selection,
       slotPanels: Object.fromEntries(Object.entries(f.panels).map(([key, panel]) => [key, { active: 'imported', importedPanel: panel }])),
       preparation: [[]],
@@ -234,7 +234,7 @@ try {
     const pinia = createPinia()
     const catalog = useCalculatorBuffStore(pinia)
     catalog.agents = f.agents
-    catalog.customSkills = [f.skill]
+    catalog.skillTargetCatalogReady = true
     if (bangbooCase) {
       const attack = id => createEmptyBuffEffect({ id, stat: 'atk', value: 100, applyTarget: 'team', enabledDefault: true })
       catalog.bangboos = ['one', 'two'].map(id => ({ id, name: id, effects: [attack(id)],

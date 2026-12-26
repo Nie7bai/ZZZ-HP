@@ -20,16 +20,14 @@ import { invalidateBuffCatalogCache } from '../src/utils/panelBuffCalc.ts'
 import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
 import { schemeActivePanels, schemeAffixInputs } from '../src/utils/agentPanelSources.ts'
 import { BUFFS_JSON, resolveSchemePath } from './_paths.mjs'
+import { diagnosticSchemes, resolveDiagnosticScheme } from './_diagnosticScheme.mjs'
 
 const BUFFS = BUFFS_JSON
 const SCHEME = resolveSchemePath(process.argv[2])
 
 const buffs = JSON.parse(fs.readFileSync(BUFFS, 'utf8'))
 const schemePack = JSON.parse(fs.readFileSync(SCHEME, 'utf8'))
-const scheme = Object.values(schemePack.schemes)[0]
-const skillById = new Map(
-  [...(buffs.skills ?? []), ...(schemePack.customSkills ?? [])].map((s) => [s.id, s]),
-)
+const { scheme, skillById } = resolveDiagnosticScheme(diagnosticSchemes(schemePack)[0], buffs)
 const flowResult = resolveFlow({
   slots: scheme.slots,
   teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId })),

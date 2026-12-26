@@ -190,6 +190,7 @@ export interface SchemeFlowStorage {
 
 /** 计算页当前工作草稿（刷新后恢复；不是方案库里的命名方案） */
 export interface DamageCalcWorkingDraft extends SchemeFlowStorage {
+  customSkills: import('@/types/calculator').Skill[]
   savedAt: number
   loadedSchemeId: string
   /** 打开来源正文时的版本；旧草稿缺省时保持未知。 */
@@ -224,6 +225,7 @@ export interface DamageCalcWorkingDraft extends SchemeFlowStorage {
 /** 命名方案进入编辑会话的可持久快照，不带方案路径、来源和展示信息。 */
 export function draftFromScheme(entry: DamageCalcHistoryEntry, revision?: number): DamageCalcWorkingDraft {
   return {
+    customSkills: JSON.parse(JSON.stringify(entry.customSkills)),
     loadedSchemeId: entry.id,
     ...(revision !== undefined ? { loadedSchemeRevision: revision } : {}),
     savedAt: Date.now(),
@@ -249,6 +251,7 @@ export function draftFromScheme(entry: DamageCalcHistoryEntry, revision?: number
 }
 
 export interface DamageCalcHistoryEntry extends SchemeFlowStorage {
+  customSkills: import('@/types/calculator').Skill[]
   /** 本机使用稳定 UUID，交换包使用路径键 */
   id: string
   name: string
@@ -329,10 +332,6 @@ export interface DamageCalcHistoryExport {
   dirs: Record<string, SchemeFolderMeta>
   schemes: Record<string, DamageCalcHistoryEntry>
   currentId?: string | null
-  /** 浏览器自建招式库全文。与方案里的 skillId 成套，导入时整包覆盖。 */
-  customSkills?: import('@/types/calculator').Skill[]
-  /** 自建组库备份，独立于流程编排 */
-  skillGroups?: import('@/types/calculator').SkillGroup[]
   /** 导出时的缺失招式及重名提醒 */
   warnings?: string[]
 }
@@ -348,10 +347,7 @@ export interface DamageCalcHistoryImportResult {
   isolatedFlowWarnings?: string[]
   errors: string[]
   customSkillCount: number
-  customGroupCount: number
   renamed: number
-  remappedSkills: number
-  remappedGroups: number
   missingSkillCount: number
   pendingSkillTargetCount?: number
   mode: SchemePackImportMode

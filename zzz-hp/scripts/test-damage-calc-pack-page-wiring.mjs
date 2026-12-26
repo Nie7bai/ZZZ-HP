@@ -118,7 +118,8 @@ try {
   const originals = Object.fromEntries(Object.values(CALCULATOR_LEGACY_STORAGE_KEYS).map(key => [key, '{原文-' + key]))
   for (const [key, value] of Object.entries(originals)) localStorage.setItem(key, value)
   const storage = createCalculatorStorage({ factory })
-  await assert.rejects(checkCalculatorStorage({ storage, factory }), /打开存档数据库失败/)
+  await assert.rejects(storage.readVersion(), /打开存档数据库失败/)
+  assert.ok((await checkCalculatorStorage({ factory })).legacySource)
   storage.close()
   const originalArchiveError = { value: '' }
   const { requestOriginalArchive } = bindVueFunctions(new URL('../src/views/CharacterCalculatorView.vue', import.meta.url),
@@ -140,16 +141,17 @@ try {
   globalThis.fetch = async () => Response.json({ schemes: [] })
   globalThis.FileReader = class {
     static LOADING = 1
-    readAsText(file) { reader = this; this.readyState = 1; this.result = file.name }
+    readAsText(file) { reader = Object.assign(this, { readyState: 1, result: file.name }) }
     abort() { this.aborted = true }
     finish() { this.readyState = 2; return this.onload() }
   }
+  let uses = 0
   const success = async () => ({ ok: true })
   view = await mountCalculatorComponent('DamageCalcHistorySection', {
     ref: value => { library = value },
     catalogSnapshot: null, agents: [], wengines: [], driveDiscs: [],
     refreshCatalog: success, saveScheme: success, overwriteScheme: success, clearLoaded: success,
-    loadScheme: success, useSharedSchemePreset: success, retrySchemePack: success,
+    loadScheme: success, useSharedSchemePreset: () => { uses++; return success() }, retrySchemePack: success,
     previewImport(json) {
       const request = Promise.withResolvers()
       previews.set(json, request)
@@ -166,6 +168,20 @@ try {
   for (let retry = 0; retry < 30 && !download; retry++) await view.settle()
   assert.deepEqual(JSON.parse(await download.text()), recovered)
   check('方案库与备用入口取回相同原件并提示下载', document.querySelector('.scheme-header-message')?.textContent.includes('下载'))
+  const { useSharedScheme } = bindVueFunctions(new URL('../src/components/calculator/DamageCalcHistorySection.vue', import.meta.url),
+    ['useSharedScheme'], { confirmAlways:library.confirmAlways, packBusy:{value:false}, formMessage:{value:''},
+      props:view.state, applyPackOutcome:()=>{} })
+  await useSharedScheme({name:'预设',payload:{}})
+  await view.settle()
+  check('取用预设前明确提示替换草稿', uses === 0 && document.querySelector('.scheme-confirm-msg')?.textContent.includes('草稿'))
+  document.querySelector('.scheme-confirm-cancel')?.click()
+  await view.settle()
+  check('取消取用不提交', uses === 0)
+  await useSharedScheme({name:'预设',payload:{}})
+  await view.settle()
+  document.querySelector('.scheme-confirm-ok')?.click()
+  await view.settle()
+  check('确认取用只提交一次', uses === 1)
   const reading = selectFile('读取中')
   library.closeModal()
   await library.openModal()
@@ -229,6 +245,10 @@ async function playCommittedRecovery({ kind, retry, draftRevision, currentScheme
   } }
   const activeHistoryId = { value: previousSchemeId }
   const comparisonSession = { value: 0 }
+  const { applyWorkingSelection } = bindVueFunctions(
+    new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
+    ['applyWorkingSelection'], { comparisonSession, activeHistoryId, setEditorBasis: () => {} },
+  )
   const { restoreCommittedSchemePack } = bindVueFunctions(
     new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
     ['restoreCommittedSchemePack'],
@@ -237,7 +257,7 @@ async function playCommittedRecovery({ kind, retry, draftRevision, currentScheme
       historyMessage: { value: '' }, schemePackConflict: { value: null },
       savedDraftRevision: 0, savedDraftStoreRevision: null, lastPersistedDraft: null, lastSavedPanelState: null,
       draftSaveConflict: { value: null }, draftSaveWarning: { value: '' },
-      refreshPackCatalogAndCustom: async () => {},
+      refreshCatalogSnapshot: async () => {},
       getDefaultCalculatorStorage: () => ({ readRestoreSnapshot: async () => ({
         currentSchemeId, storeRevision, draftRevision,
         scheme: currentSchemeId ? { name: '库内当前方案', loadedSchemeId: currentSchemeId } : null,
@@ -246,7 +266,10 @@ async function playCommittedRecovery({ kind, retry, draftRevision, currentScheme
       }) }),
       setEditorBasis: () => {},
       fillDraftFromScheme: (draft) => draft,
-      applyWorkingState: async (data) => calls.push(data.count == null ? ['target', data.loadedSchemeId] : ['draft', data.count]),
+      applyWorkingState: async (data, selection) => {
+        applyWorkingSelection(selection)
+        calls.push(data.count == null ? ['target', selection.id] : ['draft', data.count])
+      },
       applyEmptySchemeState: async () => calls.push(['target', '']),
       captureWorkingDraft: () => ({ loadedSchemeId: activeHistoryId.value }),
       clearSchemePackState: () => {},

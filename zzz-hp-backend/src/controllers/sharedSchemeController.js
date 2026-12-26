@@ -1,6 +1,6 @@
 import {
   deleteSharedScheme,
-  importSharedSchemes, upgradeV6SharedSchemes,
+  importSharedSchemes, upgradeV7SharedSchemes,
   listAdminSharedSchemes, readOriginalSharedSchemes,
   readSharedSchemeRecovery,
   listSharedSchemes,
@@ -44,9 +44,9 @@ export async function getSharedSchemeRecovery(req, res) {
   }
 }
 
-export async function upgradeV6SharedSchemesHandler(req, res) {
+export async function upgradeV7SharedSchemesHandler(req, res) {
   try {
-    return success(res, await upgradeV6SharedSchemes(req.body?.revision, req.body?.selections))
+    return success(res, await upgradeV7SharedSchemes(req.body?.revision))
   } catch (err) {
     if (err?.code === 'INVALID_SHARED_SCHEME') return fail(res, err.message, 400)
     return failInternal(res, err, '升级共用方案失败，原库保留')

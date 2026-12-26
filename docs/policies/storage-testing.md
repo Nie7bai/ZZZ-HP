@@ -6,6 +6,7 @@
 
 | 必测场景 | 验收标准 |
 |---|---|
+| **方案内自建招式** | 同号异义切换、仅改定义、批量导入与个人导出、公开依赖裁剪、待补禁用。按[升级指南](../guides/calculator-upgrade.md)验证空库与非空库、关联与独立草稿、并发和配额失败、重复确认、原库变化后取回固定原件和未归属资料。 |
 | **旧档保护** | 五个旧键和旧库 v3、v6、v7，分别比较切换前、取回后、重开后的原始键、值、依赖与版本。含损坏记录、异版文件、旧页并存、读失败和无库，均按[方案规格](../specs/scheme-pack.md)执行。 |
 | **同名重建** | 旧方案和新区同名，旧依赖与新区同号。新版不得借用、覆盖或公开私有定义。独立招式补入中断后重试不能改变新区编辑。 |
 | **跨标签页：不同写入交错** | 同一浏览器配置、同一来源开两页，先让两页读到同一基线。A 保存一条伤害记录后，B 从旧快照追加、改名或删除；两边结果须可核对，不能出现两次都称成功却丢了 A。方案改名或跨目录移动后，旧页不能覆盖新名称或删除已移走的方案。混合剪切目录与方案到祖先目录时核对实际移动数量，非法目标整批不写。另测 A 打开词条库甲，B 切至乙，A 随后保存，不能写入乙。测试同时覆盖正常写入、拒绝过时写入或安全合并、恢复后重开读回。 |
@@ -26,6 +27,6 @@
 ## 执行及报告
 
 - 小型合成夹具优先。单元测试可使用 `fake-indexeddb`、内存存储或模拟数据库连接；跨标签页、真实文件选择、错误提示和重开读回还须用隔离的 Chromium 验证。不得使用个人存档或真实数据库做故障注入。
-- 复用并维护 `test-calculator-storage-migration.mjs`、`test-calculator-storage.mjs`、`test-scheme-pack-storage.mjs`、`test-damage-calc-catalog-stale-tab.mjs`、`test-skill-flow-damage-records.mjs`、`test-affix-benefit.mjs` 及后端 `shared-scheme-recovery.test.mjs` 和 `transaction-connection.test.mjs`。新边界要补成能重复运行的用例。
+- 复用并维护 `test-scheme-originals.mjs`、`test-scheme-legacy-cleanup.mjs`、`test-v6-upgrade.mjs`、`test-calculator-storage.mjs`、`test-scheme-pack-storage.mjs`、`test-damage-calc-catalog-stale-tab.mjs`、`test-skill-flow-damage-records.mjs`、`test-affix-benefit.mjs` 及后端 `shared-scheme-recovery.test.mjs` 和 `transaction-connection.test.mjs`。新边界要补成能重复运行的用例。
 - 逐项注明「通过 / 失败 / 未验证」，保留提交号和故障前、失败后、重开后的关键断言。已知缺口不得记作通过；后续改到这一路径，要先复现再修复验证。同一改造的常规回归全绿不能取代受影响的专项场景。
 - 方案存储改动至少连续两轮检查没有新的问题才算通过；任何新发现都会重置计数。升级、事务和页面读写的合成用例及真实浏览器验收应分别记录，不能拿其中一类替代另一类。

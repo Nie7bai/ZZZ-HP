@@ -66,6 +66,7 @@ let savedId
 const page = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
   ['prepareTheory', 'applyUnifiedImport', 'applySlotPanels', 'applyTeamSlots', 'cloneTeamSlots',
     'captureSchemeEntry', 'captureSchemeSlotPanels', 'cloneDraftAsPlainJson', 'refreshCatalogSnapshot'], {
+    calculatorBuffStore: {customSkills:[]}, reviewGainTargets: panel => panel,
     teamSlots, slotPanels, flowArchive, flowPreparation,
     agents: ref(f.agents), wengines: ref([]), driveDiscs: ref(discs),
     activeSlot: ref(0), activeAgent: ref(agent), selectedBangbooId: ref('none'), bangbooRefine: ref(1),

@@ -194,12 +194,12 @@ await test('手动关闭时仍能通过攻击上限，应用和另存后重新�
       staggerPhase: 'stagger', critMode: 'expected' })) }]
   const archive = normalizeSingleFlow(slots.map(({ flow }) => ({ flow })))
   const storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'loadout' })
-  await storage.commitCustomCatalogV4({ customSkills: { put: [fixture.skill] } })
   const live = { teamSlots: structuredClone(input.teamSlots), slotPanels: {}, multiSlotBuffSelection: structuredClone(selection) }
   const ui = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), [
     'prepareTheory', 'captureSchemeEntry', 'cloneTeamSlots', 'captureSchemeSlotPanels', 'cloneDraftAsPlainJson',
     'syncBuffDefaultsForSlot', 'refreshCatalogSnapshot',
   ], {
+    calculatorBuffStore: {customSkills:[fixture.skill]}, reviewGainTargets: panel => panel,
     ...live, flowArchive: ref(archive), flowPreparation: ref(slots.map(slot => slot.prepared)), normalizeFlowVariantArchive,
     agents: ref(fixture.agents), activeAgent: ref(fixture.agents[0]), activeSlot: ref(0), activeHistoryId: ref(''),
     schemeList: ref([]), skillFlowPanelSource: ref('config'), panelCalcMode: ref('optimal'),

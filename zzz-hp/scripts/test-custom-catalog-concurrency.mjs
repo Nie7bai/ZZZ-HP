@@ -1,20 +1,22 @@
-import { seedCalculatorStorage } from './_seedCalculatorStorage.mjs'
 import assert from 'node:assert/strict'
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 
-// 旧存储桩：用于断言自建目录流程完全不读写 localStorage。
+// 旧存储桩：用于断言方案内编辑完全不读写 localStorage。
 const legacyStore = new Map()
-const legacyWrites = { set: 0, remove: 0 }
+const legacyAccess = { get: 0, set: 0, remove: 0 }
 Object.defineProperty(globalThis, 'localStorage', {
   configurable: true,
   value: {
-    getItem: (key) => (legacyStore.has(key) ? legacyStore.get(key) : null),
+    getItem(key) {
+      legacyAccess.get += 1
+      return legacyStore.get(key) ?? null
+    },
     setItem: (key, value) => {
-      legacyWrites.set += 1
+      legacyAccess.set += 1
       legacyStore.set(key, String(value))
     },
     removeItem: (key) => {
-      legacyWrites.remove += 1
+      legacyAccess.remove += 1
       legacyStore.delete(key)
     },
   },
@@ -26,30 +28,14 @@ globalThis.indexedDB = new IDBFactory()
 const { createPinia, setActivePinia } = await import('pinia')
 const { useCalculatorBuffStore } = await import('../src/stores/calculatorBuffs.ts')
 const {
-  getDefaultCalculatorStorage,
   createCalculatorStorage,
   StorageVersionConflictError,
 } = await import('../src/utils/calculatorStorage.ts')
 
-let passed = 0
-let failed = 0
-function check(name, ok, detail = '') {
-  if (ok) {
-    passed += 1
-    console.log(`  PASS  ${name}${detail ? ` — ${detail}` : ''}`)
-  } else {
-    failed += 1
-    console.log(`  FAIL  ${name}${detail ? ` — ${detail}` : ''}`)
-  }
-}
-
-function groupDoc(overrides = {}) {
-  return { id: 'g1', name: '组1', note: '保留说明', agentId: '', source: 'custom', members: [], ...overrides }
-}
-
 function skillDoc(overrides = {}) {
   return {
     id: 'skill-a',
+    source: 'custom',
     name: '自建招式A',
     agentId: 'agent-1',
     damageType: 'normal',
@@ -98,228 +84,117 @@ async function withPutFault(storeName, run) {
   }
 }
 
-const defaultStorage = getDefaultCalculatorStorage()
-await seedCalculatorStorage(defaultStorage, {
-  data: {
-    store: { version: 4, dirs: {}, schemes: {} },
-    customSkills: [],
-    customGroups: [groupDoc()],
-  },
+
+const factory = new IDBFactory()
+const open = () => createCalculatorStorage({ factory, databaseName: 'local-skills-concurrency' })
+const a = open()
+const b = open()
+const editor = () => {
+  setActivePinia(createPinia())
+  return useCalculatorBuffStore()
+}
+const first = editor()
+const second = editor()
+const legacyBaseline = { ...legacyAccess }
+
+console.log('[1] 两页编辑独立，编辑动作本身不持久化')
+const writes = await withPutObserver(() => {
+  const original = first.upsertCustomSkillDoc(skillDoc(), 'create')
+  assert.throws(() => first.upsertCustomSkillDoc(skillDoc(), 'create'), /已存在/)
+  second.replaceWorkingSkills([original])
+  first.upsertCustomSkillDoc({ ...original, name: '改名' })
+  assert.equal(first.findSkill('skill-a').baseMult, 250)
+  assert.equal(first.findSkill('skill-a').name, '改名')
+  assert.equal(second.findSkill('skill-a').name, '自建招式A')
+  assert.throws(() => first.upsertCustomSkillDoc(skillDoc({ ownerGroupId: 'g1' })), /私有|本方案/)
+  first.removeCustomSkillDoc('skill-a')
+  assert.equal(first.findSkill('skill-a'), null)
+  assert.equal(second.findSkill('skill-a').name, '自建招式A')
 })
-setActivePinia(createPinia())
-const store = useCalculatorBuffStore()
-await store.reloadCustomSkillsFromStorage()
-const legacyBaseline = { ...legacyWrites }
+assert.deepEqual(writes, [])
+for (const key of ['upsertCustomSkillGroupDoc', 'removeCustomSkillGroupDoc',
+  'upsertCustomSkillWithGroupMembership', 'removeCustomSkillWithGroupMembership']) assert.equal(first[key], undefined)
 
-console.log('[1] 自建招式编辑不改动历史组')
-for (const key of ['upsertCustomSkillGroupDoc','removeCustomSkillGroupDoc',
-  'upsertCustomSkillWithGroupMembership','removeCustomSkillWithGroupMembership']) assert.equal(store[key], undefined)
-const beforeGroups = (await defaultStorage.readCustomSkillsAndGroups()).customGroups
-const writes = await withPutObserver(() => store.upsertCustomSkillDoc(skillDoc()))
-assert.ok(writes.some(item => item.store === 'customSkills'))
-assert.ok(!writes.some(item => item.store === 'customGroups'))
-const savedSkill = store.findSkill('skill-a')
-assert.equal(savedSkill.name, '自建招式A')
-await store.upsertCustomSkillDoc({ ...savedSkill, name: '改名' })
-assert.equal(store.findSkill('skill-a').baseMult, 250)
-assert.equal(store.findSkill('skill-a').name, '改名')
-await assert.rejects(store.upsertCustomSkillDoc(skillDoc({ ownerGroupId: 'g1' })), /私有/)
-const baseline = await defaultStorage.readCustomSkillsAndGroups()
-await assert.rejects(withPutFault('customSkills', () => store.upsertCustomSkillDoc(skillDoc())), /injected/)
-assert.deepEqual(await defaultStorage.readCustomSkillsAndGroups(), baseline)
-assert.equal(store.findSkill('skill-a').name, '改名')
-await store.removeCustomSkillDoc('skill-a')
-assert.deepEqual((await defaultStorage.readCustomSkillsAndGroups()).customGroups, beforeGroups)
-
-console.log('[5] 自建目录操作不触碰旧存储')
-{
-  check('未写旧 localStorage 键', legacyWrites.set === legacyBaseline.set)
-  check('未删旧 localStorage 键', legacyWrites.remove === legacyBaseline.remove)
+console.log('[2] 两个方案同号异义，交错保存互不覆盖')
+function scheme(name, baseMult) {
+  return {
+    id: '', name, folder: '', order: 0, savedAt: 1, teamSlots: [], activeSlot: 0,
+    selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'panel',
+    panelState: {}, slots: [{ flow: [] }], customSkills: [skillDoc({ baseMult }), skillDoc({ id: 'skill-b' })],
+  }
 }
-
-console.log('[6] 两实例同版本拒绝陈旧提交')
-{
-  const factory = new IDBFactory()
-  const databaseName = 'zzz-hp-test-custom-catalog-concurrency'
-  const storageA = createCalculatorStorage({ factory, databaseName })
-  const storageB = createCalculatorStorage({ factory, databaseName })
-  await seedCalculatorStorage(storageA, {
-    data: { store: { version: 4, dirs: {}, schemes: {} }, customGroups: [groupDoc()] },
+const idA = (await a.createSchemeV4({ entry: scheme('甲', 300) })).entry.id
+const idB = (await b.createSchemeV4({ entry: scheme('乙', 900) })).entry.id
+const readA = await a.readScheme(idA)
+const readB = await b.readScheme(idB)
+first.replaceWorkingSkills(readA.entry.customSkills)
+second.replaceWorkingSkills(readB.entry.customSkills)
+assert.equal(first.findSkill('skill-a').baseMult, 300)
+assert.equal(second.findSkill('skill-a').baseMult, 900)
+first.upsertCustomSkillDoc({ ...first.findSkill('skill-a'), name: '甲的新名称' })
+second.removeCustomSkillDoc('skill-a')
+const definitions = store => JSON.parse(JSON.stringify(store.customSkills))
+function save(storage, read, store) {
+  return storage.overwriteSchemeV4({
+    schemeId: read.entry.id, expectedSchemeRevision: read.revision,
+    entry: { ...read.entry, customSkills: definitions(store) },
   })
-  const readA = await storageA.readCustomSkillsAndGroups()
-  const readB = await storageB.readCustomSkillsAndGroups()
-  check('两实例读到同一内部版本', readA.customCatalogRevision === readB.customCatalogRevision)
-  await storageA.commitCustomCatalogV4({
-    customSkills: { put: [{ id: 'skill-from-a', damageType: 'normal', name: '来自A' }] },
-    expected: { customCatalogRevision: readA.customCatalogRevision },
-  })
-  let conflict = null
-  try {
-    await storageB.commitCustomCatalogV4({
-      customGroups: { put: [{ id: 'g1', name: 'B改', note: '', source: 'custom', members: [] }] },
-      expected: { customCatalogRevision: readB.customCatalogRevision },
-    })
-  } catch (err) {
-    conflict = err
-  }
-  const finalCatalog = await storageA.readCustomSkillsAndGroups()
-  check('陈旧提交被拒', conflict instanceof StorageVersionConflictError)
-  check(
-    '冲突作用域为共享的自建目录版本',
-    conflict instanceof StorageVersionConflictError &&
-      conflict.conflicts[0].scope === 'customCatalog' &&
-      conflict.conflicts[0].actual === readA.customCatalogRevision + 1,
-    conflict ? `actual=${conflict.conflicts[0]?.actual}` : '',
-  )
-  check(
-    'A 已提交的增删保留',
-    finalCatalog.customSkills.some((item) => item.id === 'skill-from-a'),
-  )
-  check(
-    'B 的陈旧组编辑未落盘',
-    finalCatalog.customGroups.find((item) => item.id === 'g1').name === '组1',
-  )
-  storageA.close()
-  storageB.close()
 }
+await save(a, readA, first)
+await save(b, readB, second)
+a.close()
+b.close()
+assert.equal((await a.readScheme(idA)).entry.customSkills[0].name, '甲的新名称')
+assert.deepEqual((await b.readScheme(idB)).entry.customSkills.map(skill => skill.id), ['skill-b'])
 
-// 提交后的读取失败不回退已提交的删除。
-{
-  const memberId = 'post-commit-read-fault'
-  await store.upsertCustomSkillDoc(skillDoc({ id: memberId }))
-  const previous = defaultStorage.readCustomSkillsAndGroups
-  let reads = 0
-  defaultStorage.readCustomSkillsAndGroups = async function () {
-    if (++reads === 2) throw new DOMException('synthetic post-commit failure', 'NotAllowedError')
-    return previous.call(this)
-  }
-  try {
-    await store.removeCustomSkillDoc(memberId)
-  } finally {
-    defaultStorage.readCustomSkillsAndGroups = previous
-  }
-  const reopened = await defaultStorage.readCustomSkillsAndGroups()
-  check('提交后重读失败仍同步删除', reads === 2 && !store.findSkill(memberId)
-    && !reopened.customSkills.some(s => s.id === memberId))
-}
+console.log('[3] 同份方案两页删除不同招式，过期覆盖被拒，未保存编辑仍在')
+const baselineA = await a.readScheme(idA)
+const baselineB = await b.readScheme(idA)
+assert.deepEqual(baselineA, baselineB)
+first.replaceWorkingSkills(baselineA.entry.customSkills)
+second.replaceWorkingSkills(baselineB.entry.customSkills)
+first.removeCustomSkillDoc('skill-a')
+second.removeCustomSkillDoc('skill-b')
+await save(a, baselineA, first)
+await assert.rejects(save(b, baselineB, second), StorageVersionConflictError)
+assert.deepEqual(definitions(second).map(skill => skill.id), ['skill-a'])
+b.close()
+const persisted = await b.readScheme(idA)
+assert.equal(persisted.revision, baselineA.revision + 1)
+assert.deepEqual(persisted.entry.customSkills.map(skill => skill.id), ['skill-b'])
 
-console.log('[6] 同页两笔删除冲突')
-{
-  const skillG = skillDoc({ id: 'concurrent-g' })
-  const skillH = skillDoc({ id: 'concurrent-h' })
-  await store.upsertCustomSkillDoc(skillG)
-  await store.upsertCustomSkillDoc(skillH)
-  const before = await defaultStorage.readCustomSkillsAndGroups()
-  const originalRead = defaultStorage.readCustomSkillsAndGroups
-  const commitMethod = 'commitCustomCatalogV4'
-  const originalCommit = defaultStorage[commitMethod]
-  let releaseReads
-  const readGate = new Promise((resolve) => { releaseReads = resolve })
-  let initialReads = 0
-  let readySnapshots = 0
-  let gCommitStarted
-  const gCommitGateReached = new Promise((resolve) => { gCommitStarted = resolve })
-  let hCommitStarted
-  const hCommitGateReached = new Promise((resolve) => { hCommitStarted = resolve })
-  let releaseGCommit
-  const gCommitGate = new Promise((resolve) => { releaseGCommit = resolve })
-  let gCommitted
-  const gCommittedReached = new Promise((resolve) => { gCommitted = resolve })
-  const expectedByDelete = new Map()
-  defaultStorage.readCustomSkillsAndGroups = async function () {
-    const initialRead = ++initialReads <= 2
-    const snapshot = await originalRead.call(this)
-    if (initialRead) {
-      if (++readySnapshots === 2) releaseReads()
-      await readGate
-    }
-    return snapshot
-  }
-  defaultStorage[commitMethod] = async function (input) {
-    const deletedId = (input.changes ?? input).customSkills?.delete?.[0]
-    if (deletedId === skillG.id) {
-      expectedByDelete.set(deletedId, input.expected.customCatalogRevision)
-      gCommitStarted()
-      await gCommitGate
-      const result = await originalCommit.call(this, input)
-      gCommitted()
-      return result
-    }
-    if (deletedId === skillH.id) {
-      expectedByDelete.set(deletedId, input.expected.customCatalogRevision)
-      hCommitStarted()
-      await gCommittedReached
-      return originalCommit.call(this, input)
-    }
-    return originalCommit.call(this, input)
-  }
-  let hError = null
-  let gateTimeout
-  try {
-    const gTask = store.removeCustomSkillDoc(skillG.id)
-    const hTask = store.removeCustomSkillDoc(skillH.id).catch((error) => { hError = error })
-    await Promise.race([
-      Promise.all([gCommitGateReached, hCommitGateReached]),
-      new Promise((_, reject) => {
-        gateTimeout = setTimeout(() => reject(new Error('未进入两笔删除的事务闸门')), 5000)
-      }),
-    ])
-    releaseGCommit()
-    await gTask
-    await hTask
-  } finally {
-    clearTimeout(gateTimeout)
-    releaseReads()
-    releaseGCommit()
-    gCommitted()
-    defaultStorage.readCustomSkillsAndGroups = originalRead
-    defaultStorage[commitMethod] = originalCommit
-  }
-  const after = await defaultStorage.readCustomSkillsAndGroups()
-  check('两笔删除携带同一预期目录版本', expectedByDelete.get(skillG.id) === before.customCatalogRevision
-    && expectedByDelete.get(skillH.id) === before.customCatalogRevision)
-  check('G 删除先提交并推进目录版本', after.customCatalogRevision === before.customCatalogRevision + 1,
-    'revision=' + after.customCatalogRevision)
-  check('H 因版本冲突失败', hError instanceof StorageVersionConflictError)
-  check('仅 G 被删除', !after.customSkills.some(item => item.id === skillG.id)
-    && after.customSkills.some(item => item.id === skillH.id))
-  check('当前目录同步', !store.findSkill(skillG.id) && !!store.findSkill(skillH.id))
-}
-
-console.log('[7] 延迟旧快照不能覆盖已提交删除')
-{
-  const memberId = 'stale-read'
-  await store.upsertCustomSkillDoc(skillDoc({ id: memberId }))
-  const staleSnapshot = await defaultStorage.readCustomSkillsAndGroups()
-  const originalRead = defaultStorage.readCustomSkillsAndGroups
-  let reads = 0
-  let releaseStale
-  const staleGate = new Promise((resolve) => { releaseStale = resolve })
-  let staleRequested
-  const staleReadReached = new Promise((resolve) => { staleRequested = resolve })
-  defaultStorage.readCustomSkillsAndGroups = async function () {
-    reads += 1
-    if (reads === 2) {
-      staleRequested()
-      await staleGate
-      return staleSnapshot
-    }
-    return originalRead.call(this)
-  }
-  try {
-    const removeTask = store.removeCustomSkillDoc(memberId)
-    await staleReadReached
-    await store.reloadCustomSkillsFromStorage()
-    releaseStale()
-    await removeTask
-  } finally {
-    releaseStale()
-    defaultStorage.readCustomSkillsAndGroups = originalRead
-  }
-  check('删除已提交且旧快照延迟返回时仍保留删除结果', reads === 3
-    && !store.findSkill(memberId))
-}
-
-console.log('')
-console.log(`结果：${passed} 通过 / ${failed} 失败`)
-process.exitCode = failed > 0 ? 1 : 0
+console.log('[4] 只编辑定义也推进草稿版本，另页抢写失败，正文和草稿写入故障一起回滚')
+const { id, name: _name, folder: _folder, order: _order, ...body } = persisted.entry
+const draft = { ...body, loadedSchemeId: id, loadedSchemeRevision: persisted.revision }
+await a.saveWorkingDraftV4({ draft, expectedDraftRevision: 0 })
+const draftA = await a.readWorkingDraft()
+const draftB = await b.readWorkingDraft()
+assert.deepEqual(draftA, draftB)
+const changed = { ...draftA.draft, customSkills: [skillDoc({ id: 'skill-b', name: '草稿改名' })] }
+await a.saveWorkingDraftV4({ draft: changed, expectedDraftRevision: draftA.revision, writeMode: 'body-only' })
+await assert.rejects(b.saveWorkingDraftV4({
+  draft: { ...draftB.draft, customSkills: [] }, expectedDraftRevision: draftB.revision,
+}), error => error instanceof StorageVersionConflictError && error.conflicts.some(item => item.scope === 'draft'))
+b.close()
+const latest = await b.readWorkingDraft()
+assert.equal(latest.revision, draftA.revision + 1)
+assert.equal(latest.draft.customSkills[0].name, '草稿改名')
+assert.deepEqual(latest.draft.slots, draftA.draft.slots)
+const beforeFault = await a.readFullSnapshot()
+const overwrite = () => a.overwriteSchemeV4({
+  schemeId: id, expectedSchemeRevision: persisted.revision,
+  entry: { ...persisted.entry, customSkills: [] },
+  draft: { ...latest.draft, customSkills: [] }, expectedDraftRevision: latest.revision,
+})
+await assert.rejects(withPutFault('draft', overwrite), /injected/)
+a.close()
+assert.deepEqual(await a.readFullSnapshot(), beforeFault)
+await overwrite()
+a.close()
+assert.deepEqual((await a.readScheme(id)).entry.customSkills, [])
+assert.deepEqual((await a.readWorkingDraft()).draft.customSkills, [])
+assert.deepEqual((await a.readScheme(idB)).entry.customSkills.map(skill => skill.id), ['skill-b'])
+assert.deepEqual(legacyAccess, legacyBaseline)
+a.close()
+b.close()
+console.log('方案内招式多页并发、冲突及回滚通过')

@@ -1,5 +1,5 @@
-import { isSchemeRecord as record, nonempty as identifier, SCHEME_PACK_VERSION, schemePackFormatError, inspectSchemeDefinitions } from './schemeValidation.js'
-import { bindEventOwner, reviewGainTargets, inspectFlowReferences, normalizeFlowVariantArchive, resolveSkillReference } from './skillFlowArchive.js'
+import { isSchemeRecord as record, nonempty as identifier, schemeEnvelopeIssue, inspectSchemeDefinitions } from './schemeValidation.js'
+import { bindEventOwner, inspectFlowReferences, normalizeFlowVariantArchive, resolveSkillReference } from './skillFlowArchive.js'
 
 const participants = ['anomalyPowerAgentId', 'triggerAgentId']
 const oldPreparationKeys = new Set(['id', 'skillId', 'skillSource', 'alias', 'unboundReason',
@@ -81,11 +81,6 @@ export function convertV6Entry(entry, { notices = [], directory, chooseFlow } = 
   if (!record(entry) || entry.preparation !== undefined ||
       (entry.slots !== undefined && entry.flowVariants !== undefined)) throw new Error('v6 方案结构冲突')
   const { slots, flowVariants, ...body } = entry
-  if (directory && body.panelState) {
-    const blockers = []
-    body.panelState = reviewGainTargets(body.panelState, directory, notices, blockers)
-    if (blockers.length) throw new Error(blockers.join('；'))
-  }
   if (slots === undefined && flowVariants === undefined) return body
   const single = flowVariants === undefined
   const archive = single ? { activeId: 'initial', variants: [{ id: 'initial', kind: 'editable', name: '流程 1', slots }] } : flowVariants
@@ -146,9 +141,9 @@ export function convertV6Entry(entry, { notices = [], directory, chooseFlow } = 
 
 export function convertV6SchemePack(pack, options = {}) {
   if (pack?.version !== 6 || !record(pack.schemes)) throw new Error('请提供明确标注版本 6 的方案包')
-  const next = { ...pack, version: SCHEME_PACK_VERSION, schemes: {} }
+  const next = { ...pack, version: 7, schemes: {} }
   const definitions = inspectSchemeDefinitions(next)
-  const issue = schemePackFormatError(next) || definitions.issue || definitions.skillConflict
+  const issue = schemeEnvelopeIssue(next) || definitions.issue || definitions.skillConflict
   if (issue) throw new Error(issue)
   next.schemes = Object.fromEntries(Object.entries(pack.schemes).map(([key, entry]) => {
     try { return [key, convertV6Entry(entry, options)] }

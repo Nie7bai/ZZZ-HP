@@ -65,12 +65,11 @@ const importAndReadStats = async (entry) => {
   const importResult = await importPack(
     JSON.stringify({
       type: 'zzz-hp-schemes',
-      version: 7,
+      version: 8,
       exportedAt: Date.now(),
       dirs: {},
       schemes: { [entry.id]: entry },
       currentId: entry.id,
-      customSkills: [],
     }),
   )
   const importedEntries = await listSchemes()
@@ -88,6 +87,7 @@ const partialEntryBase = {
   selectedBangbooId: 'none',
   bangbooRefine: 1,
   panelCalcMode: 'panel',
+  customSkills: [],
   panelState: {},
 }
 const acceptedPartialStats = {
@@ -134,12 +134,11 @@ const readBackPanel = async (entry) => {
   await importPack(
     JSON.stringify({
       type: 'zzz-hp-schemes',
-      version: 7,
+      version: 8,
       exportedAt: Date.now(),
       dirs: {},
       schemes: { [entry.id]: entry },
       currentId: entry.id,
-      customSkills: [],
     }),
   )
   const listed = await listSchemes()

@@ -22,14 +22,12 @@ import {
 import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
 import { schemeActivePanels, schemeAffixInputs } from '../src/utils/agentPanelSources.ts'
 import { ARTIFACTS_DIR, BUFFS_JSON, resolveSchemePath } from './_paths.mjs'
+import { diagnosticSchemes, resolveDiagnosticScheme } from './_diagnosticScheme.mjs'
 
 const buffs = JSON.parse(fs.readFileSync(BUFFS_JSON, 'utf8'))
 const schemePack = JSON.parse(fs.readFileSync(resolveSchemePath(process.argv[2]), 'utf8'))
-const scheme = Object.values(schemePack.schemes)[0]
+const { scheme, skillById } = resolveDiagnosticScheme(diagnosticSchemes(schemePack)[0], buffs)
 
-const skillById = new Map(
-  [...(buffs.skills ?? []), ...(schemePack.customSkills ?? [])].map((s) => [s.id, s]),
-)
 const flowResult = resolveFlow({
   slots: scheme.slots,
   teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId, rank: s.rank })),

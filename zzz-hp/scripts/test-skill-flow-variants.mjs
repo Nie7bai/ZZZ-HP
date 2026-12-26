@@ -1,7 +1,7 @@
 import { SCHEME_PACK_VERSION } from '../src/types/damageCalcHistory.ts'
 import assert from 'node:assert/strict'
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
-import { CALCULATOR_STORAGE_SCHEMA, createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
+import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 import {
   exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage, schemeStats,
 } from '../src/utils/damageCalcHistory.ts'
@@ -9,7 +9,7 @@ import { resolveDraftWriteMode } from '../src/utils/draftWriteMode.ts'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
-import { collectSchemeRefs, rewriteScheme } from '../src/utils/schemePack.ts'
+import { collectSchemeRefs } from '../src/utils/schemePack.ts'
 import {
   activeFlowVariant, duplicateFlowSlots, flowVariantRecoveryFile,
   normalizeFlowVariantArchive, normalizeSingleFlow, slotsWithSharedPreparation,
@@ -17,6 +17,7 @@ import {
 
 const teamSlots = [{ agentId: 'alice', rank: 0, wengineId: '', wengineRefine: 1 }]
 const base = {
+  customSkills: ['one', 'two', 'three'].map(id => ({ id, name: id, source: 'custom', damageType: 'normal', multiplierMode: 'fixed', baseMult: 100 })),
   id: 's:/测试', name: '测试', savedAt: 1, teamSlots, activeSlot: 0,
   selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'panel', panelState: {},
   folder: '', order: 0,
@@ -189,11 +190,6 @@ assert.deepEqual(live('C')[0].prepared, [])
 const scheme = { ...base, flowVariants: archive }
 assert.equal(schemeStats(scheme).skillN, 1)
 assert.deepEqual([...collectSchemeRefs({ a: scheme }).skillIds], ['one', 'three'])
-const rewritten = rewriteScheme(scheme, { three: 'new-three', two: 'should-not-rewrite' })
-assert.equal(activeFlowVariant(rewritten.flowVariants).slots[0].flow[0].skillId, 'new-three')
-assert.equal(rewritten.flowVariants.variants[1].rawJson, archive.variants[1].rawJson)
-assert.equal(Object.hasOwn(rewritten, 'slots'), false)
-
 const missing = normalizeFlowVariantArchive({ activeId: 'B', variants: [flow('B', 'missing')] })
 assert.equal(missing.activeId, 'B')
 const resolve = slots => resolveFlow({
@@ -281,7 +277,6 @@ const body = { ...switched, savedAt: 3, bangbooRefine: 5 }
 assert.equal(resolveDraftWriteMode(body, switched), 'body-only')
 await reopened.saveWorkingDraftV4({ draft: body, expectedDraftRevision: (await reopened.readWorkingDraft()).revision, writeMode: 'body-only' })
 assert.deepEqual((await reopened.readWorkingDraft()).draft.flowVariants, switched.flowVariants)
-await storage.commitSchemeIdentityBatchV4({customSkills:{put:['one','two','three'].map(id=>({id,name:id,source:'custom',damageType:'normal',multiplierMode:'fixed',baseMult:100}))}})
 await storage.createSchemeV4({ entry: scheme })
 const exported = await exportDamageCalcHistoryFromStorage({ storage })
 assert.equal(JSON.parse(exported).version, SCHEME_PACK_VERSION)
@@ -290,6 +285,9 @@ const imported = await importDamageCalcHistoryIntoStorage(exported, { storage: d
 assert.equal(imported.added, 1)
 const roundTrip = Object.values((await dest.readFullSnapshot()).store.schemes)[0]
 assert.deepEqual(roundTrip.flowVariants, archive)
+assert.equal(activeFlowVariant(roundTrip.flowVariants).slots[0].flow[0].skillId, 'three')
+assert.equal(roundTrip.flowVariants.variants[1].rawJson, archive.variants[1].rawJson)
+assert.equal(Object.hasOwn(roundTrip, 'slots'), false)
 const mixed = JSON.stringify({ ...JSON.parse(exported), schemes: {
   [base.id]: { ...base, flowVariants: { activeId: 'C', variants: [a, malformed, c] } },
 } })

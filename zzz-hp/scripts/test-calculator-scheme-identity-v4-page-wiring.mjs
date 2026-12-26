@@ -20,12 +20,14 @@ function entry(name, folder = '', body = 'body') {
     teamSlots: [{ agentId: 'a', rank: 0, wengineId: 'w-a', wengineRefine: 1,
       twoPieceDriveDiscId: '', fourPieceDriveDiscId: '' }],
     activeSlot: 0, selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'optimal',
+    customSkills: [],
     panelState: { externalPanel: {}, enemyInput: { bossName: body } },
     slots: [fixtureSlot('f1')], folder, order: 0 }
 }
 function draft(loadedSchemeId, marker) {
   return { savedAt: 1, loadedSchemeId, teamSlots: [], activeSlot: 0, selectedBangbooId: 'none',
     bangbooRefine: 1, panelCalcMode: 'optimal',
+    customSkills: [],
     panelState: { externalPanel: {}, enemyInput: { bossName: marker } },
     slots: [fixtureSlot(marker)] }
 }

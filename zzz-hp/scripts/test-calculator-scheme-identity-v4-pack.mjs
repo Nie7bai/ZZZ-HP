@@ -16,13 +16,14 @@ function scheme(name, id, marker = name) {
     teamSlots: [{ agentId: 'alice', rank: 0, wengineId: '', wengineRefine: 1,
       twoPieceDriveDiscId: '', fourPieceDriveDiscId: '' }],
     activeSlot: 0, selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'panel',
+    customSkills: [],
     panelState: {enemyInput:{bossName:marker}}, slots: [{ flow: [] }],
   }
 }
 function pack(schemes, currentId = null) {
   return JSON.stringify({
-    type: 'zzz-hp-schemes', version: 7, exportedAt: 1, dirs: {},
-    schemes, currentId, customSkills: [], skillGroups: [],
+    type: 'zzz-hp-schemes', version: 8, exportedAt: 1, dirs: {},
+    schemes, currentId,
   })
 }
 
@@ -39,10 +40,9 @@ merged = await importDamageCalcHistoryIntoStorage(input, { storage, mode: 'merge
 assert.equal(merged.added, 0)
 assert.equal((await storage.readCatalogSnapshot()).schemeList.length, 2)
 
-const preset = { version: 7,
+const preset = { version: 8,
   id: 'preset-id', name: '本机原件', folder: '',
   payload: scheme('本机原件', seedId, 'different-content'),
-  dependencies: { customSkills: [], skillGroups: [] },
 }
 const { id: _id, name: _name, folder: _folder, order: _order, ...oldBody } = local.entry
 await storage.selectSchemeV4({
@@ -103,6 +103,7 @@ for (const mode of ['merge', 'replace']) {
   const name = '旧包没有单独声明目录'
   const key = 's:/父/子/' + name
   const entry = scheme(name, key)
+  delete entry.customSkills // v3 正文没有方案内定义
   entry.folder = '/父/子'
   entry.teamSlots = [null, ...entry.teamSlots]
   const source = JSON.stringify({

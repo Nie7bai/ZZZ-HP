@@ -25,6 +25,7 @@ import { createServer } from 'vite'
 import { nextTick } from 'vue'
 import ts from 'typescript'
 import { ARTIFACTS_DIR, FRONTEND_ROOT, BUFFS_JSON, resolveSchemePath } from './_paths.mjs'
+import { diagnosticSchemes, resolveDiagnosticScheme } from './_diagnosticScheme.mjs'
 
 const SELF = fileURLToPath(import.meta.url)
 const args = process.argv.slice(2)
@@ -284,10 +285,9 @@ async function runMeasurements(rounds, warmup) {
   const schemePath = resolveSchemePath(flag('scheme', undefined))
   const buffs = JSON.parse(fs.readFileSync(BUFFS_JSON, 'utf8'))
   const pack = JSON.parse(fs.readFileSync(schemePath, 'utf8'))
-  const scheme = Object.values(pack.schemes)[0]
-  const skills = new Map([...(buffs.skills ?? []), ...(pack.customSkills ?? [])].map(skill => [skill.id, skill]))
+  const { scheme, skillById } = resolveDiagnosticScheme(diagnosticSchemes(pack)[0], buffs)
   const flow = loading.modules.resolvedHit.resolveFlow({ slots: scheme.slots, teamSlots: scheme.teamSlots,
-    findSkill: id => skills.get(id) ?? null })
+    findSkill: id => skillById.get(id) ?? null })
   const mainSlotIndex = Number(scheme.activeSlot ?? 0)
   const mainId = scheme.teamSlots[mainSlotIndex]?.agentId
   const agent = buffs.agents.find(item => item.id === mainId)

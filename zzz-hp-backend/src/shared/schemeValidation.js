@@ -1,15 +1,16 @@
-import { invalidPrivateOwner, skillDefinitionFingerprint, stableJson } from './personalSkill.js'
+import { normalizePersonalSkill, invalidPrivateOwner, skillDefinitionFingerprint, stableJson } from './personalSkill.js'
 import { containsRetiredSkillData } from './skillTargets.js'
-import { definitionId, groupMemberCount, groupMemberSkillId, normalizeSchemeDefinitions } from './skillFlowArchive.js'
+import { buildSkillDirectory, inspectSchemeFlows, collectSchemeRefs, definitionId, groupMemberCount, groupMemberSkillId, normalizeSchemeDefinitions } from './skillFlowArchive.js'
 import { validSlotDiscs, uniqueEquippedDiscs } from './driveDiscRules.js'
 
 export const isSchemeRecord = value => value != null && typeof value === 'object' && !Array.isArray(value)
 
-export const SCHEME_PACK_VERSION = 7
+export const SCHEME_PACK_VERSION = 8
 export const INCOMPATIBLE_SCHEME = '不兼容，请按新版规范自行重建'
 
 export function schemeVersionIssue(version, source = '方案文件') {
   if (version === SCHEME_PACK_VERSION) return ''
+  if (version === 7) return source + '（版本 7）请从方案库「更多」升级副本，原件保留。'
   if (version === 6) return `${source}（版本 6）与新版不兼容。请从方案库「更多」转换 v6 文件副本，原件保留在原位置。`
   const label = version == null ? '未标版本' : '版本 ' + String(version)
   return `${source}（${label}）${INCOMPATIBLE_SCHEME}。原件保留在原位置。`
@@ -51,6 +52,11 @@ function schemeDependenciesIssue(data) {
 export function schemePackFormatError(data) {
   const issue = schemeVersionIssue(data?.version)
   if (issue) return issue
+  if (isSchemeRecord(data) && ('customSkills' in data || 'skillGroups' in data)) return '新版方案禁止顶层共享招式或技能组'
+  return schemeEnvelopeIssue(data)
+}
+
+export function schemeEnvelopeIssue(data) {
   if (!isSchemeRecord(data) || data.type !== 'zzz-hp-schemes' || data.entries !== undefined ||
     !isSchemeRecord(data.schemes)) return '方案文件类型或方案列表错误，' + INCOMPATIBLE_SCHEME + '。请保留原文件。'
   for (const [key,entry] of Object.entries(data.schemes)) {
@@ -129,46 +135,7 @@ export function presetDefinitionConflicts(definitions, presets) {
   return { skills, groups, issue }
 }
 
-export function presetDefinitionIssue(definitions, presets) {
-  return presetDefinitionConflicts(definitions, presets).issue
-}
-
 const invalidOwnerIssue = skill => `私有招式 ${skill.id} 所属技能组编号无效，请核对原文件`
-
-/** 只在同一来源的目录内核对。已被过滤的组与同号预设均不能证明归属。 */
-export function privateSkillOwnerConflicts(customSkills, skillGroups, presetGroups) {
-  const skills = new Map()
-  const groups = new Map()
-  const owners = new Map()
-  for (const skill of customSkills) {
-    const id = definitionId(skill.id)
-    if (invalidPrivateOwner(skill.ownerGroupId)) skills.set(id, invalidOwnerIssue(skill))
-    const owner = definitionId(skill.ownerGroupId)
-    if (owner) owners.set(id, owner)
-  }
-  const available = new Set()
-  for (const group of skillGroups) {
-    const id = definitionId(group.id)
-    if (presetGroups?.has(id)) continue
-    for (const member of group.members ?? []) {
-      const skill = definitionId(member.skillId)
-      const owner = owners.get(skill)
-      if (skills.has(skill) || (owner && owner !== id)) {
-        groups.set(id, skills.get(skill) || `私有招式 ${skill} 属于技能组 ${owner}，不能挂到 ${id}`)
-        break
-      }
-    }
-    if (!groups.has(id)) available.add(id)
-  }
-  for (const [id, owner] of owners) {
-    if (!available.has(owner)) skills.set(id, `私有招式 ${id} 缺少所属技能组 ${owner} 的定义，请核对原文件`)
-  }
-  return { skills, groups, issue: groups.values().next().value || skills.values().next().value || '' }
-}
-
-export function privateSkillOwnerIssue(customSkills, skillGroups, presetGroups) {
-  return privateSkillOwnerConflicts(customSkills, skillGroups, presetGroups).issue
-}
 
 function invalidDefinitions(issue) {
   return { issue, skillConflict: '', customSkills: undefined, skillGroups: undefined,
@@ -196,11 +163,6 @@ export function inspectSchemeDefinitions(data) {
     issue: groups.conflicts.length ? '技能组 ID 冲突：' + groups.conflicts.join('、') : '',
     skillConflict: skills.conflicts.length ? '自建招式 ID 冲突：' + skills.conflicts.join('、') : '',
   }
-}
-
-export function inspectSchemePack(data) {
-  const issue = schemePackFormatError(data)
-  return issue ? invalidDefinitions(issue) : inspectSchemeDefinitions(data)
 }
 
 function invalidObjects(value) {
@@ -348,4 +310,51 @@ export function collectRecoveryDependencies(pack, raw) {
     referencedSkillIds: [...skillIds].sort(), referencedGroupIds: [...groupIds].sort(),
     customSkills: skills, skillGroups: groups,
   }
+}
+
+/** 只解析一份正文。调用者负责整包路径及目录冲突。 */
+export function localSkillDefinitions(entry, presetSkills = []) {
+  if (!Array.isArray(entry?.customSkills) || 'skillGroups' in entry || 'dependencies' in entry) throw new Error('缺少本方案自建招式列表或含旧组库')
+  const ids = new Set(presetSkills.map(s => s.id))
+  return entry.customSkills.map(raw => {
+    if (!isSchemeRecord(raw) || raw.source !== 'custom' || raw.ownerGroupId || containsRetiredSkillData(raw)) {
+      throw new Error('自建招式定义无效 ' + String(raw?.id))
+    }
+    const skill = normalizePersonalSkill(raw, null, true)
+    if (ids.has(skill.id)) throw new Error('招式编号重复或与官方冲突 ' + skill.id)
+    ids.add(skill.id)
+    return skill
+  })
+}
+
+export function requireUsableFlows(report, entry) {
+  if (report.blockingReason) throw new Error(report.blockingReason)
+  for (const [index, row] of report.reports.entries()) {
+    if (row.reason && entry.flowVariants?.variants[index]?.kind !== 'isolated') throw new Error(row.reason)
+  }
+}
+
+export function inspectLocalScheme(entry, presetSkills, options = {}) {
+  const customSkills = localSkillDefinitions(entry, presetSkills)
+  const directory = buildSkillDirectory(presetSkills, customSkills)
+  const report = inspectSchemeFlows({ ...entry, customSkills }, directory, options)
+  if (options.publish) {
+    requireUsableFlows(report, entry)
+    const variants = report.entry.flowVariants
+    if (variants) variants.variants = variants.variants.filter(v => v.kind === 'editable')
+    const refs = collectSchemeRefs([report.entry], true)
+    report.entry.customSkills = customSkills.filter(s => refs.skillIds.has(s.id))
+    const privateKeys = new Set(['rawJson', 'fingerprint', 'backup', 'quarantine', 'dependencies', 'skillGroups', 'customGroups'])
+    function checkPublicFields(value) {
+      if (!value || typeof value !== 'object') return
+      for (const [key, child] of Object.entries(value)) {
+        if (privateKeys.has(key) || (key === 'customSkills' && value !== report.entry)) {
+          throw new Error('共用方案不能包含历史原文或私人备份 ' + key)
+        }
+        checkPublicFields(child)
+      }
+    }
+    checkPublicFields(report.entry)
+  }
+  return { ...report, directory }
 }
