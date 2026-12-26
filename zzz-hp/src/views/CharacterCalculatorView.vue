@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import BuffEffectBlocksDisplay from '@/components/calculator/BuffEffectBlocksDisplay.vue'
+import BuffRichText from '@/components/calculator/BuffRichText.vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import DamageCalcPage from '@/components/calculator/DamageCalcPage.vue'
 import LegacyArchiveNotice from '@/components/calculator/LegacyArchiveNotice.vue'
@@ -511,7 +512,7 @@ const filteredDriveDiscDocs = computed(() =>
           </p>
           <p v-if="selectedAgentDoc.note.trim()" class="doc-note">
             <span class="doc-note-label">角色注释</span>
-            {{ selectedAgentDoc.note }}
+            <BuffRichText :text="selectedAgentDoc.note" />
           </p>
 
           <div class="mindscape-tabs">
@@ -618,7 +619,7 @@ const filteredDriveDiscDocs = computed(() =>
           </p>
           <p v-if="selectedWengineDoc.note.trim()" class="doc-note">
             <span class="doc-note-label">音擎注释</span>
-            {{ selectedWengineDoc.note }}
+            <BuffRichText :text="selectedWengineDoc.note" />
           </p>
           <h4 class="doc-subtitle">基础属性</h4>
           <p class="helper-text wengine-base-hint">
