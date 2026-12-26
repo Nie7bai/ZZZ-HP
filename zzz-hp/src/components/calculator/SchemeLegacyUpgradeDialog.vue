@@ -75,7 +75,8 @@ function onFile(event: Event) {
 .legacy-upgrade-overlay {
   position: fixed;
   inset: 0;
-  z-index: 82;
+  /* 方案库弹窗为 1400，确认框为 1500：升级弹窗需盖住方案库、位于确认框之下 */
+  z-index: 1450;
   display: grid;
   place-items: center;
   padding: 1rem;
