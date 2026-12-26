@@ -158,7 +158,7 @@ import {
   type AffixSearchSettings,
 } from '@/utils/affixSearchSettings'
 import { formatCalcDecimal, roundCalc } from '@/utils/calcNumberFormat'
-import { formatStat as formatPanelShowcaseStat, withBaseSharpenForDisplay } from '@/utils/teamPanelPreview'
+import { formatStat as formatPanelShowcaseStat, summarizeDiscAffixes, withBaseSharpenForDisplay } from '@/utils/teamPanelPreview'
 import {
   clampGameExtraCost,
   loadGameAffixRulesSettings,
@@ -473,10 +473,17 @@ function setSweepMainStat(
 }
 
 /** 当前编辑角色「词条导入」那一路的词条数（没有存面板时用来现推局外） */
-const mainAffixCounts = computed<AffixCounts>(() => ({
-  ...createEmptyAffixCounts(),
-  ...props.slotPanels?.[mainSlot.value.agentId]?.affixCounts,
-}))
+const mainAffixCounts = computed<AffixCounts>(() => {
+  const slot = mainSlot.value
+  const individualCounts = slot.discBuild?.individual
+    ? summarizeDiscAffixes(slot.discBuild.pieces).counts
+    : undefined
+  return {
+    ...createEmptyAffixCounts(),
+    ...props.slotPanels?.[slot.agentId]?.affixCounts,
+    ...individualCounts,
+  }
+})
 
 
 

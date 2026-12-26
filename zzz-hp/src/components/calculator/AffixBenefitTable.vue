@@ -207,9 +207,9 @@ function groupNameOf(row: AffixBenefitRow): string {
  * 每档都是 48 —— 同一条效果，折成一条。
  */
 const rowDisplay = computed(() => {
-  const afterBenefit = sortedRows.value.filter(
-    (row) => !hideNoBenefit.value || activePercentDelta(row) > 0,
-  )
+  const afterBenefit = props.mode === 'current'
+    ? sortedRows.value.filter((row) => row.currentRolls > 0)
+    : sortedRows.value.filter((row) => !hideNoBenefit.value || activePercentDelta(row) > 0)
   const afterGroup = afterBenefit.filter((row) => !hiddenGroups.value.has(groupNameOf(row)))
 
   const rows: AffixBenefitRow[] = []
@@ -373,11 +373,11 @@ function formatWeight(value: number) {
           {{ groupChipLabel(name) }}<template v-if="!arcade">（{{ countInGroup(name) }}）</template>
         </button>
         <span class="ctl-spacer" />
-        <label v-if="arcade" class="ag-hide-zero">
+        <label v-if="arcade && mode !== 'current'" class="ag-hide-zero">
           <input v-model="hideNoBenefit" type="checkbox" />隐藏无收益
         </label>
         <button
-          v-else
+          v-else-if="!arcade && mode !== 'current'"
           type="button"
           class="chip"
           :class="{ active: hideNoBenefit }"
@@ -433,7 +433,9 @@ function formatWeight(value: number) {
         <small>共 {{ formatCurrentRolls(table.currentTotal.rolls) }} 档，相对移除当前已投入词条</small>
       </div>
       <p v-if="!arcade && !visibleRows.length" class="hint">
-        当前筛选下没有条目。点「清除筛选」看全部。
+        {{ mode === 'current'
+          ? '当前词条导入面板里没有已投入的副词条或主属性。'
+          : '当前筛选下没有条目。点「清除筛选」看全部。' }}
       </p>
       <div ref="benefitTableWrap" class="table-wrap benefit-table-wrap">
         <table class="benefit-table" :class="{ 'is-resized': benefitHasPixelWidths }" :style="benefitTableStyle">
@@ -468,7 +470,9 @@ function formatWeight(value: number) {
           </thead>
           <tbody>
             <tr v-if="arcade && !visibleRows.length" class="ag-no-rows">
-              <td colspan="5">当前筛选下没有词条，请调整分组或清除筛选。</td>
+              <td colspan="5">{{ mode === 'current'
+                ? '当前词条导入面板里没有已投入的副词条或主属性。'
+                : '当前筛选下没有词条，请调整分组或清除筛选。' }}</td>
             </tr>
             <tr
               v-for="row in visibleRows"
