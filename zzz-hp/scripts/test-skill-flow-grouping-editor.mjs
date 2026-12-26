@@ -5,7 +5,7 @@ import { disposeStatsDomHarness, mountCalculatorComponent } from './_skillFlowSt
 const { createPinia, disposePinia } = await import('pinia')
 const { useCalculatorBuffStore } = await import('@/stores/calculatorBuffs')
 const { resolveFlow, resolveEventElement } = await import('@/utils/resolvedHit')
-const { duplicateFlowSlots, flowArchiveForStorage, splitSharedPreparation, slotsWithSharedPreparation } =
+const { duplicateFlowSlots, normalizeFlowVariantArchive, slotsWithSharedPreparation } =
   await import('@/utils/skillFlowVariants')
 const dialog = window.HTMLDialogElement.prototype
 dialog.showModal ??= function () { this.open = true }
@@ -17,9 +17,9 @@ const store = useCalculatorBuffStore(pinia)
 const basic = { id: 'basic', name: '普攻', source: 'preset', agentId: 'a', element: '火',
   damageType: 'normal', skillTypes: ['basic'], multiplierMode: 'fixed', baseMult: 100 }
 store.presetSkills = [basic, { ...basic, id: 'dual', name: '异放', damageType: 'anomalyRelease' }]
-const prepared = [{ id: 'p', skillSource: 'preset', skillId: 'basic' }, { id: 'q', skillSource: 'preset', skillId: 'basic', alias: '普攻二' },
-  { id: 'x', skillSource: 'preset', skillId: 'dual', anomalyPowerAgentId: 'a', triggerAgentId: 'a' }]
-const row = (id, patch = {}) => ({ id, preparedId: 'p', ownerAgentId: 'a', count: 1,
+const prepared = [{ id: 'p', skillSource: 'preset', skillId: 'basic' },
+  { id: 'x', skillSource: 'preset', skillId: 'dual' }]
+const row = (id, patch = {}) => ({ id, skillId: 'basic', skillSource: 'preset', ownerAgentId: 'a', count: 1,
   staggerPhase: 'normal', critMode: 'expected', ...patch })
 const slotsFor = (flow, second = []) => duplicateFlowSlots([
   { prepared, flow }, { prepared, flow: second }, { prepared: [], flow: [] },
@@ -62,7 +62,7 @@ async function mount(slots, arcade = true) {
   }, pinia)
 }
 async function ordinary(arcade) {
-  const original = [row('A'), row('B', { preparedId: 'q', staggerPhase: 'stagger' }),
+  const original = [row('A'), row('B', { staggerPhase: 'stagger' }),
     row('A3', { buffOverrides: { disabledEffectIds: ['extra'] } }), row('C'), row('D')]
   await mount(slotsFor(original), arcade)
   const before = hits()
@@ -119,9 +119,9 @@ async function ordinary(arcade) {
 }
 async function anomaly() {
   const exception = { disabledEffectIds: ['e'], stacksByEffectId: { s: 3 } }
-  const original = [row('X', { preparedId: 'x', anomalyPowerAgentId: 'a', triggerAgentId: 'b', buffOverrides: exception }),
-    row('Y', { preparedId: 'x', anomalyPowerAgentId: 'c', triggerAgentId: 'a' }),
-    row('Z'), row('W', { preparedId: 'x' })]
+  const original = [row('X', { skillId: 'dual', anomalyPowerAgentId: 'a', triggerAgentId: 'b', buffOverrides: exception }),
+    row('Y', { skillId: 'dual', anomalyPowerAgentId: 'c', triggerAgentId: 'a' }),
+    row('Z'), row('W', { skillId: 'dual' })]
   await mount(slotsFor(original))
   const actors = () => hits().map(h => [h.anomalyPowerAgentId, h.triggerAgentId])
   const editActor = async (index, role, id) => {
@@ -156,11 +156,10 @@ async function anomaly() {
   await set(field(provider), '')
   await set(field(trigger), '')
   for (const r of rows()) assert.ok(!(provider in r) && !(trigger in r) && !('elementOverride' in r))
-  Object.assign(slots()[0].prepared[2], { anomalyPowerAgentId: 'c', triggerAgentId: 'b' })
+  slots()[0].prepared = []
   await view.settle()
   assert.equal(field(provider).value, '')
-  assert.deepEqual(actors(), [['c','b'],['c','b'],[null,null],['c','b']])
-  Object.assign(slots()[0].prepared[2], prepared[2])
+  assert.deepEqual(actors(), [['a','a'],['a','a'],[null,null],['a','a']])
   for (const i of [0, 1]) {
     await editActor(i, 0, 'b')
     await editActor(i, 1, 'c')
@@ -259,8 +258,8 @@ async function drag(groupIndex, seam, groupHeight = 0, gap = 0) {
   await view.settle()
 }
 async function moveAndCopy() {
-  const flow = [row('X', { preparedId: 'x', buffOverrides: { disabledEffectIds: ['off'] } }),
-    row('Y', { preparedId: 'x', triggerAgentId: 'b' }), row('Z'), row('T')]
+  const flow = [row('X', { skillId: 'dual', buffOverrides: { disabledEffectIds: ['off'] } }),
+    row('Y', { skillId: 'dual', triggerAgentId: 'b' }), row('Z'), row('T')]
   await mount(slotsFor(flow))
   await select(0,1)
   await create()
@@ -269,13 +268,13 @@ async function moveAndCopy() {
   assert.deepEqual(rows(), [z,t,x,y])
   const copy = duplicateFlowSlots(slots())
   await dissolve()
-  const archive = splitSharedPreparation(flowArchiveForStorage({ activeId: 'main', variants: [
-    { id: 'main', name: '原套', kind: 'editable', slots: slots() },
-    { id: 'copy', name: '副本', kind: 'editable', slots: copy },
-  ] }, [prepared, prepared, []]))
-  const variants = archive.archive.variants
+  const stored = slots => slots.map(({ flow }) => ({ flow }))
+  const { variants } = normalizeFlowVariantArchive({ activeId: 'main', variants: [
+    { id: 'main', name: '原套', kind: 'editable', slots: stored(slots()) },
+    { id: 'copy', name: '副本', kind: 'editable', slots: stored(copy) },
+  ] })
   const reopen = async (index, flowGeneration) => {
-    await view.setProps({ slots: slotsWithSharedPreparation(variants[index].slots, archive.prepared), flowGeneration })
+    await view.setProps({ slots: slotsWithSharedPreparation(variants[index].slots, [prepared, prepared, []]), flowGeneration })
   }
   await reopen(0, 2)
   assert.equal(groups().length, 0)
@@ -331,8 +330,7 @@ async function separateGroups() {
 async function unavailableFlows() {
   const { normalizeSingleFlow, flowVariantRecoveryFile } = await import('@/utils/skillFlowVariants')
   const source = '本机工作草稿'
-  const raw = slotsFor([row('old')])
-  raw[0].prepared[0].skillGroupId = 'legacy-g'
+  const raw = [{ flow: [row('old', { preparedId: 'legacy-g', memberOverrides: { 'legacy-g': {} } })] }]
   const archive = normalizeSingleFlow(raw)
   assert.equal(archive.activeId, null)
   for (const arcade of [true, false]) {
@@ -365,7 +363,7 @@ try {
   await unavailableFlows()
   for (const arcade of [true, false]) {
     await test('旧档同号异源的招式不能用预设代替、回填代理人或显示成已准备 ' + arcade, async () => {
-      const slots = slotsFor([row('old')])
+      const slots = slotsFor([row('old', { skillSource: 'custom', skillId: 'dual' })])
       slots[0].prepared = [{ id: 'p', skillId: 'dual', skillSource: 'custom' }]
       await mount(slots, arcade)
       await view.settle()
@@ -374,7 +372,7 @@ try {
       assert.doesNotMatch(card(0).textContent, /异放/)
     })
     await test('组栏换行后按真实缝定位 ' + arcade, async () => {
-      const member = (id, editorGroupId) => row(id, { editorGroupId, preparedId: 'x' })
+      const member = (id, editorGroupId) => row(id, { editorGroupId, skillId: 'dual' })
       await mount(slotsFor([row('A'), row('B'), member('G1', 'g'), member('G2', 'g'),
         member('M1', 'm'), member('M2', 'm')]), arcade)
       await drag(1, 2, 110, arcade ? 0 : 8)
@@ -395,7 +393,8 @@ try {
       const { normalizeSingleFlow } = await import('@/utils/skillFlowVariants')
       const original = [row('A'), row('B')]
       delete original[0].staggerPhase
-      await mount(normalizeSingleFlow(slotsFor(original)).variants[0].slots, arcade)
+      const archive = normalizeSingleFlow([{ flow: original }])
+      await mount(slotsWithSharedPreparation(archive.variants[0].slots, [prepared, [], []]), arcade)
       await select(0, 1)
       await create()
       assert.ok(mixed('staggerPhase'))

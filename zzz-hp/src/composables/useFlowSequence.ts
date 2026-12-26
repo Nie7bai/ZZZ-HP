@@ -1,6 +1,7 @@
 import { computed, ref, type Ref } from 'vue'
 import type { FlowBlankRow, FlowEntry } from '@/types/damageCalcHistory'
-import { newLocalId, normalizeEventElement } from '@/utils/resolvedHit'
+import { reserveFlowId } from '@/utils/flowIds'
+import { normalizeEventElement } from '@/utils/resolvedHit'
 
 export type FlowEditField = 'staggerPhase' | 'elementOverride' | 'anomalyPowerAgentId' | 'triggerAgentId'
 
@@ -32,6 +33,7 @@ export function useFlowSequence(
   slot: Ref<number>,
   blanks: Ref<FlowBlankRow[]>,
   showBlanks: () => boolean,
+  allEntries: () => FlowEntry[] = entries,
 ) {
   const collapsed = ref(new Set<string>())
   const collapseKey = (id: string) => `${slot.value}:${id}`
@@ -116,7 +118,13 @@ export function useFlowSequence(
       groupNotice.value = '请重新勾选未分组的出招。'
       return
     }
-    const id = targetId ?? newLocalId('group')
+    let id: string
+    try {
+      id = targetId ?? reserveFlowId('group', new Set(groups.value.keys()))
+    } catch (error) {
+      groupNotice.value = String(error)
+      return
+    }
     for (const entry of candidates) entry.editorGroupId = id
     if (targetId !== undefined) expandGroup(targetId)
     clearSelection()
@@ -133,9 +141,20 @@ export function useFlowSequence(
     expandGroup(id)
   }
 
+  function occupiedRowIds() {
+    return new Set([...allEntries(), ...blanks.value].map(row => row.id))
+  }
+
   function addBlank() {
+    let id: string
+    try {
+      id = reserveFlowId('blank', occupiedRowIds())
+    } catch (error) {
+      groupNotice.value = String(error)
+      return
+    }
     blanks.value = [...blanks.value, {
-      id: newLocalId('blank'), slotIndex: slot.value, after: entries().length, note: '',
+      id, slotIndex: slot.value, after: entries().length, note: '',
     }]
   }
   function editBlank(id: string, note: string) {
@@ -188,6 +207,6 @@ export function useFlowSequence(
   return {
     sequence, ordinals, visibleBefore, isCollapsed, toggleCollapsed, clearCollapsed, isEntryHidden,
     addBlank, editBlank, removeBlank, removeEntry, moveRow, moveGroup,
-    groups, picked, pick, groupNotice, clearSelection, groupSelection, leaveGroup, dissolveGroup,
+    groups, occupiedRowIds, picked, pick, groupNotice, clearSelection, groupSelection, leaveGroup, dissolveGroup,
   }
 }

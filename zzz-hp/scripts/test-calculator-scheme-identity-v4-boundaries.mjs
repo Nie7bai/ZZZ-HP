@@ -11,7 +11,7 @@ const entry = {
   teamSlots: [], activeSlot: 0, selectedBangbooId: 'none',
   bangbooRefine: 1, panelCalcMode: 'optimal',
   panelState: { externalPanel: {}, enemyInput: {} },
-  slots: [{ prepared: [], flow: [] }],
+  slots: [{ flow: [] }],
 }
 const made = await storage.createSchemeV4({ entry })
 const rootVersion = (await storage.readCatalogSnapshot()).folderRevisions['']

@@ -120,7 +120,7 @@ export function previewScannerFile(
       const sig = discSignature(piece)
       const count = remaining.get(sig) ?? 0
       if (count) remaining.set(sig, count - 1)
-      ;(count ? matched : added).push({ piece, locked: false })
+      ;(count ? matched : added).push({ piece, locked: false, tag: '扫盘' })
     } catch (e) {
       errors.push('第 ' + (index + 1) + ' 张 · ' + (e instanceof Error ? e.message : String(e)))
     }

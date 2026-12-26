@@ -46,8 +46,8 @@ const v5 = await open()
 assert.deepEqual(await read(v5,'customSkills'),skills.slice(0,7))
 assert.deepEqual(await read(v5,'schemes'),[{id:'s',entry,revision:9}])
 v5.close()
-const current = {...entry,teamSlots:[{agentId:skills[3].agentId}],panelState:{},flowVariants:{activeId:'d',variants:[variant('d')]}}
-const pack = {...original,version:6,schemes:{ s:current },customSkills:[skills[3]]}
+const current = {...entry,teamSlots:[{agentId:skills[3].agentId}],panelState:{},flowVariants:{activeId:'d',variants:[{...variant('d'),slots:[{flow:[{id:'r',skillId:'d',skillSource:'custom',count:1}]},{flow:[]},{flow:[]}]}]}}
+const pack = {...original,version:7,schemes:{ s:current },customSkills:[skills[3]]}
 const result = await importDamageCalcHistoryIntoStorage(JSON.stringify(pack), { mode:'replace',storage })
 assert.deepEqual(result.errors,[])
 storage.close()

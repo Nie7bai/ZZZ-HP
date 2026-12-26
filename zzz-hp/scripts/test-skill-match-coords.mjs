@@ -181,7 +181,7 @@ console.log('')
 console.log('=== 同名招式、技能组和行级禁用走真实事件入口 ===')
 const source = { id:'a', name:'同名招式', agentId:'owner', source:'custom', damageType:'normal',
   skillTypes:['basic'], multiplierMode:'event', baseMult:0 }
-const row = (id,preparedId, buffOverrides) => ({id,preparedId, ownerAgentId:'owner',count:1,staggerPhase:'stagger',critMode:'expected',buffOverrides})
+const row = (id,preparedId, buffOverrides) => ({id,skillId: preparedId === 'pa' ? 'a' : 'b', skillSource: 'custom', ownerAgentId:'owner',count:1,staggerPhase:'stagger',critMode:'expected',buffOverrides})
 function hits(fixture, skills, prepared, flow) {
   const byId=new Map(skills.map(skill=>[skill.id,skill]))
   const result = resolveFlow({

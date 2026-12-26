@@ -48,7 +48,7 @@ try {
           cap: 2, enabledByDefault: true, target: 'gain:critRate', sortOrder: 1 }],
       })
     }
-    if (String(url).endsWith('/api/shared-schemes/v6/admin')) {
+    if (String(url).endsWith('/api/shared-schemes/v7/admin')) {
       return ok({ schemes: [
         { id: 'root', name: '根目录方案', enabled: true },
         { id: 'a', name: '常规', folder: '/队伍/深层', enabled: true },

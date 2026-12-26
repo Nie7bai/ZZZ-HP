@@ -184,7 +184,7 @@ console.log('--- 单元格三态：同组不同出招互不影响 ---')
 {
   const effect = { id: 'e1', stat: 'dmgBonus', value: 10, applyTarget: 'team' }
   const column = { key: 'e1', label: '增益', beneficiarySlots: [0, 1] }
-  const flow = ['f1', 'f1#0:s1'].map(id => ({ id, preparedId: 'p1', editorGroupId: 'g', count: 1 }))
+  const flow = ['f1', 'f1#0:s1'].map(id => ({ id, skillId: 'event-skill', skillSource: 'custom', editorGroupId: 'g', count: 1 }))
   const rows = buildFlowBuffTableRows({ flow, preparedName: () => '同名' })
   const base = {
     rows,

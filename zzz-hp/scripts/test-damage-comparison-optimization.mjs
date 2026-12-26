@@ -38,14 +38,13 @@ assert.ok(fixed2Piece)
 assert.deepEqual(fixedSubstatRules([appendEntry, fixed2Piece], 2).entries.map(entry => entry.id), [appendEntry.id])
 
 function fixture(rowCount) {
-  const prepared = [{ id: 'shared', skillId: 'event-skill', skillSource: 'custom' }]
   const rows = count => Array.from({length: rowCount}, (_, i) => ({
-    id: `strike-${i}`, ownerAgentId: 'owner', preparedId: 'shared', count,
+    id: `strike-${i}`, ownerAgentId: 'owner', skillId: 'event-skill', skillSource: 'custom', count,
     critMode: 'expected', staggerPhase: i % 2 === 0 ? 'stagger' : 'normal',
   }))
-  const flowA = { id: 'a', name: '流程甲', slots: [{ prepared, flow: rows(1) }, { prepared: [], flow: [] }] }
-  const flowB = { id: 'b', name: '流程乙', slots: [{ prepared, flow: rows(2) }, { prepared: [], flow: [] }] }
-  const f = eventFixture({ damageType: 'normal', prepared, flow: rows(1), effects: [],
+  const flowA = { id: 'a', name: '流程甲', slots: [{ flow: rows(1) }, { flow: [] }] }
+  const flowB = { id: 'b', name: '流程乙', slots: [{ flow: rows(2) }, { flow: [] }] }
+  const f = eventFixture({ damageType: 'normal', flow: rows(1), effects: [],
     skillDefinition: { multiplierMode: 'fixed', baseMult: 100 },
   })
   const context = eventRuntimeInput(f).contextInput
@@ -79,8 +78,7 @@ const { inputs, f, flowA } = fixture(3)
 {
   const partial = equipped(2)
   const slot = partial.flows[0].slots[0]
-  slot.prepared.push({ id: 'lost', skillId: 'deleted', skillSource: 'custom' })
-  slot.flow[1].preparedId = 'lost'
+  slot.flow[1].skillId = 'deleted'
   await assert.rejects(optimizeDamageComparisonRow(partial, 0, row(), config, {
     signal: new AbortController().signal,
   }), /deleted/)
@@ -311,7 +309,7 @@ const teamFlow = {
   ...teamInput.flowA,
   slots: [teamInput.flowA.slots[0], {
     prepared: [{ id: 'mate', skillId: otherSkill.id, skillSource: 'custom' }],
-    flow: [{ id: 'mate-event', preparedId: 'mate', ownerAgentId: 'power', count: 1, staggerPhase: 'stagger', critMode: 'expected' }],
+    flow: [{ id: 'mate-event', skillId: otherSkill.id, skillSource: 'custom', ownerAgentId: 'power', count: 1, staggerPhase: 'stagger', critMode: 'expected' }],
   }],
   panelOverride: { mainExternal: teammatePanel, sourceExtraGains: [stableGain] },
 }

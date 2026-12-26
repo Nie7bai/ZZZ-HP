@@ -1,4 +1,6 @@
-import { schemeStructureIssue } from './schemeValidation.js'
+import { schemeStructureIssue, inspectSchemeDefinitions } from './schemeValidation.js'
+import { convertV6Entry } from './schemeV6Conversion.js'
+import { buildSkillDirectory } from './skillFlowArchive.js'
 
 const isObj = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const arr = (value) => (Array.isArray(value) ? value : [])
@@ -84,7 +86,11 @@ function recoveryToLegacy(raw) {
 export function isLegacySchemeDocument(raw) {
   if (!isObj(raw)) return false
   // 隔离记录导出的 recovery 带 entries/tables，不是旧浏览器原件，不能当旧版转换。
-  if (raw.type === 'zzz-hp-scheme-recovery') return isObj(raw.localStorage) || isObj(raw.database)
+  if (raw.type === 'zzz-hp-scheme-recovery') {
+    // v6 原库备份走独立的 v6 升级入口，不按旧版浏览器原件处理。
+    if (raw.version === 6 || raw.source === 'zzz-hp-calculator-schemes-v6') return false
+    return isObj(raw.localStorage) || isObj(raw.database)
+  }
   if (raw.type !== 'zzz-hp-schemes') return false
   const version = Number(raw.version)
   return !Number.isFinite(version) || version < 6
@@ -473,6 +479,11 @@ export function convertLegacySchemeInput(raw, options = {}) {
   ).length
   const customSkillIds = new Set(customSkills.map((skill) => text(skill.id)))
   const sourceOf = (skillId) => (customSkillIds.has(skillId) ? 'custom' : 'preset')
+  // 提供当前预设招式目录时，v6→v7 转换同时核对流程与招式引用；
+  // 管理端未提供目录时留给后续共用方案校验隔离/跳过。
+  const directory = Array.isArray(options.presetSkills)
+    ? buildSkillDirectory(options.presetSkills, customSkills)
+    : undefined
   const rawGroups = arr(legacy.skillGroups).filter(isObj)
   const groups = normalizeGroups([...presetGroups, ...rawGroups])
   // 旧包里重复携带的预设组交给新版预设目录，不再作为自建组写入；自定义组保留。
@@ -486,6 +497,7 @@ export function convertLegacySchemeInput(raw, options = {}) {
   let convertedEnvChecks = 0
   let removedManualConvert = 0
   let draftConverted = false
+  const upgradeNotices = []
 
   const addScheme = (key, rawScheme) => {
     if (!isObj(rawScheme)) {
@@ -500,23 +512,32 @@ export function convertLegacySchemeInput(raw, options = {}) {
       skipped.push(`${name}（${error instanceof Error ? error.message : String(error)}）`)
       return false
     }
-    let issue = schemeStructureIssue(converted.scheme)
+    const noticesForScheme = []
+    let v7Scheme
+    try {
+      v7Scheme = convertV6Entry(converted.scheme, { notices: noticesForScheme, directory })
+    } catch (error) {
+      skipped.push(`${name}（${error instanceof Error ? error.message : String(error)}）`)
+      return false
+    }
+    let issue = schemeStructureIssue(v7Scheme)
     if (issue) {
       // 旧版勾选格式无法复原时丢弃该字段，保留方案本体。
-      if (converted.scheme.multiSlotBuffSelection !== undefined) {
-        delete converted.scheme.multiSlotBuffSelection
-        issue = schemeStructureIssue(converted.scheme)
+      if (v7Scheme.multiSlotBuffSelection !== undefined) {
+        delete v7Scheme.multiSlotBuffSelection
+        issue = schemeStructureIssue(v7Scheme)
       }
-      if (issue && converted.scheme.envBuffChecks !== undefined) {
-        delete converted.scheme.envBuffChecks
-        issue = schemeStructureIssue(converted.scheme)
+      if (issue && v7Scheme.envBuffChecks !== undefined) {
+        delete v7Scheme.envBuffChecks
+        issue = schemeStructureIssue(v7Scheme)
       }
     }
     if (issue) {
       skipped.push(`${name}（${issue}）`)
       return false
     }
-    schemes[key] = converted.scheme
+    schemes[key] = v7Scheme
+    for (const line of noticesForScheme) upgradeNotices.push(`${name}：${line}`)
     expandedRows += converted.stats.expandedRows
     expandedGroups += converted.stats.expandedGroups
     if (converted.stats.droppedConvertPanels) droppedConvertPanels += 1
@@ -551,7 +572,7 @@ export function convertLegacySchemeInput(raw, options = {}) {
 
   const pack = {
     type: 'zzz-hp-schemes',
-    version: 6,
+    version: 7,
     exportedAt: Date.now(),
     dirs: isObj(legacy.dirs) ? legacy.dirs : {},
     schemes,
@@ -562,6 +583,9 @@ export function convertLegacySchemeInput(raw, options = {}) {
     skillGroups: customGroups,
     warnings: [],
   }
+  const definitions = inspectSchemeDefinitions(pack)
+  const definitionIssue = definitions.issue || definitions.skillConflict
+  if (definitionIssue) return { converted: false, notices: [], error: definitionIssue }
   const notices = []
   notices.push(
     `检测到${isRecovery ? '旧版浏览器原件' : `旧版方案包（版本 ${Number.isFinite(version) ? version : '未标版本'}）`}，已转换为新版格式：${Object.keys(schemes).length} 个方案、${customSkills.length} 个自建招式。`,
@@ -572,6 +596,9 @@ export function convertLegacySchemeInput(raw, options = {}) {
   if (removedManualConvert) notices.push(`已移除 ${removedManualConvert} 条旧手填转模基数增益（新版改用实际面板）。`)
   if (convertedEnvChecks) notices.push(`已转换 ${convertedEnvChecks} 个方案的旧环境增益勾选记录。`)
   if (convertedDirectSkills) notices.push(`自建招式旧伤害类型 direct 已按角色职业转换：${convertedDirectSkills} 条。`)
+  if (upgradeNotices.length) {
+    notices.push(`升级提示：${upgradeNotices.slice(0, 5).join('；')}${upgradeNotices.length > 5 ? ' 等' : ''}`)
+  }
   if (skipped.length) {
     notices.push(`以下旧方案无法自动转换，已跳过：${skipped.slice(0, 5).join('；')}${skipped.length > 5 ? ' 等' : ''}`)
   }

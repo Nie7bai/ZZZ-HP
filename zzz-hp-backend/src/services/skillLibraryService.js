@@ -704,6 +704,7 @@ async function saveSkillCore(doc, options, connection) {
   const suppliedId = readString(doc.id)
   if (hasOwn(doc, 'damageType')) requireSkillDamageType(doc.damageType, suppliedId)
   let stored = suppliedId ? await loadStoredById(connection, suppliedId, true) : null
+  if (readOwnerGroupId(doc.ownerGroupId) || stored?.ownerGroupId) throw new Error('历史组私有招式只供追溯，不能写入')
   if (managementWrite && suppliedId && !stored) {
     throw new Error('招式不存在，可能已被删除，请重新打开编辑')
   }

@@ -78,7 +78,7 @@ export async function readCatalogScheme(
   return resolveStorage(storage).readScheme(id)
 }
 
-/** 删除个人招式提示：找出命名方案里 `slots[].prepared[].skillId` 的只读引用 */
+/** 删除个人招式提示：找出命名方案里 有效准备项和各套出招 的只读引用 */
 export async function findSchemeSkillReferences(
   skillId: string,
   storage?: CalculatorStorage,

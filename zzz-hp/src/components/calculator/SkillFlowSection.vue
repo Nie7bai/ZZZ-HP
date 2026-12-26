@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { resolvePreparedReference } from '@shared/skillFlowArchive.js'
-import { hasLegacyMemberOverrides, isLegacyGroupPreparation } from '@shared/skillFlowArchive.js'
+import { resolveSkillReference, eventParticipants, gainTargetSkillIds } from '@shared/skillFlowArchive.js'
+import { presetGroupIssue } from '@shared/presetSkillGroup.js'
+import { createFlowEntry, createPresetFlowEntries, reserveFlowId } from '@/utils/flowIds'
 import { resourceRecoveryRows } from '@/utils/calculatorUi'
 import { isDirectSkillType, defaultDirectSkillType } from '@shared/skillDefinition.js'
 import { buildEventZoneDisplay, describeEventSkillMultiplier } from '@/utils/eventDamageSourceTips'
@@ -47,13 +48,10 @@ import {
 } from '@/utils/damageEvent'
 import {
   resolveEventElement,
-  defaultAnomalyAgents,
   ensureSchemeSlots,
   getHitSkipReason,
-  newLocalId,
   resolveFlowEntryCount,
   resolveFlowStaggerPhase,
-  resolvePreparedSkill,
   skillNeedsDualAgents,
   summarizeFlowHit,
   type ResolvedHit,
@@ -121,9 +119,10 @@ const props = defineProps<{
   workspace?: CalculatorWorkspace
   flowEditable?: boolean
   allFlowSlots?: SchemeSlot[]
-  usedPreparedIds?: ReadonlySet<string>[]
+  extraGains?: import('@/types/extraBuff').ExtraBuffGain[]
   teamSlots: TeamSlot[]
   agents: AgentBuffDoc[]
+  previewHits?: ResolvedHit[]
   previewResults?: ReturnType<typeof import('@/utils/skillFlowCalculation').evaluateFlowHitMaps>
   hits?: ResolvedHit[]
   hitDamages?: Record<string, number>
@@ -369,7 +368,7 @@ const expanded = ref(true)
 const modalTab = ref<'prep' | 'flow'>('flow')
 const flowNameTooltipEnabled = ref(true)
 const flowAssociationEnabled = ref(true)
-type FlowCardLink = { preparedId: string; flowEntryId?: string }
+type FlowCardLink = { skillId: string; flowEntryId?: string }
 const hoveredFlowCardLink = ref<FlowCardLink | null>(null)
 const pinnedFlowCardLink = ref<FlowCardLink | null>(null)
 const flowDragEnabled = ref(false)
@@ -384,7 +383,7 @@ const prepDropIndex = ref<number | null>(null)
 const prepListEl = ref<HTMLUListElement | null>(null)
 const detail = ref<
   | { kind: 'library'; skillId: string }
-  | { kind: 'prepared'; preparedId: string }
+  | { kind: 'prepared'; preparationItemId: string }
   | { kind: 'flow'; entryId: string }
   | null
 >(null)
@@ -439,52 +438,13 @@ watch(
   },
 )
 
-/** 旧数据未选双代理人时，回填为当前角色。 */
-function hydratePreparedAnomalyAgents() {
-  const next = ensureSchemeSlots(slots.value, Math.max(3, props.teamSlots.length))
-  let changed = false
-  next.forEach((slot, index) => {
-    const ownerId = props.teamSlots[index]?.agentId
-    if (!ownerId) return
-    for (const item of slot.prepared) {
-      const skill = preparedSkill(item, ownerId)
-      if (!skill || !skillNeedsDualAgents(skill.damageType)) continue
-      const defaults = defaultAnomalyAgents(skill.damageType, ownerId)
-      if (!item.anomalyPowerAgentId && defaults.anomalyPowerAgentId) {
-        item.anomalyPowerAgentId = defaults.anomalyPowerAgentId
-        changed = true
-      }
-      if (!item.triggerAgentId && defaults.triggerAgentId) {
-        item.triggerAgentId = defaults.triggerAgentId
-        changed = true
-      }
-    }
-  })
-  if (changed) slots.value = next
-}
-
-watch(
-  () =>
-    [
-      props.teamSlots.map((slot) => slot.agentId).join(','),
-      slots.value
-        .map((slot) =>
-          slot.prepared
-            .map((item) => item.skillId || '')
-            .join('+'),
-        )
-        .join('|'),
-    ].join('#'),
-  () => hydratePreparedAnomalyAgents(),
-  { immediate: true },
-)
-
 const currentSlot = computed(() => slots.value[activeSlotIndex.value] ?? { prepared: [], flow: [] })
 const {
   sequence, ordinals, visibleBefore, isCollapsed, toggleCollapsed, clearCollapsed, isEntryHidden,
   addBlank, editBlank, removeBlank, removeEntry: removeFlow, moveRow: reorderFlowToIndex,
-  groups, picked, pick, clearSelection, groupSelection, leaveGroup, dissolveGroup, moveGroup, groupNotice,
-} = useFlowSequence(() => currentSlot.value.flow, activeSlotIndex, blankRows, () => !!props.workspace)
+  groups, occupiedRowIds, picked, pick, clearSelection, groupSelection, leaveGroup, dissolveGroup, moveGroup, groupNotice,
+} = useFlowSequence(() => currentSlot.value.flow, activeSlotIndex, blankRows, () => !!props.workspace,
+  () => slots.value.flatMap(slot => slot.flow))
 
 const currentAgentId = computed(() => props.teamSlots[activeSlotIndex.value]?.agentId ?? '')
 watch([activeSlotIndex, currentAgentId, () => props.flowGeneration, () => props.flowArchive, modalTab, () => props.workspace?.section],
@@ -548,10 +508,6 @@ const preparedBySkillId = computed(() => {
   return byId
 })
 
-const flowPreparedIds = computed(
-  () => new Set(currentSlot.value.flow.map((item) => item.preparedId)),
-)
-const preparedEntryIds = computed(() => new Set(currentSlot.value.prepared.map((item) => item.id)))
 const flowAssociationActive = computed(
   () => expanded.value && modalTab.value === 'flow' && flowAssociationEnabled.value,
 )
@@ -560,11 +516,11 @@ const activeFlowCardLink = computed(() => {
   return hoveredFlowCardLink.value ?? pinnedFlowCardLink.value
 })
 
-function flowCardLinkExists({ preparedId, flowEntryId }: FlowCardLink) {
-  if (!preparedEntryIds.value.has(preparedId)) return false
-  if (flowEntryId == null) return flowPreparedIds.value.has(preparedId)
+function flowCardLinkExists({ skillId, flowEntryId }: FlowCardLink) {
+  if (!preparedBySkillId.value.has(skillId)) return false
+  if (flowEntryId == null) return references.value.has(skillId)
   return currentSlot.value.flow.some(
-    (entry) => entry.id === flowEntryId && entry.preparedId === preparedId,
+    (entry) => entry.id === flowEntryId && flowSkill(entry)?.id === skillId,
   )
 }
 
@@ -582,33 +538,33 @@ watchEffect(() => {
   }
 })
 
-function flowCardBindings(preparedId: string, flowEntryId?: string) {
+function flowCardBindings(skillId: string, flowEntryId?: string) {
   const hasCounterpart = flowEntryId == null
-    ? flowPreparedIds.value.has(preparedId)
-    : preparedEntryIds.value.has(preparedId)
+    ? references.value.has(skillId)
+    : preparedBySkillId.value.has(skillId)
   const associationAvailable = flowAssociationActive.value && hasCounterpart
   const activeLink = activeFlowCardLink.value
   const isSource = (link: FlowCardLink | null) =>
-    link?.preparedId === preparedId && link.flowEntryId === flowEntryId
+    link?.skillId === skillId && link.flowEntryId === flowEntryId
 
   return {
     nameTooltipEnabled: modalTab.value !== 'flow' || flowNameTooltipEnabled.value,
     associationAvailable,
     associationHighlighted:
       isSource(activeLink) ||
-      (activeLink?.preparedId === preparedId &&
+      (activeLink?.skillId === skillId &&
         (activeLink.flowEntryId == null) !== (flowEntryId == null)),
     associationPinned: associationAvailable && isSource(pinnedFlowCardLink.value),
     onAssociationHover(hovered: boolean) {
       if (hovered && associationAvailable && !flowDrag.value) {
-        hoveredFlowCardLink.value = { preparedId, flowEntryId }
+        hoveredFlowCardLink.value = { skillId, flowEntryId }
       } else if (!hovered && isSource(hoveredFlowCardLink.value)) {
         hoveredFlowCardLink.value = null
       }
     },
     onToggleAssociation() {
       if (!associationAvailable || flowDrag.value) return
-      pinnedFlowCardLink.value = isSource(pinnedFlowCardLink.value) ? null : { preparedId, flowEntryId }
+      pinnedFlowCardLink.value = isSource(pinnedFlowCardLink.value) ? null : { skillId, flowEntryId }
     },
   }
 }
@@ -651,13 +607,7 @@ const libraryEmptyText = computed(() => {
   return '当前筛选没有招式。'
 })
 
-const preparedColHint = computed(() =>
-  modalTab.value === 'prep'
-    ? '同一招式可多次加入准备（每条分别配异常强度提供者 / 显示名）。'
-    : '可多次加入流程；双代理人在准备详情选。',
-)
-
-/** 「全部加入」只补还没加过的招式（同一招式可以多次单独加入准备，用于不同异常强度提供者） */
+const preparedColHint = '每个招式只准备一次，可反复加入流程。移除或清空不影响出招。单次预览按当前角色、非失衡计算，不含行级设置，不计入总伤。'
 const unpreparedFilteredCount = computed(
   () => librarySkills.value.filter((skill) => !preparedBySkillId.value.has(skill.id)).length,
 )
@@ -707,16 +657,8 @@ function skillMultSourceText(skill: Skill, result?: DamageCalcResult) {
 
 function libraryPreview(skill: Skill) {
   const prepared = preparedBySkillId.value.get(skill.id)
-  if (!prepared || (skillNeedsDualAgents(skill.damageType) &&
-    (!prepared.anomalyPowerAgentId || !prepared.triggerAgentId ||
-      anomalyTriggerMultHint(skill, prepared.triggerAgentId)))) return
+  if (!prepared || previewHint(skill)) return
   return props.previewResults?.results[prepared.id]
-}
-
-function libraryMultWarn(skill: Skill): string | null {
-  const prepared = preparedBySkillId.value.get(skill.id)
-  if (!prepared?.triggerAgentId) return null
-  return anomalyTriggerMultHint(skill, prepared.triggerAgentId)
 }
 
 function agentShortName(agentId: string | null | undefined) {
@@ -730,20 +672,22 @@ function agentFullName(agentId: string | null | undefined) {
 }
 
 /** 异常类才有胶囊；未选为空；异放等预设了触发者则显示「→安」 */
-function agentPairText(prepared: PreparedSkill, skill: Skill) {
+function agentPairText(entry: FlowEntry, skill: Skill) {
+  const actors = eventParticipants(entry, currentAgentId.value)
   if (!skillNeedsDualAgents(skill.damageType)) return ''
-  const left = agentShortName(prepared.anomalyPowerAgentId)
-  const right = agentShortName(prepared.triggerAgentId)
+  const left = agentShortName(actors.anomalyPowerAgentId)
+  const right = agentShortName(actors.triggerAgentId)
   if (!left && !right) return ''
   if (left && right) return `${left}→${right}`
   if (right) return `→${right}`
   return `${left}→`
 }
 
-function agentPairTitle(prepared: PreparedSkill, skill: Skill) {
+function agentPairTitle(entry: FlowEntry, skill: Skill) {
+  const actors = eventParticipants(entry, currentAgentId.value)
   if (!skillNeedsDualAgents(skill.damageType)) return ''
-  const left = agentFullName(prepared.anomalyPowerAgentId)
-  const right = agentFullName(prepared.triggerAgentId)
+  const left = agentFullName(actors.anomalyPowerAgentId)
+  const right = agentFullName(actors.triggerAgentId)
   if (!left && !right) return ''
   return `${left || '未选'} → ${right || '未选'}`
 }
@@ -783,35 +727,24 @@ function openConfirm(opts: Omit<PendingConfirm, 'onConfirm'>, action: () => void
 }
 
 const preparationNotice = ref('')
-const preparedIsUsed = (id: string, slotIndex = activeSlotIndex.value) =>
-  props.usedPreparedIds?.[slotIndex]?.has(id) === true
-
 watch([activeSlotIndex, () => props.flowGeneration], () => { preparationNotice.value = '' })
 
 function clearPrepared() {
   if (!currentSlot.value.prepared.length) return
-  if (currentSlot.value.prepared.some(item => preparedIsUsed(item.id))) {
-    preparationNotice.value = '仍有流程在用这些准备招式，请先移除引用再清空。'
-    return
-  }
-  preparationNotice.value = ''
   const slotIndex = activeSlotIndex.value
   const generation = props.flowGeneration
+  const owner = currentAgentId.value
   openConfirm(
     {
       title: '清空准备招式',
-      message: '清空当前角色的共用准备招式？',
+      message: '清空本方案当前角色所有流程共用的准备列表？已有出招和分组不受影响。',
       confirmText: '清空',
       danger: true,
     },
     () => {
       const next = ensureSchemeSlots(slots.value)
-      if (slotIndex !== activeSlotIndex.value || generation !== props.flowGeneration) return
+      if (slotIndex !== activeSlotIndex.value || generation !== props.flowGeneration || currentAgentId.value !== owner) return
       const slot = next[slotIndex]!
-      if (slot.prepared.some(item => preparedIsUsed(item.id))) {
-        preparationNotice.value = '仍有流程在用这些准备招式，请先移除引用再清空。'
-        return
-      }
       slot.prepared = []
       slots.value = next
       detail.value = null
@@ -847,9 +780,9 @@ function openCustomForm() {
   showCustomForm.value = true
 }
 
-function openPreparedDetail(preparedId: string) {
+function openPreparedDetail(preparationItemId: string) {
   showCustomForm.value = false
-  openDetailRoot({ kind: 'prepared', preparedId })
+  openDetailRoot({ kind: 'prepared', preparationItemId })
 }
 
 function openFlowDetail(entryId: string) {
@@ -866,6 +799,7 @@ const detailSkill = computed((): Skill | null => {
   const current = detail.value
   if (!current) return null
   if (current.kind === 'library') return buffStore.findSkill(current.skillId)
+  if (current.kind === 'flow') return detailFlowRow.value ? flowSkill(detailFlowRow.value) : null
   return detailPrepared.value ? preparedSkill(detailPrepared.value) : null
 })
 
@@ -880,9 +814,9 @@ const detailPrepared = computed((): PreparedSkill | null => {
   const current = detail.value
   if (!current) return null
   if (current.kind === 'prepared') {
-    return currentSlot.value.prepared.find((item) => item.id === current.preparedId) ?? null
+    return currentSlot.value.prepared.find((item) => item.id === current.preparationItemId) ?? null
   }
-  return detailFlowRow.value ? flowPrepared(detailFlowRow.value) : null
+  return null
 })
 
 const detailTitle = computed(() => {
@@ -900,13 +834,11 @@ const detailCanEditDefinition = computed(
     detailSkill.value?.source === 'custom',
 )
 
-const detailCanEditAgents = computed(() => detail.value?.kind === 'flow' || detail.value?.kind === 'prepared')
-
 const detailCalcKey = computed(() => {
   const current = detail.value
   if (!current) return null
   if (current.kind === 'flow') return current.entryId
-  if (current.kind === 'prepared') return current.preparedId
+  if (current.kind === 'prepared') return current.preparationItemId
   if (current.kind === 'library') {
     const prepared = preparedBySkillId.value.get(current.skillId)
     return prepared?.id ?? null
@@ -923,14 +855,14 @@ const detailSkipReason = computed(() => {
   }
   const prepared = detailPrepared.value
   const skill = detailSkill.value
-  if (prepared && skill) return dualAgentHint(prepared, skill)
+  if (skill) return previewHint(skill)
   return prepared ? unavailablePreparationReason(prepared) : null
 })
 
-const detailAgentPowerId = computed(() =>
-  detailFlowRow.value?.anomalyPowerAgentId || detailPrepared.value?.anomalyPowerAgentId || '')
-const detailAgentTriggerId = computed(() =>
-  detailFlowRow.value?.triggerAgentId || detailPrepared.value?.triggerAgentId || '')
+const detailAgentTriggerId = computed(() => {
+  const entry = detailFlowRow.value
+  return entry ? eventParticipants(entry, currentAgentId.value).triggerAgentId : currentAgentId.value
+})
 
 /** 格子、来源和实际角色来自同一正式详情。 */
 const detailZoneDisplay = computed(() => {
@@ -1066,14 +998,9 @@ const detailResolvedMultDisplay = computed(() => {
   return null
 })
 
-/** 详情里改双代理人：流程视图写本行（行级覆盖），准备视图写准备条目（默认值） */
 function setDetailAgent(field: 'anomalyPowerAgentId' | 'triggerAgentId', raw: string) {
   const entry = detailFlowRow.value
-  if (entry) {
-    editFlowField(entry, field, raw)
-  } else if (detail.value?.kind === 'prepared' && detailPrepared.value) {
-    updatePrepared(detailPrepared.value.id, { [field]: raw || null })
-  }
+  if (entry) editFlowField(entry, field, raw)
 }
 
 function dualAgentHintForAgents(
@@ -1084,41 +1011,41 @@ function dualAgentHintForAgents(
   if (!skillNeedsDualAgents(skill.damageType)) return null
   const teamIds = new Set(props.teamSlots.map((slot) => slot.agentId).filter(Boolean))
   if (!anomalyPowerAgentId || !triggerAgentId) {
-    return '双代理人未选全，加入流程后不会出伤'
+    return '缺少出招角色，无法计算'
   }
   if (!teamIds.has(anomalyPowerAgentId) || !teamIds.has(triggerAgentId)) {
     return '选定的代理人已不在当前队伍'
   }
-  if (skill.damageType === 'turbulence') {
-    if (!isTurbulenceWindTrigger(props.agents, triggerAgentId)) {
-      return '乱流仅当异常类触发者为风属性角色时才能生效'
-    }
-  }
-  if (skill.damageType === 'radiance') {
-    const trigger = props.agents.find((item) => item.id === triggerAgentId)
-    if (!isLuminousAgent(trigger)) {
-      return '耀变仅当异常类触发者为蕾米埃尔时才能生效'
-    }
-  }
-  return null
+  return anomalyTriggerMultHint(skill, triggerAgentId)
 }
 
-function dualAgentHint(prepared: PreparedSkill, skill: Skill): string | null {
-  return dualAgentHintForAgents(skill, prepared.anomalyPowerAgentId, prepared.triggerAgentId)
+const previewsBySkillId = computed(() => new Map(props.previewHits
+  ?.filter(hit => hit.ownerAgentId === currentAgentId.value)
+  .map(hit => [hit.skill.id, hit])))
+
+function previewHint(skill: Skill) {
+  const hit = previewsBySkillId.value.get(skill.id)
+  return hit ? getHitSkipReason(hit, { teamSlots: props.teamSlots, agents: props.agents })
+    : dualAgentHintForAgents(skill, currentAgentId.value, currentAgentId.value)
 }
 
-function preparedSkill(prepared: PreparedSkill, agentId = currentAgentId.value): Skill | null {
-  return resolvePreparedSkill(prepared, buffStore.skillDirectory.lookup, agentId)
+const preparedCards = computed(() => currentSlot.value.prepared.map(prepared => {
+  const skill = preparedSkill(prepared)
+  return { prepared, skill, hint: skill ? previewHint(skill) : null }
+}))
+
+function preparedSkill(prepared: PreparedSkill): Skill | null {
+  return resolveSkillReference(prepared, buffStore.skillDirectory.lookup, currentAgentId.value).skill
 }
 
 function unavailablePreparationReason(prepared: PreparedSkill): string | null {
-  return resolvePreparedReference(prepared, buffStore.skillDirectory.lookup, currentAgentId.value).reason || null
+  return resolveSkillReference(prepared, buffStore.skillDirectory.lookup, currentAgentId.value).reason || null
 }
 
 function preparedDisplayName(prepared: PreparedSkill): string {
   const alias = prepared.alias?.trim()
   if (alias) return alias
-  const skill = resolvePreparedSkill(prepared, buffStore.findSkillRecord, currentAgentId.value)
+  const skill = preparedSkill(prepared)
   if (skill) return skill.name
   if (prepared.skillId) return unavailablePreparationReason(prepared) ?? '招式已删除'
   return '未知'
@@ -1129,65 +1056,50 @@ function slotLabel(slot: TeamSlot, index: number) {
 }
 
 function addPrepared(skill: Skill) {
-  const ownerId = currentAgentId.value
-  if (!ownerId || !buffStore.findSkill(skill.id)) return
-  const slotIndex = activeSlotIndex.value
-  const agents = defaultAnomalyAgents(skill.damageType, ownerId)
-  const next = ensureSchemeSlots(slots.value, Math.max(3, props.teamSlots.length))
-  const slot = next[slotIndex]
-  if (!slot) return
-  slot.prepared.push({
-    id: newLocalId('prep'),
-    skillId: skill.id,
-    skillSource: skill.source === 'preset' ? 'preset' : 'custom',
-    anomalyPowerAgentId: agents.anomalyPowerAgentId,
-    triggerAgentId: agents.triggerAgentId,
-    extraMods: null,
-  })
-  writeSlots(next)
-  scrollToAppend('prep')
+  prepareSkills([skill])
 }
 
 function addFilteredToPrepared() {
-  const ownerId = currentAgentId.value
-  if (!ownerId) return
-  const existingIds = new Set(preparedBySkillId.value.keys())
+  prepareSkills(librarySkills.value)
+}
+
+function prepareSkills(skills: Skill[]) {
+  if (!currentAgentId.value) return
   const next = ensureSchemeSlots(slots.value, Math.max(3, props.teamSlots.length))
   const slot = next[activeSlotIndex.value]
   if (!slot) return
-  for (const skill of librarySkills.value) {
-    if (existingIds.has(skill.id)) continue
-    existingIds.add(skill.id)
-    const agents = defaultAnomalyAgents(skill.damageType, ownerId)
-    slot.prepared.push({
-      id: newLocalId('prep'),
-      skillId: skill.id,
-      skillSource: skill.source === 'preset' ? 'preset' : 'custom',
-      anomalyPowerAgentId: agents.anomalyPowerAgentId,
-      triggerAgentId: agents.triggerAgentId,
-      extraMods: null,
-    })
+  const existing = new Set(preparedBySkillId.value.keys())
+  const occupied = new Set(next.flatMap(slot => slot.prepared.map(item => item.id)))
+  try {
+    for (const skill of skills) {
+      if (existing.has(skill.id) || !buffStore.findSkill(skill.id)) continue
+      existing.add(skill.id)
+      slot.prepared.push({
+        id: reserveFlowId('prep', occupied),
+        skillId: skill.id,
+        skillSource: skill.source === 'preset' ? 'preset' : 'custom',
+      })
+    }
+  } catch (error) {
+    preparationNotice.value = String(error)
+    return
   }
+  if (slot.prepared.length === currentSlot.value.prepared.length) return
   writeSlots(next)
   scrollToAppend('prep')
 }
 
-function removePrepared(preparedId: string) {
-  if (preparedIsUsed(preparedId)) {
-    preparationNotice.value = '这条准备招式仍被流程引用，请先从编排中移除。'
-    return
-  }
-  preparationNotice.value = ''
+function removePrepared(preparationItemId: string) {
   const next = ensureSchemeSlots(slots.value)
   const slot = next[activeSlotIndex.value]!
-  slot.prepared = slot.prepared.filter((item) => item.id !== preparedId)
+  slot.prepared = slot.prepared.filter((item) => item.id !== preparationItemId)
   slots.value = next
 }
 
-function updatePrepared(preparedId: string, patch: Partial<PreparedSkill>) {
+function updatePrepared(preparationItemId: string, patch: Partial<PreparedSkill>) {
   const next = ensureSchemeSlots(slots.value)
   const slot = next[activeSlotIndex.value]!
-  const index = slot.prepared.findIndex((item) => item.id === preparedId)
+  const index = slot.prepared.findIndex((item) => item.id === preparationItemId)
   if (index < 0) return
   slot.prepared[index] = { ...slot.prepared[index]!, ...patch }
   slots.value = next
@@ -1197,22 +1109,80 @@ function getActiveSlot(): SchemeSlot | undefined {
   return slots.value[activeSlotIndex.value]
 }
 
-function addToFlow(prepared: PreparedSkill) {
-  if (!preparedSkill(prepared) || !currentSlot.value.prepared.includes(prepared)) return
-  const ownerId = currentAgentId.value
-  if (!ownerId) return
-  const slot = getActiveSlot()
+function appendEntries(entries: FlowEntry[]) {
+  // 首次向空流程插入时，投影中的空槽还没有对应的持久化数组。
+  const next = ensureSchemeSlots(slots.value, Math.max(3, props.teamSlots.length))
+  const slot = next[activeSlotIndex.value]
   if (!slot) return
-  slot.flow.push({
-    id: newLocalId('flow'),
-    ownerAgentId: ownerId,
-    preparedId: prepared.id,
-    count: 1,
-    // 新增流程行默认非失衡（失衡由用户按需勾选；2026-11-09 口径）
-    staggerPhase: 'normal',
-    critMode: 'expected',
-  })
+  slot.flow.push(...entries)
+  writeSlots(next)
   scrollToAppend('flow')
+}
+
+function addToFlow(prepared: PreparedSkill) {
+  const skill = preparedSkill(prepared)
+  if (!skill || !currentSlot.value.prepared.includes(prepared)) return
+  try {
+    if (!currentAgentId.value || props.flowEditable === false || props.flowSwitching) return
+    appendEntries([createFlowEntry(skill, currentAgentId.value, occupiedRowIds())])
+  } catch (error) {
+    preparationNotice.value = String(error)
+  }
+}
+
+const presetQuery = ref('')
+const selectedPresetId = ref('')
+const presetBusy = ref(false)
+const presetNotice = ref('')
+const agentPresets = computed(() => buffStore.presetSkillGroups.filter(group =>
+  !group.agentId || group.agentId === currentAgentId.value))
+const matchingPresets = computed(() => {
+  const query = presetQuery.value.trim().toLowerCase()
+  return agentPresets.value.filter(group => group.name.toLowerCase().includes(query))
+})
+const selectedPreset = computed(() => matchingPresets.value.find(group => group.id === selectedPresetId.value)
+  ?? matchingPresets.value[0])
+const presetIssue = computed(() => selectedPreset.value
+  ? presetGroupIssue(selectedPreset.value, buffStore.findSkill, currentAgentId.value, currentAgent.value?.element)
+  : '')
+
+let targetRevision = 0
+watch([activeSlotIndex, currentAgentId, () => props.flowGeneration, () => props.workspace?.flowId,
+  () => props.workspace?.schemeId, () => props.flowSwitching, modalTab], () => {
+  targetRevision++
+  selectedPresetId.value = ''
+  presetQuery.value = ''
+  presetNotice.value = ''
+}, { flush: 'sync' })
+
+async function insertPreset() {
+  const template = selectedPreset.value
+  if (!currentAgentId.value || !template || presetIssue.value || presetBusy.value || buffStore.presetSkillGroupsError) return
+  const revision = targetRevision
+  const original = JSON.stringify(template)
+  const flow = currentSlot.value.flow
+  presetBusy.value = true
+  presetNotice.value = ''
+  try {
+    await buffStore.refreshPresetSkillGroups({ refreshSkills: true })
+    if (revision !== targetRevision || flow !== currentSlot.value.flow || props.flowSwitching || props.flowEditable === false) {
+      presetNotice.value = '目标流程已切换，未插入预设。'
+      return
+    }
+    const latest = selectedPreset.value
+    if (!latest || original !== JSON.stringify(latest)) {
+      presetNotice.value = '预设已变更或移除，请重新选择。'
+      return
+    }
+    if (buffStore.presetSkillGroupsError) return
+    const entries = createPresetFlowEntries(latest, buffStore.findSkill, currentAgentId.value,
+      currentAgent.value?.element ?? '', occupiedRowIds(), new Set(groups.value.keys()))
+    appendEntries(entries)
+  } catch (error) {
+    presetNotice.value = String(error)
+  } finally {
+    presetBusy.value = false
+  }
 }
 
 function updateFlow(entryId: string, patch: Partial<FlowEntry>) {
@@ -1313,14 +1283,14 @@ function onFlowDragEnd() {
   flowDropIndex.value = null
 }
 
-function onPrepDragStart(preparedId: string, event: DragEvent) {
+function onPrepDragStart(preparationItemId: string, event: DragEvent) {
   if (!prepDragEnabled.value || (!props.workspace && modalTab.value !== 'prep') || isFlowDragIgnoreTarget(event)) {
     event.preventDefault()
     return
   }
-  event.dataTransfer?.setData('text/plain', preparedId)
+  event.dataTransfer?.setData('text/plain', preparationItemId)
   if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
-  prepDraggingId.value = preparedId
+  prepDraggingId.value = preparationItemId
 }
 
 function onPrepSortDragOver(event: DragEvent) {
@@ -1363,15 +1333,12 @@ function reorderPreparedToIndex(fromId: string, toIndex: number) {
 }
 
 function flowSkipReason(entry: FlowEntry): string | null {
-  const prepared = currentSlot.value.prepared.find((item) => item.id === entry.preparedId)
-  if (!prepared) return '准备阶段里找不到这条招式'
-  if (isLegacyGroupPreparation(prepared) || hasLegacyMemberOverrides(entry)) {
-    return '新版无法直接使用旧技能组，请自行重建'
-  }
+  const ref = resolveSkillReference(entry, buffStore.skillDirectory.lookup, currentAgentId.value)
+  if (!ref.skill) return ref.reason
   const hit = props.hits?.find((item) => item.id === entry.id)
   if (!hit) {
-    if (!preparedSkill(prepared)) return unavailablePreparationReason(prepared) ?? '招式已从库中删除'
-    return null
+    const actors = eventParticipants(entry, currentAgentId.value)
+    return dualAgentHintForAgents(ref.skill, actors.anomalyPowerAgentId, actors.triggerAgentId)
   }
   return getHitSkipReason(hit, { teamSlots: props.teamSlots, agents: props.agents })
 }
@@ -1421,7 +1388,7 @@ const detailDraft = reactive({
   isPolarDisorder: false,
   settlementMult: 0,
   note: '',
-  /** 本方案显示名（仅准备/流程条目） */
+  /** 本方案显示名（仅准备条目） */
   alias: '',
 })
 const detailSaveHint = ref('')
@@ -1429,8 +1396,8 @@ const detailSaveHint = ref('')
 watch(
   () => {
     if (!detailSkill.value) return ''
-    const preparedId = detailPrepared.value?.id ?? ''
-    return `${detail.value?.kind}:${detailSkill.value.id}:${preparedId}`
+    const preparationItemId = detailPrepared.value?.id ?? ''
+    return `${detail.value?.kind}:${detailSkill.value.id}:${preparationItemId}`
   },
   () => {
     const skill = detailSkill.value
@@ -1514,34 +1481,6 @@ async function saveCustomSkill() {
   customDraft.intrinsicMultipliers = undefined
   customDraft.note = ''
   showCustomForm.value = false
-}
-
-function syncPreparedAgentsForSkill(skillId: string, damageType: SkillDamageType) {
-  const next = ensureSchemeSlots(slots.value)
-  let changed = false
-  next.forEach((slot, index) => {
-    const ownerId = props.teamSlots[index]?.agentId
-    if (!ownerId) return
-    const defaults = defaultAnomalyAgents(damageType, ownerId)
-    const needsDual = skillNeedsDualAgents(damageType)
-    for (const item of slot.prepared) {
-      if (preparedSkill(item, ownerId)?.id !== skillId) continue
-      if (!needsDual) {
-        if (item.anomalyPowerAgentId || item.triggerAgentId) {
-          item.anomalyPowerAgentId = null
-          item.triggerAgentId = null
-          changed = true
-        }
-        continue
-      }
-      if (!item.anomalyPowerAgentId && !item.triggerAgentId) {
-        item.anomalyPowerAgentId = defaults.anomalyPowerAgentId
-        item.triggerAgentId = defaults.triggerAgentId
-        changed = true
-      }
-    }
-  })
-  if (changed) slots.value = next
 }
 
 function displaySkillNote(skill: Skill | null | undefined): string {
@@ -1629,23 +1568,23 @@ async function saveDetailSkill() {
   }
   clearSkillNoteOverride(skill.id)
   if (flowGeneration !== props.flowGeneration) return
-  syncPreparedAgentsForSkill(skill.id, detailDraft.damageType)
   detailDraft.intrinsicMultipliers = intrinsicMultipliers
   detailSaveHint.value = '已保存'
 }
 
-/** 已保存方案的引用只读查询（IDB 侧按 slots[].prepared[].skillId），等读完再提示 */
-async function skillRefPlaces(skillId: string): Promise<{ inCurrent: boolean; inSaved: boolean }> {
-  const inCurrent = (props.allFlowSlots ?? slots.value).some((slot) =>
-    slot.prepared.some((item) => item.skillId === skillId),
+/** 已保存方案的引用只读查询，等读完再提示 */
+async function skillRefPlaces(skillId: string): Promise<{ inCurrent: boolean; saved: string[] }> {
+  const inCurrent = gainTargetSkillIds(props.extraGains).has(skillId) || (props.allFlowSlots ?? slots.value).some((slot) =>
+    slot.flow.some(item => item.skillSource === 'custom' && item.skillId === skillId)
+    || slot.prepared?.some(item => !item.unboundReason && item.skillSource === 'custom' && item.skillId === skillId),
   )
   const references = await findSchemeSkillReferences(skillId)
-  return { inCurrent, inSaved: references.length > 0 }
+  return { inCurrent, saved: references.map(row => row.folder + '/' + row.name) }
 }
 
 async function deleteCustomSkill(skill: Skill) {
   if (skill.source !== 'custom') return
-  let places: { inCurrent: boolean; inSaved: boolean }
+  let places: { inCurrent: boolean; saved: string[] }
   try {
     places = await skillRefPlaces(skill.id)
   } catch (error) {
@@ -1653,15 +1592,10 @@ async function deleteCustomSkill(skill: Skill) {
     libraryWriteHint.value = `读取方案引用失败：${error instanceof Error ? error.message : String(error)}`
     return
   }
-  const { inCurrent, inSaved } = places
-  let message = `删除自定义招式「${skill.name}」？`
-  if (inCurrent && inSaved) {
-    message = `「${skill.name}」还在当前方案的流程里，也有已保存的方案在用。删除后那些条目会显示招式已删除且不出伤。确定删除？`
-  } else if (inCurrent) {
-    message = `「${skill.name}」还在当前方案的流程里。删除后那些条目会显示招式已删除且不出伤。确定删除？`
-  } else if (inSaved) {
-    message = `「${skill.name}」仍被已保存的方案使用。删除后那些条目会显示招式已删除且不出伤。确定删除？`
-  }
+  const locations = [...(places.inCurrent ? ['当前方案'] : []), ...places.saved]
+  const message = locations.length
+    ? `「${skill.name}」仍被以下方案引用，删除后招式或增益目标将不可用。确定删除？\n${locations.join('\n')}`
+    : `删除自定义招式「${skill.name}」？`
   openConfirm(
     {
       title: '删除自定义招式',
@@ -1682,27 +1616,18 @@ async function deleteCustomSkill(skill: Skill) {
   )
 }
 
-function flowPrepared(entry: FlowEntry): PreparedSkill | null {
-  return currentSlot.value.prepared.find((item) => item.id === entry.preparedId) ?? null
-}
+const currentFlowSkills = computed(() => new Map(currentSlot.value.flow.map(entry =>
+  [entry, resolveSkillReference(entry, buffStore.skillDirectory.lookup, currentAgentId.value)] as const)))
 
 function flowSkill(entry: FlowEntry): Skill | null {
-  const prepared = flowPrepared(entry)
-  return prepared ? preparedSkill(prepared) : null
+  return (currentFlowSkills.value.get(entry) ??
+    resolveSkillReference(entry, buffStore.skillDirectory.lookup, currentAgentId.value)).skill
 }
 
 function flowSkillName(entry: FlowEntry): string {
-  const prepared = flowPrepared(entry)
-  if (!prepared) return '未知招式'
-  return preparedDisplayName(prepared)
-}
-
-/** 流程行生效的提供者配置（行级优先，缺省继承准备条目）——胶囊 / 提示展示用 */
-function flowRowAgents(entry: FlowEntry, prepared: PreparedSkill): Partial<PreparedSkill> {
-  return {
-    anomalyPowerAgentId: entry.anomalyPowerAgentId?.trim() || prepared.anomalyPowerAgentId || null,
-    triggerAgentId: entry.triggerAgentId?.trim() || prepared.triggerAgentId || null,
-  }
+  const skill = flowSkill(entry)
+  if (!skill) return resolveSkillReference(entry, buffStore.skillDirectory.lookup, currentAgentId.value).reason
+  return preparedBySkillId.value.get(skill.id)?.alias?.trim() || skill.name
 }
 
 watch(expanded, (open) => {
@@ -1964,7 +1889,10 @@ const filtered = computed(() => libraryKindDirect.value !== libraryKindAnomaly.v
   librarySourceCustom.value !== librarySourcePreset.value || librarySkillCategory.value !== 'all')
 const references = computed(() => {
   const counts = new Map<string, number>()
-  for (const { preparedId } of currentSlot.value.flow) counts.set(preparedId, (counts.get(preparedId) ?? 0) + 1)
+  for (const entry of currentSlot.value.flow) {
+    const skill = flowSkill(entry)
+    if (skill) counts.set(skill.id, (counts.get(skill.id) ?? 0) + 1)
+  }
   return counts
 })
 const staggered = computed(() => currentSlot.value.flow.filter(item => resolveFlowStaggerPhase(item) === 'stagger').length)
@@ -2063,7 +1991,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
         招式流程
         <InfoTip
           label="招式流程说明"
-          text="从招式库加入当前角色的准备招式，再排进流程。异常类必须选定双代理人才能出伤；换掉队伍角色后不会自动改成新人。"
+          text="本方案同一角色的流程共用准备列表，招式不重复，移除不影响流程。可直接插入预设招式组。异常角色默认使用出招者，在流程详情单独设置。"
         />
       </h2>
     </header>
@@ -2191,10 +2119,10 @@ function scrollToAppend(list: 'flow' | 'prep') {
           <h2 v-if="workspace" class="af-title">{{ flowFocused ? '专注编排' : '招式流程' }}
             <InfoTip label="招式流程说明" :items="[
               '准备阶段从招式库选招式，同一角色的所有流程共用准备列表。',
-              '选中流程后，点击准备招式旁的加号即可编排。点招式名看详情。',
+              '每个招式只准备一次，移除不影响流程。点加号可重复出招，也可直接插入预设招式组。',
               '右侧每屏可选 12、16 或 20 行。窗口高度不足时，优先保证按钮可操作。',
               '专注编排临时收起编队栏和导航，按 Esc 退出。两种视图分别记住行数。',
-              '切换角色使用顶部编队栏。异常类的双代理人不会随换人自动更新。'
+              '异常角色默认使用出招者，可在流程详情分别指定。已指定的角色离队时需重新选择。'
             ]" />
           </h2>
           <button
@@ -2372,7 +2300,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
                   :pop-mult="skillMultText(skill, libraryPreview(skill))"
                   :pop-mult-label="skillMultLabel(libraryPreview(skill))"
                   :pop-mult-source="skillMultSourceText(skill, libraryPreview(skill))"
-                  :warn="libraryMultWarn(skill)"
+                  :warn="previewHint(skill)"
                   :dtype="damageTypeLabel(skill.damageType)"
                   :dtype-kind="dtypeKind(skill.damageType)"
                   :stypes="skillStypeLabels(skill)"
@@ -2389,10 +2317,10 @@ function scrollToAppend(list: 'flow' | 'prep') {
                     <button
                       type="button"
                       class="mini-btn add-prepared-btn"
-                      :class="{ 'af-again': workspace && preparedBySkillId.has(skill.id) }"
+                      :disabled="preparedBySkillId.has(skill.id)"
                       @click.stop="addPrepared(skill)"
                     >
-                      {{ workspace && preparedBySkillId.has(skill.id) ? '再加' : '加入' }}
+                      {{ preparedBySkillId.has(skill.id) ? '已准备' : '加入' }}
                     </button>
                     <button
                       v-if="skill.source === 'custom'"
@@ -2432,7 +2360,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
                 <div class="col-title-row">
                   <h3 class="flow-col-title">
                     准备招式
-                    <InfoTip label="准备招式说明" :text="'同一方案的所有流程共用。' + preparedColHint" />
+                    <InfoTip label="准备招式说明" :text="'同一方案下，该角色的所有流程共用准备列表。' + preparedColHint" />
                   </h3>
                   <div class="col-title-actions">
                     <label v-if="modalTab === 'prep'" class="drag-toggle">
@@ -2458,7 +2386,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
                 @dragover="onPrepSortDragOver"
                 @drop="onPrepSortDrop"
               >
-                <template v-for="(prepared, preparedIndex) in currentSlot.prepared" :key="prepared.id">
+                <template v-for="({prepared, skill, hint}, preparedIndex) in preparedCards" :key="prepared.id">
                   <li
                     v-if="(workspace || modalTab === 'prep') && prepDragEnabled"
                     class="sf-insert-slot"
@@ -2466,35 +2394,32 @@ function scrollToAppend(list: 'flow' | 'prep') {
                     aria-hidden="true"
                   />
                   <SkillFlowCard
-                    v-if="preparedSkill(prepared)"
-                    v-bind="flowCardBindings(prepared.id)"
+                    v-if="skill"
+                    v-bind="flowCardBindings(prepared.skillId)"
                     :name="preparedDisplayName(prepared)"
-                    :type-icon="flowTypeIcon(preparedSkill(prepared))"
-                    :preserve-name="!!prepared.alias || preparedSkill(prepared)?.source === 'custom'"
+                    :type-icon="flowTypeIcon(skill)"
+                    :preserve-name="!!prepared.alias || skill?.source === 'custom'"
                     :arcade="workspace ? 'prepared' : undefined"
-                    :reference-count="references.get(prepared.id)"
+                    :reference-count="references.get(prepared.skillId)"
                     @open-detail="openPreparedDetail(prepared.id)"
                     @position="choosePosition(prepared.id, preparedDisplayName(prepared), 'prep')"
-                    :note="displaySkillNote(preparedSkill(prepared)!)"
-                    :pop-mult="skillMultText(preparedSkill(prepared)!, previewResults?.results[prepared.id])"
+                    :note="displaySkillNote(skill)"
+                    :pop-mult="skillMultText(skill, previewResults?.results[prepared.id])"
                     :pop-mult-label="skillMultLabel(previewResults?.results[prepared.id])"
-                    :pop-mult-source="skillMultSourceText(preparedSkill(prepared)!, previewResults?.results[prepared.id])"
-                    :warn="anomalyTriggerMultHint(preparedSkill(prepared)!, prepared.triggerAgentId)"
-                    :dtype="damageTypeLabel(preparedSkill(prepared)!.damageType)"
-                    :dtype-kind="dtypeKind(preparedSkill(prepared)!.damageType)"
-                    :stypes="skillStypeLabels(preparedSkill(prepared)!)"
-                    :agent-pair="agentPairText(prepared, preparedSkill(prepared)!)"
-                    :agent-title="agentPairTitle(prepared, preparedSkill(prepared)!)"
-                    :skip="Boolean(dualAgentHint(prepared, preparedSkill(prepared)!))"
-                    :skip-reason="dualAgentHint(prepared, preparedSkill(prepared)!)"
+                    :pop-mult-source="skillMultSourceText(skill, previewResults?.results[prepared.id])"
+                    :warn="hint"
+                    :dtype="damageTypeLabel(skill.damageType)"
+                    :dtype-kind="dtypeKind(skill.damageType)"
+                    :stypes="skillStypeLabels(skill)"
+                    :skip="Boolean(hint)"
+                    :skip-reason="hint"
                     :damage="
-                      dualAgentHint(prepared, preparedSkill(prepared)!)
+                      hint
                         ? ''
                         : formatDamage(previewResults?.map[prepared.id])
                     "
                     :row-draggable="(workspace || modalTab === 'prep') && prepDragEnabled"
                     :dragging="prepDraggingId === prepared.id"
-                    @select-agents="openPreparedDetail(prepared.id)"
                     @dragstart="onPrepDragStart(prepared.id, $event)"
                     @dragend="onPrepDragEnd"
                   >
@@ -2526,17 +2451,15 @@ function scrollToAppend(list: 'flow' | 'prep') {
                         :aria-label="workspace ? '加入流程 ' + preparedDisplayName(prepared) : undefined"
                         @click="addToFlow(prepared)"
                       >
-                        <template v-if="workspace"><ArcadeIcon name="plus" :size="14" /><span>{{ flowPreparedIds.has(prepared.id) ? '再加' : '加入' }}</span></template>
-                        <template v-else>{{ flowPreparedIds.has(prepared.id) ? '再加一条' : '加入流程' }}</template>
+                        <template v-if="workspace"><ArcadeIcon name="plus" :size="14" /><span>{{ references.has(prepared.skillId) ? '再加' : '加入' }}</span></template>
+                        <template v-else>{{ references.has(prepared.skillId) ? '再加一条' : '加入流程' }}</template>
                       </button>
                     </template>
                   </SkillFlowCard>
                   <SkillFlowCard
                     v-else
-                    v-bind="flowCardBindings(prepared.id)"
                     :name="preparedDisplayName(prepared)"
                     :arcade="workspace ? 'prepared' : undefined"
-                    :reference-count="references.get(prepared.id)"
                     :can-open="false"
                     @position="choosePosition(prepared.id, preparedDisplayName(prepared), 'prep')"
                     skip
@@ -2569,8 +2492,8 @@ function scrollToAppend(list: 'flow' | 'prep') {
                 <li v-if="!currentSlot.prepared.length" class="list-empty">
                   {{
                     modalTab === 'prep'
-                      ? '还没有准备招式。'
-                      : '先在准备阶段加入招式，才能排进流程。'
+                      ? '从招式库加入常用招式，或在流程页直接插入预设招式组。'
+                      : '可从准备阶段加入常用招式，也可直接插入预设招式组。'
                   }}
                 </li>
               </ul>
@@ -2643,7 +2566,24 @@ function scrollToAppend(list: 'flow' | 'prep') {
                   </div>
                 </div>
               </div>
-              <div v-if="currentSlot.flow.length" class="flow-group-toolbar">
+              <div class="flow-presets">
+                <span v-if="buffStore.presetSkillGroupsError" role="alert">预设读取失败，{{ buffStore.presetSkillGroupsError }}</span>
+                <span v-else-if="!agentPresets.length">当前角色暂无预设招式组</span>
+                <template v-else>
+                  <input v-model="presetQuery" type="search" aria-label="筛选预设招式组" placeholder="筛选预设招式组" :disabled="presetBusy" />
+                  <select v-if="selectedPreset" aria-label="预设招式组" :value="selectedPreset.id" :disabled="presetBusy"
+                    @change="selectedPresetId = ($event.target as HTMLSelectElement).value; presetNotice = ''">
+                    <option v-for="group in matchingPresets" :key="group.id" :value="group.id">{{ group.name }}</option>
+                  </select>
+                  <span v-else>无匹配预设</span>
+                  <button type="button" class="mini-btn flow-preset-insert"
+                    :disabled="!selectedPreset || !!presetIssue || presetBusy || flowSwitching"
+                    @click="insertPreset">{{ presetBusy ? '正在核对…' : '插入预设' }}</button>
+                  <span v-if="presetIssue" role="alert">{{ presetIssue }}</span>
+                </template>
+                <span v-if="presetNotice" role="alert">{{ presetNotice }}</span>
+              </div>
+              <div v-if="currentSlot.flow.length || groupNotice" class="flow-group-toolbar">
                 <button type="button" class="flow-group-create" :disabled="!picked.size"
                   @click="groupSelection()">勾选成组{{ picked.size ? ' (' + picked.size + ')' : '' }}</button>
                 <button v-if="picked.size" type="button" @click="clearSelection">取消勾选</button>
@@ -2680,10 +2620,10 @@ function scrollToAppend(list: 'flow' | 'prep') {
                   <SkillFlowCard v-else-if="entry"
                     v-show="!isEntryHidden(entry)"
                     :data-seq="index"
-                    v-bind="{ ...flowCardBindings(entry.preparedId, id), ...flowDamageDisplay(entry) }"
+                    v-bind="{ ...flowCardBindings(flowSkill(entry)?.id ?? '', id), ...flowDamageDisplay(entry) }"
                     :index="ordinal"
                     :name="flowSkillName(entry)"
-                    :preserve-name="!!flowPrepared(entry)?.alias || flowSkill(entry)?.source === 'custom'"
+                    :preserve-name="!!preparedBySkillId.get(entry.skillId)?.alias || flowSkill(entry)?.source === 'custom'"
                     :type-icon="flowTypeIcon(flowSkill(entry))"
                     :arcade="workspace ? 'flow' : undefined"
                     @open-detail="openFlowDetail(id)"
@@ -2693,27 +2633,13 @@ function scrollToAppend(list: 'flow' | 'prep') {
                     :pop-mult="flowSkill(entry) ? skillMultText(flowSkill(entry)!, hitCalcResults?.[id]) : ''"
                     :pop-mult-label="skillMultLabel(hitCalcResults?.[id])"
                     :pop-mult-source="flowSkill(entry) ? skillMultSourceText(flowSkill(entry)!, hitCalcResults?.[id]) : undefined"
-                    :warn="flowSkill(entry) ? anomalyTriggerMultHint(flowSkill(entry)!, entry.triggerAgentId || flowPrepared(entry)?.triggerAgentId) : null"
+                    :warn="flowSkill(entry) ? anomalyTriggerMultHint(flowSkill(entry)!, eventParticipants(entry, currentAgentId).triggerAgentId) : null"
                     :count="entry.count"
                     :stagger="resolveFlowStaggerPhase(entry) === 'stagger'"
                     :dtype="flowSkill(entry) ? damageTypeLabel(flowSkill(entry)!.damageType) : ''"
                     :dtype-kind="flowSkill(entry) ? dtypeKind(flowSkill(entry)!.damageType) : 'direct'"
-                    :agent-pair="
-                      flowSkill(entry) && flowPrepared(entry)
-                        ? agentPairText(
-                            { ...flowPrepared(entry)!, ...flowRowAgents(entry, flowPrepared(entry)!) },
-                            flowSkill(entry)!,
-                          )
-                        : ''
-                    "
-                    :agent-title="
-                      flowSkill(entry) && flowPrepared(entry)
-                        ? agentPairTitle(
-                            { ...flowPrepared(entry)!, ...flowRowAgents(entry, flowPrepared(entry)!) },
-                            flowSkill(entry)!,
-                          )
-                        : ''
-                    "
+                    :agent-pair="flowSkill(entry) ? agentPairText(entry, flowSkill(entry)!) : ''"
+                    :agent-title="flowSkill(entry) ? agentPairTitle(entry, flowSkill(entry)!) : ''"
                     :agents-clickable="false"
                     :row-draggable="flowDragEnabled"
                     :dragging="flowDrag?.kind === 'group' ? flowDrag.id === entry.editorGroupId : flowDrag?.id === id"
@@ -2785,7 +2711,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
                   aria-hidden="true"
                 />
                 <li v-if="!sequence.length" class="list-empty">
-                  {{ workspace ? '从「准备招式」中加入第一条。' : '还没有流程条目。从左侧把准备招式加进来。' }}
+                  从准备招式加入第一条，或直接插入预设招式组。
                 </li>
               </ul>
               <footer v-if="workspace" class="af-foot">
@@ -2895,14 +2821,13 @@ function scrollToAppend(list: 'flow' | 'prep') {
                 <span class="detail-element-hint">{{ eventElementLabel(detailFlowRow) }}</span>
               </div>
               <p v-if="detailSkipReason" class="warn-hint">{{ detailSkipReason }}</p>
-              <template v-if="detailPrepared && skillNeedsDualAgents(detailSkill.damageType)">
+              <template v-if="detailFlowRow && skillNeedsDualAgents(detailSkill.damageType)">
                 <p class="detail-section-title">双代理人</p>
                 <div class="agent-row">
                   <label>
                     <span>异常强度提供者</span>
                     <select
-                      v-if="detailCanEditAgents"
-                      :value="detailFlowRow ? detailFlowRow.anomalyPowerAgentId || '' : detailAgentPowerId"
+                      :value="detailFlowRow.anomalyPowerAgentId || ''"
                       @change="
                         setDetailAgent(
                           'anomalyPowerAgentId',
@@ -2910,24 +2835,18 @@ function scrollToAppend(list: 'flow' | 'prep') {
                         )
                       "
                     >
-                      <option value="">{{ detailFlowRow ? '沿用准备设置（' + (agentFullName(detailPrepared?.anomalyPowerAgentId) || '未选') + '）' : '未选' }}</option>
+                      <option value="">默认（{{ agentFullName(currentAgentId) || currentAgentId }}）</option>
+                      <option v-if="detailFlowRow.anomalyPowerAgentId && !teamAgentOptions.some(agent => agent.id === detailFlowRow?.anomalyPowerAgentId)"
+                        :value="detailFlowRow.anomalyPowerAgentId" disabled>已离队（{{ detailFlowRow.anomalyPowerAgentId }}）</option>
                       <option v-for="agent in teamAgentOptions" :key="agent.id" :value="agent.id">
                         {{ agent.name }}
                       </option>
                     </select>
-                    <input
-                      v-else
-                      :value="agentFullName(detailAgentPowerId) || '未选'"
-                      type="text"
-                      readonly
-                      tabindex="-1"
-                    />
                   </label>
                   <label>
                     <span>异常类触发者</span>
                     <select
-                      v-if="detailCanEditAgents"
-                      :value="detailFlowRow ? detailFlowRow.triggerAgentId || '' : detailAgentTriggerId"
+                      :value="detailFlowRow.triggerAgentId || ''"
                       @change="
                         setDetailAgent(
                           'triggerAgentId',
@@ -2935,41 +2854,20 @@ function scrollToAppend(list: 'flow' | 'prep') {
                         )
                       "
                     >
-                      <option value="">{{ detailFlowRow ? '沿用准备设置（' + (agentFullName(detailPrepared?.triggerAgentId) || '未选') + '）' : '未选' }}</option>
+                      <option value="">默认（{{ agentFullName(currentAgentId) || currentAgentId }}）</option>
+                      <option v-if="detailFlowRow.triggerAgentId && !teamAgentOptions.some(agent => agent.id === detailFlowRow?.triggerAgentId)"
+                        :value="detailFlowRow.triggerAgentId" disabled>已离队（{{ detailFlowRow.triggerAgentId }}）</option>
                       <option v-for="agent in teamAgentOptions" :key="agent.id" :value="agent.id">
                         {{ agent.name }}
                       </option>
                     </select>
-                    <input
-                      v-else
-                      :value="agentFullName(detailAgentTriggerId) || '未选'"
-                      type="text"
-                      readonly
-                      tabindex="-1"
-                    />
                   </label>
                 </div>
-                <p v-if="!workspace && detailSkipReason" class="warn-hint">
-                  {{ detailSkipReason }}
-                </p>
               </template>
-              <p
-                v-else-if="detail.kind === 'library' && skillNeedsDualAgents(detailSkill.damageType)"
-                class="empty-hint"
-              >
-                加入准备后，异常类可在详情里按次数配异常强度提供者。
+              <p v-if="detail.kind !== 'flow'" class="empty-hint">
+                单次预览按当前角色、非失衡计算，不含行级设置，不计入总伤。异常强度提供者和触发者可在流程详情分别设置。
               </p>
-              <p
-                v-if="detail.kind === 'prepared'"
-                class="empty-hint"
-              >
-                {{
-                  skillNeedsDualAgents(detailSkill.damageType)
-                    ? '招式定义（倍率/类型）请到招式库里改；显示名称可在上方单独设置（仅本方案）。这里还可改双代理人与本机备注。'
-                    : '招式定义请到招式库里改；显示名称可在上方单独设置（仅本方案）。备注可在此本机修改。'
-                }}
-              </p>
-              <p v-else-if="detail.kind === 'flow'" class="empty-hint">
+              <p v-else class="empty-hint">
                 次数和失衡在流程行改。招式定义请回招式库。备注可在此本机修改。
               </p>
 
@@ -3191,7 +3089,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
                 {{
                   detail.kind === 'flow'
                     ? '还没有这段的结算结果。确认已加入流程并完成计算。'
-                    : '还没有结算结果。直伤预览在准备行；异常类要先加入准备并选双代理人。计算过程在流程详情里看。'
+                    : '准备列表显示单次预览，实际计算过程请看流程详情。'
                 }}
               </p>
 
@@ -3907,6 +3805,27 @@ function scrollToAppend(list: 'flow' | 'prep') {
   font-size: 0.7rem;
 }
 
+.flow-presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.flow-presets input, .flow-presets select {
+  flex: 1 1 110px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 6px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+}
+.flow-presets option { color: CanvasText; background: Canvas }
+.flow-presets [role="alert"] { width: 100%; overflow-wrap: anywhere; color: #dd643b }
 .flow-sequence-header { flex: none; min-width: 0 }
 .flow-group-toolbar {
   display: flex;

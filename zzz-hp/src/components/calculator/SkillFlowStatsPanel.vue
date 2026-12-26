@@ -12,7 +12,7 @@ import { captureSkillFlowDamageSnapshot } from '@/utils/skillFlowDamageRecordCom
 import { buildSkillFlowDamageAnalysisFromSnapshot } from '@/utils/skillFlowDamageRecordAnalysis'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import type { AgentBuffDoc } from '@/types/calculator'
-import type { SchemeSlot } from '@/types/damageCalcHistory'
+import type { FlowSlot } from '@/types/damageCalcHistory'
 import type { ResolvedHit } from '@/utils/resolvedHit'
 import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import { buildSkillFlowDamageAnalysis, type SkillFlowDamageAnalysis } from '@/utils/skillFlowDamageAnalysis'
@@ -32,7 +32,7 @@ const props = defineProps<{
   workspace?: CalculatorWorkspace
   teamSlots: TeamSlot[]
   agents: AgentBuffDoc[]
-  slots?: SchemeSlot[]
+  slots?: FlowSlot[]
   hits?: ResolvedHit[]
   hitDamages?: Record<string, number>
   liveAnalysis?: SkillFlowDamageAnalysis

@@ -93,11 +93,14 @@ test('旧版转换：旧方案包展开技能组、清理退役字段并映射�
   assert.equal(schemeStructureIssue(entry), '')
   assert.equal(entry.convertSlotPanels, undefined)
   assert.deepEqual(entry.envBuffChecks.team[0].effects, [{ id: 'crisis-buff-1::blk::eff', enabled: true, manual: false }])
-  assert.equal(entry.slots[0].prepared.length, 2)
-  assert.ok(entry.slots[0].prepared.every((item) => item.skillGroupId === undefined && item.memberAgents === undefined))
+  assert.equal(result.pack.version, 7)
+  assert.equal(entry.preparation[0].length, 2)
+  assert.ok(entry.preparation[0].every((item) => item.skillGroupId === undefined && item.memberAgents === undefined))
+  assert.equal(entry.slots[0].prepared, undefined)
   const rows = entry.slots[0].flow
   assert.equal(rows.length, 2)
   assert.deepEqual(rows.map((row) => row.count), [1, 2])
+  assert.deepEqual(rows.map((row) => row.skillId), ['custom-old-p', 'custom-old'])
   assert.ok(rows.every((row) => row.editorGroupId && row.memberOverrides === undefined))
   assert.equal(rows[0].editorGroupId, rows[1].editorGroupId)
   assert.equal(rows[1].anomalyPowerAgentId, 'claret')
@@ -165,9 +168,9 @@ test('共用方案管理端导入自动转换旧版方案包并返回转换摘�
       }
       if (/^SELECT id, profession FROM `character`$/.test(sql)) return [[{ id: 'claret', profession: '锋御' }]]
       if (/^SELECT .* FROM calculator_(skills|skill_groups) WHERE id IN/.test(sql)) return [[]]
-      if (/FROM calculator_shared_scheme_v6(?:_recovery)? .*FOR UPDATE/.test(sql) || /FROM calculator_shared_scheme_v6 FOR UPDATE/.test(sql)) return [[]]
-      if (/^INSERT INTO calculator_shared_scheme_v6_recovery/.test(sql)) return [{ affectedRows: 1 }]
-      if (/^INSERT INTO calculator_shared_scheme_v6/.test(sql)) {
+      if (/FROM calculator_shared_scheme_v7 WHERE id IN \(\?\) FOR UPDATE/.test(sql)) return [[]]
+      if (/^INSERT INTO calculator_shared_scheme_v7_recovery/.test(sql)) return [{ affectedRows: 1 }]
+      if (/^INSERT INTO calculator_shared_scheme_v7/.test(sql)) {
         insertedRows.push(params)
         inserted = JSON.parse(params[4])
         return [{ affectedRows: 1 }]
@@ -190,6 +193,7 @@ test('共用方案管理端导入自动转换旧版方案包并返回转换摘�
     }
     if (/^SELECT id, profession FROM `character`$/.test(sql)) return [[{ id: 'claret', profession: '锋御' }]]
     if (/CREATE TABLE IF NOT EXISTS/.test(sql)) return [[]]
+    if (/^SELECT id, name, format_version, CAST\(payload/.test(sql)) return [[]]
     throw new Error('未预期的连接池 SQL：' + sql)
   })
   t.mock.method(pool, 'execute', async () => { throw new Error('导入写入不能直接使用连接池') })
@@ -204,7 +208,9 @@ test('共用方案管理端导入自动转换旧版方案包并返回转换摘�
   assert.ok(inserted, '应写入转换后的方案')
   assert.equal(inserted.convertSlotPanels, undefined)
   assert.deepEqual(inserted.envBuffChecks.team[0].effects, [{ id: 'crisis-buff-1::blk::eff', enabled: true, manual: false }])
+  assert.equal(inserted.preparation[0].length, 2)
   assert.deepEqual(inserted.slots[0].flow.map((row) => row.count), [1, 2])
+  assert.deepEqual(inserted.slots[0].flow.map((row) => row.skillId), ['custom-old-p', 'custom-old'])
   assert.equal(insertedRows.length, 1)
   assert.ok(calls.includes('commit'))
   assert.ok(!calls.includes('rollback'))
