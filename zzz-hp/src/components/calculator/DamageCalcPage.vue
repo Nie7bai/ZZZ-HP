@@ -80,6 +80,7 @@ import {
 import type {
   AnomalyDamageSubKind,
   BangbooBuffDoc,
+  BuffEffect,
   DamageCalcKind,
   StaggerPhase,
 } from '@/types/calculator'
@@ -703,43 +704,34 @@ function applyDefaultDeductionNode() {
   envBuffNodeId.value = options[0]?.id ?? ''
 }
 
-const selectedCrisisPhase = computed(
-  () => crisisPhases.value.find((phase) => phase.id === envBuffPhaseId.value) ?? null,
-)
+const crisisPhaseFor = (id: string) => crisisPhases.value.find(phase => phase.id === id) ?? null
+const defenseSeasonFor = (id: string) => defenseSeasons.value.find(season => season.seasonId === id) ?? null
+const deductionPeriodFor = (id: string) => deductionPeriods.value.find(period => period.periodId === id) ?? null
 
-const selectedDefenseSeason = computed(
-  () => defenseSeasons.value.find((season) => season.seasonId === envBuffPhaseId.value) ?? null,
-)
-
-const selectedDeductionPeriod = computed(
-  () => deductionPeriods.value.find((period) => period.periodId === envBuffPhaseId.value) ?? null,
-)
+const selectedCrisisPhase = computed(() => crisisPhaseFor(envBuffPhaseId.value))
+const selectedDefenseSeason = computed(() => defenseSeasonFor(envBuffPhaseId.value))
+const selectedDeductionPeriod = computed(() => deductionPeriodFor(envBuffPhaseId.value))
 
 const defenseFrontierOptions = computed(() =>
   listDefenseEnvFrontierFilterOptions(selectedDefenseSeason.value),
 )
 
-const activeEnvironmentBuffs = computed<EnvironmentBuffEntry[]>(() => {  if (envBuffMode.value === 'none' || !envBuffPhaseId.value) return []
-  if (envBuffMode.value === 'crisis') {
-    const phase = selectedCrisisPhase.value
-    if (!phase) return []
-    return listCrisisEnvironmentBuffs(phase)
+function environmentBuffsFor(filter: ReturnType<typeof resolveWorkspaceEnvironment>): EnvironmentBuffEntry[] {
+  const { envBuffMode: mode, envBuffPhaseId: id, envBuffNodeId: nodeId, envBuffFrontierId: frontierId } = filter
+  if (mode === 'none' || !id) return []
+  if (mode === 'crisis') {
+    const phase = crisisPhaseFor(id)
+    return phase ? listCrisisEnvironmentBuffs(phase) : []
   }
-  if (envBuffMode.value === 'deduction') {
-    const period = selectedDeductionPeriod.value
-    if (!period) return []
-    return listDeductionEnvironmentBuffs(period, {
-      nodeId: envBuffNodeId.value || undefined,
-    })
+  if (mode === 'deduction') {
+    const period = deductionPeriodFor(id)
+    return period ? listDeductionEnvironmentBuffs(period, { nodeId: nodeId || undefined }) : []
   }
-  if (!envBuffFrontierId.value) return []
-  const season = selectedDefenseSeason.value
-  if (!season) return []
-  // 选中防线后展示该防线全部房间 Buff
-  return listDefenseEnvironmentBuffs(season, {
-    frontierId: envBuffFrontierId.value,
-  })
-})
+  const season = defenseSeasonFor(id)
+  return season && frontierId ? listDefenseEnvironmentBuffs(season, { frontierId }) : []
+}
+
+const activeEnvironmentBuffs = computed(() => environmentBuffsFor(environment))
 
 const envBuffForceGroups = computed(() => {
   if (envBuffMode.value === 'crisis') return ['危局 Buff', 'Boss 场地 Buff']
@@ -1577,22 +1569,6 @@ watch(
   { immediate: true },
 )
 
-watch(
-  // 纯目录更新只改变可选项。场地的默认值在用户切换环境时同步，缺省按未勾选求值。
-  [() => {
-    const effects = collectedEffectsForPicker.value.filter(item => !isEnvironmentBuffSourceKey(item.sourceKey))
-    return JSON.stringify([
-      buildDefaultBuffSelection(effects),
-      effects.map(({ effect, providerSlot }) => [providerSlot, effect.applyTarget, effect.teamProfession]),
-    ])
-  }, buffPickerViewSlotIndex],
-  () => {
-    if (restoringWorkingState) return
-    syncBuffDefaultsForSlot(buffPickerViewSlotIndex.value)
-  },
-  { immediate: true },
-)
-
 /** 仅队伍职业构成变化时重同步人数条件勾选（保留人工勾选） */
 watch(
   () =>
@@ -2058,8 +2034,8 @@ function applyWorkingSelection(selection: { id: string; revision?: number | null
 }
 
 /** 正式依据与实际装载共用一次面板整理，同次重放沿用已生成的效果编号。 */
-function prepareWorkspacePanel(snapshot: DamageCalcSchemePanelSnapshot) {
-  const { gains, discardedCount } = normalizeExtraGains(snapshot.extraGains)
+function prepareWorkspacePanel(snapshot: DamageCalcSchemePanelSnapshot, generatedEffects?: Set<BuffEffect>) {
+  const { gains, discardedCount } = normalizeExtraGains(snapshot.extraGains, generatedEffects)
   const enemyInput = normalizeDamageEnemyInput(snapshot.enemyInput)
   if (!Number.isFinite(enemyInput.level) || enemyInput.level < 1) enemyInput.level = 60
   return {
@@ -2072,10 +2048,15 @@ function prepareWorkspacePanel(snapshot: DamageCalcSchemePanelSnapshot) {
   }
 }
 
+function applyWorkspaceInputs(panel: ReturnType<typeof prepareWorkspacePanel>['panelState']) {
+  extraGains.value = serializeExtraGains(panel.extraGains)
+  enemyInput.value = panel.enemyInput
+}
+
 type WorkspaceInput = Omit<DamageCalcWorkingDraft, 'savedAt' | 'loadedSchemeId' | 'loadedSchemeRevision'>
 
 /** 页面恢复和正式方案对比共用同一表示，单流程与等价的多流程不会产生虚假修改。 */
-function prepareWorkspaceState<T extends WorkspaceInput>(input: T) {
+function prepareWorkspaceState<T extends WorkspaceInput>(input: T, generatedEffects?: Set<BuffEffect>) {
   if (input.flowVariants === undefined && !Array.isArray(input.slots)) throw new Error('草稿缺少流程，请检查原件')
   if (!input.panelState) throw new Error('缺少面板，请检查原件')
   if (!calculatorBuffStore.skillTargetCatalogReady) throw new Error('招式目录尚未核实，请重新加载')
@@ -2107,7 +2088,11 @@ function prepareWorkspaceState<T extends WorkspaceInput>(input: T) {
       : normalizeSingleFlow(slots),
     preparation: Array.from({ length: 3 }, (_, i) => cloneDraftAsPlainJson(input.preparation?.[i] ?? [])),
   }, calculatorBuffStore.presetSkills)
-  const { panelState, discardedCount } = prepareWorkspacePanel(inspected.entry.panelState)
+  const { panelState, discardedCount } = prepareWorkspacePanel(inspected.entry.panelState, generatedEffects)
+  const filter = resolveWorkspaceEnvironment(input)
+  const restoredChecks = input.envBuffChecks
+    ? applySchemeEnvironmentBuffChecks(selection, input.envBuffChecks, environmentBuffsFor(filter))
+    : null
   const prepared = {
     ...entry,
     customSkills: inspected.entry.customSkills,
@@ -2120,30 +2105,31 @@ function prepareWorkspaceState<T extends WorkspaceInput>(input: T) {
     preparation: inspected.entry.preparation as SharedPreparation,
     staggerPhase: input.staggerPhase ?? 'stagger',
     multiSlotBuffSelection: selection,
-    ...resolveWorkspaceEnvironment(input),
+    ...filter,
   }
-  return { entry: prepared, discardedCount, notice: [inspected.reason, ...inspected.notices].filter(Boolean).join('；') }
+  return { entry: prepared, discardedCount, restoredChecks, notice: [inspected.reason, ...inspected.notices].filter(Boolean).join('；') }
 }
 
 /** 仅生成比较副本。原件未给编号的效果不应因再次加载产生的新编号而被误判为修改。 */
-function prepareFormalBaseline(scheme: DamageCalcHistoryEntry, draft: DamageCalcWorkingDraft) {
-  const { entry } = prepareWorkspaceState(draftFromScheme(scheme))
-  const gains = serializeExtraGains(entry.panelState.extraGains)
-  for (const gain of gains) {
-    const raw = scheme.panelState?.extraGains?.find(card => card.id === gain.id)
-    const saved = draft.panelState?.extraGains?.find(card => card.id === gain.id)
-    if (raw?.effects?.length !== gain.effects.length || saved?.effects?.length !== gain.effects.length) continue
+function prepareFormalBaseline(scheme: DamageCalcHistoryEntry, draftGains: ExtraBuffGain[]) {
+  const generatedEffects = new Set<BuffEffect>()
+  const { entry } = prepareWorkspaceState(draftFromScheme(scheme), generatedEffects)
+  if (!generatedEffects.size) return entry
+  const savedById = new Map(draftGains.map(card => [card.id, card]))
+  for (const gain of entry.panelState.extraGains) {
+    const saved = savedById.get(gain.id)
+    if (saved?.effects.length !== gain.effects.length) continue
     // 仅对同卡、同一位置缺省的编号消除随机差异。配置值和已显式指定的编号仍逐项比较。
     gain.effects.forEach((effect, index) => {
       const savedId = saved.effects[index]?.id
-      if (!raw.effects[index]?.id && savedId) effect.id = savedId
+      if (generatedEffects.has(effect) && savedId) effect.id = savedId
     })
   }
-  return { ...entry, panelState: { ...entry.panelState, extraGains: gains } }
+  return entry
 }
 
 async function applyWorkingState(
-  { entry, notice, discardedCount }: ReturnType<typeof prepareWorkspaceState>,
+  { entry, notice, discardedCount, restoredChecks }: ReturnType<typeof prepareWorkspaceState>,
   selection?: { id: string; revision?: number | null },
 ): Promise<void> {
   workspaceGeneration.value++
@@ -2186,6 +2172,7 @@ async function applyWorkingState(
       !!entry.envBuffPhaseId &&
       !envPhaseOptions.value.some((option) => option.id === entry.envBuffPhaseId)
 
+    applyWorkspaceInputs(entry.panelState)
     const applyPanelSnapshot = (isRestoreReplay = false) => {
       const panelState = {
         ...entry.panelState,
@@ -2207,13 +2194,8 @@ async function applyWorkingState(
     await nextTick()
     multiSlotBuffSelection.team = entry.multiSlotBuffSelection.team
     multiSlotBuffSelection.bySlot = entry.multiSlotBuffSelection.bySlot
-    if (entry.envBuffChecks) {
-      const restored = applySchemeEnvironmentBuffChecks(
-        multiSlotBuffSelection,
-        entry.envBuffChecks,
-        activeEnvironmentBuffs.value,
-      )
-      const notice = describeEnvironmentRestore(restored, envPhaseMissing)
+    if (restoredChecks) {
+      const notice = describeEnvironmentRestore(restoredChecks, envPhaseMissing)
       if (notice) envSchemeNotice.value = notice
     } else if (envPhaseMissing) {
       envSchemeNotice.value = '方案记录的环境期数已不可用，请重新选择期数'
@@ -2228,14 +2210,22 @@ async function applyWorkingState(
   if (selection) applyWorkingSelection(selection)
 }
 
+/** 额外增益和敌人是页级输入，不能从尚未同步新 props 的面板子组件反读。 */
+function captureWorkspacePanel() {
+  const externalPanel = panelCalcSectionRef.value?.getExternalPanelSnapshot()
+  if (!externalPanel) return null
+  return reviewGainTargets({
+    externalPanel, extraGains: serializeExtraGains(extraGains.value), enemyInput: { ...enemyInput.value },
+  }, calculatorBuffStore.skillDirectory, [], { editing: true })
+}
+
 function captureSchemePanelState(): DamageCalcSchemePanelSnapshot | null {
-  const snapshot = panelCalcSectionRef.value?.getSnapshot()
-  if (!snapshot) return null
+  const schemeSnapshot = captureWorkspacePanel()
+  if (!schemeSnapshot) return null
 
   // 方案快照白名单：只保留用户侧配置。
   // 不跟方案走的内部字段：
   // - 异化系数乘区输入（mutationCoeff / mutationCoeffFactor）
-  const schemeSnapshot = reviewGainTargets(snapshot, calculatorBuffStore.skillDirectory, [], { editing: true })
   const externalPanel = resetSchemeExcludedPanelFields({ ...schemeSnapshot.externalPanel })
   return {
     ...schemeSnapshot,
@@ -2257,7 +2247,7 @@ function cloneDraftAsPlainJson<T>(value: T): T {
 }
 
 function captureWorkingDraft(): DamageCalcWorkingDraft | null {
-  const panelState = panelCalcSectionRef.value?.getSnapshot() ?? null
+  const panelState = captureWorkspacePanel()
   const raw: DamageCalcWorkingDraft = {
     customSkills: calculatorBuffStore.customSkills,
     savedAt: Date.now(),
@@ -2274,7 +2264,7 @@ function captureWorkingDraft(): DamageCalcWorkingDraft | null {
     ...(panelState
       ? {
           panelState: {
-            ...reviewGainTargets(panelState, calculatorBuffStore.skillDirectory, [], { editing: true }),
+            ...panelState,
             skillTalentLevelsByAgent: { ...skillTalentLevelsByAgent } as Record<
               string,
               SkillTalentLevels
@@ -2436,7 +2426,7 @@ async function persistWorkingDraftNow(): Promise<void> {
   draftSaveChain = draftSaveChain.then(async () => {
     if (generation !== draftSaveGeneration || !canPersistDraft()) return
     // 没有实际草稿时，未修改的正式内容无须另写。已有草稿则必须覆盖中间编辑。
-    if (lastPersistedDraft ? matchesPersistedContent(draft) : businessContent(draft) === formalContent) {
+    if (lastPersistedDraft ? matchesPersistedContent(draft) : !sourceRemoved && businessContent(draft) === formalContent) {
       draftSaveWarning.value = ''
       return
     }
@@ -2453,6 +2443,7 @@ async function persistWorkingDraftNow(): Promise<void> {
 
 async function retryPersistWorkingDraft(): Promise<void> {
   if (draftReadFailed.value) {
+    if (!selectionNeedsRead.value) refreshEditStatus()
     if (hasUnsavedChanges.value && !selectionNeedsRead.value) {
       historySectionRef.value?.confirmAlways({
         title: '重新读取工作区',
@@ -2465,9 +2456,13 @@ async function retryPersistWorkingDraft(): Promise<void> {
   await persistWorkingDraftNow()
 }
 
+function refreshEditStatus() {
+  try { updateEditStatus(captureWorkingDraft()) } catch { hasUnsavedChanges.value = true }
+}
+
 function schedulePersistWorkingDraft() {
   if (!canEditWorkspace()) return
-  try { updateEditStatus(captureWorkingDraft()) } catch { hasUnsavedChanges.value = true }
+  refreshEditStatus()
   if (!canPersistDraft()) return
   clearDraftSaveTimer()
   draftSaveTimer = setTimeout(() => {
@@ -2534,7 +2529,7 @@ async function restoreSnapshot(snapshot: RestoreSnapshot) {
   const { draft, scheme, currentSchemeId, schemeRevision, draftRevision } = snapshot
   let prepared: ReturnType<typeof prepareWorkspaceState> | undefined
   let baseline: DamageCalcWorkingDraft | null = null
-  let sourceIssue = ''
+  let sourceIssue = snapshot.sourceReadFailed ? '暂时无法读取草稿来源' : ''
   try {
     if (!calculatorBuffStore.skillTargetCatalogReady) throw new Error('招式目录尚未核实，请重试读取')
     if (draft) {
@@ -2542,7 +2537,7 @@ async function restoreSnapshot(snapshot: RestoreSnapshot) {
       if (scheme && draft.loadedSchemeRevision === schemeRevision) {
         // 来源单独核对，正式方案无法应用时不能阻止已通过检查的草稿恢复。
         try {
-          baseline = prepareFormalBaseline(scheme, draft)
+          baseline = prepareFormalBaseline(scheme, prepared.entry.panelState.extraGains)
         } catch (error) {
           sourceIssue = '无法核实草稿来源（' + describeStorageFailure(error) + '）'
         }
@@ -2575,9 +2570,12 @@ async function restoreSnapshot(snapshot: RestoreSnapshot) {
     }
     const id = draft ? (baseline ? draft.loadedSchemeId : '') : currentSchemeId || ''
     await applyWorkingState(prepared, { id, revision: schemeRevision })
+    // 已解除身份的草稿仍能提供原版本用于防止覆盖。它不能据此自动选中或回绑来源。
+    if (draft?.loadedSchemeId && !baseline) setEditorBasis(draft.loadedSchemeId, draft.loadedSchemeRevision)
   }, draft ? {
     baseline,
-    detachedReason: sourceIssue || (snapshot.detached || (draft.loadedSchemeId && !baseline) ? '草稿来源已删除或版本不符' : ''),
+    detachedReason: sourceIssue || (snapshot.detached ? '草稿已解除关联'
+      : draft.loadedSchemeId && !baseline ? '草稿来源已删除或版本不符' : ''),
   } : undefined)
 }
 

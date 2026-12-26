@@ -216,7 +216,7 @@ try {
       customSkills:[f.skill], loadedSchemeId: '', savedAt: 1, teamSlots: f.teamSlots, activeSlot: 0,
       selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'optimal', multiSlotBuffSelection: selection,
       slotPanels: Object.fromEntries(Object.entries(f.panels).map(([key, panel]) => [key, { active: 'imported', importedPanel: panel }])),
-      panelState: {}, preparation: [[]],
+      panelState: {enemyInput: f.context.enemyInput}, preparation: [[]],
       slots: [{
         flow: ['first', 'next'].map(id => ({ id, ownerAgentId: 'owner', skillId: f.skill.id, skillSource: 'custom', count: 1, staggerPhase: 'normal' })) }],
     }
@@ -254,11 +254,10 @@ try {
         page.panelCalcSectionRef = {
           beginRestore() {}, endRestore() {},
           loadSnapshot(snapshot) { panel = snapshot },
-          getSnapshot: () => panel,
+          getExternalPanelSnapshot: () => panel?.externalPanel ?? {},
         }
         let view
         try {
-          page.enemyInput = f.context.enemyInput
           await new Promise(resolve => {
             const stop = watch(() => page.draftReadFailed || (page.hits.length && !page.comparisonRestoring), ready => {
               if (ready) { stop(); resolve() }
@@ -266,6 +265,7 @@ try {
           })
           await nextTick()
           assert.equal(page.draftReadFailed, false, page.draftSaveWarning)
+          assert.equal(page.enemyInput.level, f.context.enemyInput.level)
           view = await mountCalculatorComponent('SkillFlowSection', {
             agents: f.agents, teamSlots: page.teamSlots, slots: toRef(() => page.schemeSlots),
             hits: toRef(() => page.hits), buffEffects: toRef(() => page.collectedEffectsForFlowTable),

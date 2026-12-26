@@ -232,6 +232,7 @@ export interface CalculatorCatalogSnapshot {
 /** 恢复草稿：草稿、当前方案 ID，以及草稿或当前 ID 引用的方案正文（同一只读事务） */
 export interface RestoreSnapshot {
   detached?: boolean
+  sourceReadFailed?: true
   isolatedDraftReason?: string
   draft: DamageCalcWorkingDraft | null
   draftRevision: number
@@ -1860,6 +1861,7 @@ export class CalculatorStorage {
 
   /** 恢复草稿：草稿、当前方案与草稿/当前 ID 引用方案在同一只读事务内读出 */
   async readRestoreSnapshot(): Promise<RestoreSnapshot> {
+    let checkingSourceOfDraft: number | undefined
     const read = async (tx: IDBTransaction, isolate: boolean): Promise<RestoreSnapshot | null> => {
       const summary = { missing: false, detached: false }
       let draftRead = await hasDraftContent(tx)
@@ -1871,8 +1873,10 @@ export class CalculatorStorage {
       let scheme: DamageCalcHistoryEntry | null = null
       let schemeRevision: number | null = null
       if (referencedSchemeId) {
+        if (draftRead.draft && !isolate) checkingSourceOfDraft = draftRead.revision
         const raw = await requestToPromise(tx.objectStore('schemes').get(referencedSchemeId)) as StoredBody | undefined
         const tree = await readTree(tx)
+        checkingSourceOfDraft = undefined
         const record = raw && tree.paths.has(raw.parentId) ? decodeBody(tree, raw) : undefined
         if (record && storedSchemeReason(record)) {
           if (!isolate) return null
@@ -1898,6 +1902,18 @@ export class CalculatorStorage {
     let isolatedDraftReason: string | undefined
     const snapshot = await this.readWithQuarantine(['draft', 'meta', 'schemes'], read, reason => {
       isolatedDraftReason = reason
+    }).catch(async (error): Promise<RestoreSnapshot> => {
+      // 仅来源读取失败时，另起只读事务核实同一份草稿。不得把隔离失败或正文故障当作来源失联。
+      if (checkingSourceOfDraft === undefined) throw error
+      return this.runTransaction(['draft', 'meta'], 'readonly', async tx => {
+        const { draft, revision } = await readDraftRecords(tx)
+        if (!draft?.loadedSchemeId || revision !== checkingSourceOfDraft) throw error
+        return {
+          draft, draftRevision: revision, sourceReadFailed: true,
+          currentSchemeId: await readCurrentSchemeId(tx), storeRevision: await readStoreRevision(tx),
+          referencedSchemeId: draft.loadedSchemeId, scheme: null, schemeRevision: null,
+        }
+      })
     })
     return isolatedDraftReason ? { ...snapshot, isolatedDraftReason } : snapshot
   }
@@ -1966,14 +1982,16 @@ export class CalculatorStorage {
     workspace: (tx: IDBTransaction) => Promise<T>,
     scope: 'workspace' | 'library' = 'workspace',
   ) {
-    let isolationAttempted = false
+    let needsIsolation = false
     const read = async (tx: IDBTransaction, mode: 'inspect' | 'isolate' | 'preserve') => {
       const [schemeRecords, listRecords, directoryRecords] =
         await Promise.all([
           projectedBodies(tx), readV4SchemeList(tx), projectedDirectories(tx),
         ])
-      if (mode === 'inspect' && schemeRecords.some(storedSchemeReason)) return null
-      isolationAttempted = mode === 'isolate'
+      if (mode === 'inspect' && schemeRecords.some(storedSchemeReason)) {
+        needsIsolation = true
+        return null
+      }
       const excluded = mode === 'isolate'
         ? await isolateDamagedStoredSchemes(tx, schemeRecords, this.onIsolation)
         : new Set(mode === 'preserve' ? schemeRecords.filter(storedSchemeReason).map(record => record.id) : [])
@@ -2008,7 +2026,7 @@ export class CalculatorStorage {
         read(tx, isolate ? 'isolate' : 'inspect'))
     } catch (error) {
       // 隔离与解绑必须同事务成功。回滚后仅允许导出、普通合并重新读取健康记录。
-      if (scope !== 'library' || !isolationAttempted) throw error
+      if (scope !== 'library' || !needsIsolation) throw error
       const snapshot = await this.runTransaction(['meta', 'schemes'], 'readonly', tx => read(tx, 'preserve'))
       if (!snapshot) throw error
       return snapshot

@@ -392,13 +392,14 @@ console.log('\n[七类修复 R7] 真实 loadSnapshot 的加载/重放/关闭生�
     externalPanel: {}, enemyInput: ref({}), baseDamageSource: ref('atk'),
     loadAffixFromCurrentSlot: () => {}, createDefaultExternalPanel: () => ({}),
     normalizeDamageEnemyInput: () => ({ level: 60 }), normalizeExtraGains, serializeExtraGains }
-  const { prepareWorkspacePanel } = bindVueFunctions(
-    new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), ['prepareWorkspacePanel'], state)
+  const { prepareWorkspacePanel, applyWorkspaceInputs } = bindVueFunctions(
+    new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), ['prepareWorkspacePanel', 'applyWorkspaceInputs'], state)
   const { loadSnapshot: applyPanel, dismissExtraGainsNotice } = bindVueFunctions(
     new URL('../src/components/calculator/PanelCalcSection.vue', import.meta.url),
     ['loadSnapshot', 'dismissExtraGainsNotice'], state)
   function loadSnapshot(value, options = {}) {
     const { panelState, discardedCount } = prepareWorkspacePanel(value)
+    if (!options.isRestoreReplay) applyWorkspaceInputs(panelState)
     applyPanel(panelState, { ...options, discardedCount })
   }
   const invalid = { extraGains: [{ id: 'legacy', stat: 'atk', value: 50 }] }
@@ -509,7 +510,7 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
     ],
     enemyInput: { level: 60, elementResistance: { 物理: 0.2, 火: 0.1 } },
   })
-  // 与 PanelCalcSection.getSnapshot() 一致：浅拷贝，内层仍是响应式代理
+  // 只浅拷贝时，页级输入的内层仍是响应式代理。
   const getSnapshot = () => ({
     baseDamageSource: panel.baseDamageSource,
     externalPanel: { ...panel.externalPanel },
@@ -529,9 +530,11 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
   const flowPreparation = { value: [[{ id: 'prep', skillId: 'skill', skillSource: 'preset' }]] }
   const { captureWorkingDraft } = bindVueFunctions(
     new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
-    ['captureWorkingDraft', 'cloneDraftAsPlainJson', 'cloneTeamSlots', 'captureSchemeSlotPanels'],
+    ['captureWorkingDraft', 'captureWorkspacePanel', 'cloneDraftAsPlainJson', 'cloneTeamSlots', 'captureSchemeSlotPanels'],
     {
-      panelCalcSectionRef: { value: { getSnapshot } },
+      panelCalcSectionRef: { value: { getExternalPanelSnapshot: () => ({ ...panel.externalPanel }) } },
+      enemyInput: { value: panel.enemyInput }, extraGains: { value: panel.extraGains },
+      serializeExtraGains: (await import('../src/utils/extraBuffCalc.ts')).serializeExtraGains,
       calculatorBuffStore: { customSkills: [] },
       reviewGainTargets: panel => panel,
       skillTalentLevelsByAgent: reactive({}),

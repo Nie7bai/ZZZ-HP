@@ -237,6 +237,28 @@ await check('损坏方案中的限制不妨碍导出其他健康方案',async()=
   const row=(await req(store.getAll())).find(r=>r.entry.name==='损坏')
   row.entry.panelState.extraGains=[{effects:[{effectTemplate:JSON.stringify(template)}]}]
   await req(store.put(row))
+  // 在隔离事务刚开始时失败，仍应能从新的只读事务获取健康方案。
+  const getAll = IDBObjectStore.prototype.getAll
+  let failuresInjected = 0
+  try {
+    IDBObjectStore.prototype.getAll = function(...args) {
+      if (this.name === 'schemes' && this.transaction.mode === 'readwrite') {
+        failuresInjected++
+        throw Error('隔离事务首次读取中断')
+      }
+      return getAll.apply(this, args)
+    }
+    const exported = JSON.parse(await exportDamageCalcHistoryFromStorage({storage:dbStore}))
+    assert.deepEqual(Object.values(exported.schemes).map(s => s.name), ['健康'])
+    assert.match(exported.warnings.join(' '), /暂未隔离/)
+    const preview = await previewSchemeImport(JSON.stringify(pack('损坏', 400)), {storage:dbStore, mode:'merge'})
+    assert.deepEqual(preview.errors, [])
+    assert.match(preview.notices.join(' '), /暂未隔离/)
+    assert.ok(failuresInjected >= 2)
+    assert.deepEqual(await req(db.transaction('schemes').objectStore('schemes').get(row.id)), row)
+  } finally {
+    IDBObjectStore.prototype.getAll = getAll
+  }
   // 暂时无法核对解绑版本时，损坏原件留在原位，健康条目仍可导出和合并。
   const get = IDBObjectStore.prototype.get
   try {

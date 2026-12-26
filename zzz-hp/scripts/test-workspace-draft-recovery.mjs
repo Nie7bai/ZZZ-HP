@@ -78,14 +78,14 @@ async function verify(label, fault, test, options = {}) {
       'persistWorkingDraftNow', 'hasUnsavedChanges', 'resetPageSchemeConfig', 'discardWorkspaceChanges', 'renameFlow',
       'notifyWorkspaceLeave', 'onCatalogItemsDeleted', 'recoveryNotice', 'bangbooRefine', 'envBuffMode', 'envBuffVersion',
       'envBuffPhaseId', 'envBuffFrontierId', 'envBuffNodeId', 'comparisonSession',
+      'historySectionRef', 'extraGains', 'schemeSlots', 'slotPanels', 'applyUnifiedImport',
     ] })
     const vm = page.vm
     vm.panelCalcSectionRef = {
-      getSnapshot: () => options.lookupBossInfo ? { ...panel, enemyInput: { ...vm.enemyInput } } : panel, beginRestore() {}, endRestore() {},
+      getExternalPanelSnapshot: () => panel.externalPanel ?? {}, beginRestore() {}, endRestore() {},
       loadSnapshot(value) {
         if (failPanel) { failPanel = false; throw Error('面板中断') }
         panel = value
-        if (options.lookupBossInfo) Object.assign(vm.enemyInput, imports['@/utils/enemyResistance'].normalizeDamageEnemyInput(value.enemyInput))
       },
     }
     await nextTick()
@@ -492,7 +492,7 @@ for (const cause of ['删除无草稿来源', '旧版无版本', '版本不符']
     await vm.restoreWorkingState()
     const live = await storage.readRestoreSnapshot()
     assert.deepEqual([live.detached,live.draft.loadedSchemeId,vm.bangbooRefine],[true,'',5])
-    assert.match(vm.recoveryNotice,/来源已删除或版本不符/)
+    assert.match(vm.recoveryNotice,/已解除关联.*独立编辑/)
   })
 }
 
@@ -519,7 +519,7 @@ await verify('R6 版本不符时先只改流程，重开后仍是独立编辑且
   const live = await storage.readRestoreSnapshot()
   assert.deepEqual([bodyWrites, live.detached, live.draft.loadedSchemeId, live.draft.loadedSchemeRevision], [0, true, '', undefined])
   assert.equal(live.draft.flowVariants.variants[0].name, '解绑后只改流程')
-  assert.match(vm.recoveryNotice, /来源已删除或版本不符/)
+  assert.match(vm.recoveryNotice, /已解除关联.*独立编辑/)
 })
 
 for (const single of [true,false]) {
@@ -794,6 +794,226 @@ for (const source of ['未填写敌人等级', '首次生成效果编号']) {
           effects:[{kind:'fixed',stat:'dmgBonus',value:5}]}] }),
   }}}) })
 }
+
+await verify('N3 读取失败后用编辑器新增增益，重读必须先确认', 'once', async ({vm, original}) => {
+  const editorUrl = new URL('../src/components/calculator/ExtraBuffGainEditor.vue', import.meta.url)
+  let confirm
+  vm.historySectionRef = { confirmAlways: (_, action) => { confirm = action } }
+  const editor = mountVueSetup(editorUrl, {
+    imports: await loadVueSetupImports(editorUrl),
+    props: { modelValue: vm.extraGains, 'onUpdate:modelValue': value => { vm.extraGains = value } },
+    expose: ['addGain'],
+  })
+  try {
+    editor.vm.addGain()
+    await nextTick()
+    assert.equal(vm.extraGains.length, 1)
+    const dirty = vm.hasUnsavedChanges
+    await vm.retryPersistWorkingDraft()
+    assert.deepEqual([dirty, typeof confirm, vm.extraGains.length], [true, 'function', 1])
+    assert.equal(vm.captureWorkingDraft().panelState.extraGains.length, 1)
+    assert.deepEqual(await storage.readRestoreSnapshot(), original)
+    await confirm()
+    assert.deepEqual([vm.extraGains.length, vm.hasUnsavedChanges], [0, false])
+  } finally { editor.unmount() }
+})
+
+await verify('N4 重开时已知草稿版本落后，卡片覆盖也核对原版本', 'healthy', async ({vm, id, original, save}) => {
+  await storage.overwriteSchemeV4({
+    schemeId: id, expectedSchemeRevision: 1, entry: { ...original.scheme, bangbooRefine: 5 }, makeCurrent: false,
+  })
+  storage.close()
+  await vm.restoreWorkingState()
+  await vm.refreshCatalogSnapshot()
+  const { catalogExpectedFromSnapshot } = await import('@/utils/damageCalcCatalog')
+  const expected = catalogExpectedFromSnapshot(vm.catalogSnapshot, { schemeIds: [id], folderPaths: [''] })
+  const revision = vm.catalogSnapshot.schemeRevisions[id]
+  assert.deepEqual([vm.activeHistoryId, vm.bangbooRefine, revision], ['', 4, 2])
+  assert.equal((await vm.overwriteHistoryEntry(id, revision, expected)).ok, false)
+  const live = await storage.readRestoreSnapshot()
+  assert.deepEqual([live.schemeRevision, live.scheme.bangbooRefine, live.draft.bangbooRefine], [2, 5, 4])
+  assert.ok((await save()).ok)
+  assert.notEqual(vm.activeHistoryId, id)
+})
+
+await verify('N6 含数字和同值字符串编号的队伍不能替换本机方案', 'healthy', async ({vm, original}) => {
+  const { SCHEME_PACK_VERSION } = await import('@shared/schemeValidation.js')
+  const row = { ...original.scheme, id:'s:/B', name:'B', activeSlot:1,
+    teamSlots:[{agentId:'1001'}, {agentId:1001}], slotPanels:{'1001':{active:'imported',importedPanel:{atk:2411}}} }
+  const json = JSON.stringify({ type:'zzz-hp-schemes', version:SCHEME_PACK_VERSION, dirs:{}, exportedAt:1,
+    schemes:{[row.id]:row}, loadedSchemeId:row.id })
+  const preview = await vm.previewImport(json, 'replace')
+  const result = await vm.importSchemePack({json, mode:'replace', expected:preview.expected})
+  assert.equal(result.ok, false)
+  assert.deepEqual(await storage.readRestoreSnapshot(), original)
+  await assert.rejects(storage.saveWorkingDraftV4({
+    draft: {...original.draft, teamSlots:row.teamSlots}, expectedDraftRevision:original.draftRevision,
+  }), /角色编号/)
+  assert.deepEqual(await storage.readRestoreSnapshot(), original)
+})
+
+await verify('N7 正式覆盖缺面板须整笔拒绝，原件和草稿可重开', 'healthy', async ({id, original}) => {
+  const { panelState: _omitted, ...entry } = original.scheme
+  await assert.rejects(storage.overwriteSchemeV4({
+    schemeId:id, entry, expectedSchemeRevision:1, makeCurrent:true, expectedDraftRevision:original.draftRevision,
+  }), /面板/)
+  storage.close()
+  assert.deepEqual(await storage.readRestoreSnapshot(), original)
+})
+
+await verify('N8 只读不到来源时保留已核实的编辑，恢复成独立副本', 'healthy', async ({vm, id, original, save}) => {
+  assert.deepEqual([vm.activeHistoryId, vm.bangbooRefine, vm.draftSaveWarning], ['', 4, ''])
+  assert.match(vm.recoveryNotice, /来源.*另存/)
+  await vm.persistWorkingDraftNow()
+  assert.deepEqual(await storage.readRestoreSnapshot(), original)
+  assert.ok((await save()).ok)
+  assert.notEqual(vm.activeHistoryId, id)
+  assert.deepEqual((await storage.readScheme(id)).entry, original.scheme)
+}, { beforeMount() {
+  const get = IDBObjectStore.prototype.get
+  IDBObjectStore.prototype.get = function(key) {
+    if (this.name === 'schemes') throw Error('仅阻断来源读取')
+    return get.call(this, key)
+  }
+} })
+
+await verify('N9 删除内容等于初始空白的已保存方案，重开保留解除关联事实', '', async ({vm, save}) => {
+  await vm.resetPageSchemeConfig()
+  assert.ok((await save()).ok)
+  const removed = await deleteCatalogItems({storage, targets:[{kind:'scheme',id:vm.activeHistoryId}]})
+  vm.onCatalogItemsDeleted(removed.deletedSchemeIds, removed.draftUnlink)
+  await vm.persistWorkingDraftNow()
+  storage.close()
+  await vm.restoreWorkingState()
+  const live = await storage.readRestoreSnapshot()
+  assert.deepEqual([live.detached,live.draft?.loadedSchemeId,vm.hasUnsavedChanges],[true,'',false])
+  assert.match(vm.recoveryNotice, /独立编辑/)
+})
+
+await verify('N10 来源无法应用后只改流程，重开不猜测原方案已删除', '', async ({vm, original, store, id}) => {
+  await storage.saveWorkingDraftV4({
+    draft:{...draftFromScheme(original.scheme,1), customSkills:[], bangbooRefine:5},
+    expectedDraftRevision:original.draftRevision,
+  })
+  addPreset(store)
+  await vm.restoreWorkingState()
+  assert.match(vm.recoveryNotice, /冲突/)
+  vm.renameFlow(vm.captureWorkingDraft().flowVariants.activeId, '改流程')
+  await vm.persistWorkingDraftNow()
+  storage.close()
+  await vm.restoreWorkingState()
+  assert.match(vm.recoveryNotice, /独立编辑/)
+  assert.doesNotMatch(vm.recoveryNotice, /已删除|版本不符/)
+  assert.equal((await storage.readScheme(id)).revision, 1)
+}, { schemes:catalogChanged })
+
+const {defaultAgentBuffDocs} = await import('@/data/calculatorBuffDefaults')
+const pair = defaultAgentBuffDocs.slice(0,2)
+await verify('N11 切换受益角色再切回，不补写未勾选的环境增益', '', async ({vm,seed}) => {
+  vm.defenseSeasons = [withRoom]
+  assert.ok((await vm.loadHistoryEntry(seed.created[1].entry.id)).ok)
+  const before = vm.captureWorkingDraft().multiSlotBuffSelection
+  vm.buffPickerViewSlotIndex = 1
+  await nextTick()
+  vm.buffPickerViewSlotIndex = 0
+  await nextTick()
+  await vm.persistWorkingDraftNow()
+  assert.deepEqual(vm.captureWorkingDraft().multiSlotBuffSelection, before)
+  assert.equal((await storage.readRestoreSnapshot()).draft, null)
+}, {
+  beforeMount(store) { store.agents = pair },
+  schemes: ({entry}) => ({A:entry, B:{...entry, name:'B',teamSlots:pair.map(({id})=>({agentId:id})),
+    envBuffMode:'defense',envBuffPhaseId:'season',envBuffFrontierId:'current'}}),
+})
+
+await verify('N11 环境勾选快照是唯一来源时，恢复和改回后的比较结果一致', '', async ({vm}) => {
+  const { collectAllBuffEffects } = await import('@/utils/panelBuffCalc')
+  const { SCHEME_PACK_VERSION } = await import('@shared/schemeValidation.js')
+  vm.defenseSeasons = [withRoom]
+  vm.envBuffMode = 'defense'
+  await nextTick()
+  vm.envBuffFrontierId = 'current'
+  await nextTick()
+  const field = collectAllBuffEffects(vm.buildBuffCollectContext(0)).find(item=>item.sourceKey.startsWith('defense-'))
+  const check = {sourceKey:field.sourceKey,effects:[{id:field.effect.id, enabled:true, manual:true}]}
+  // 导入前页面不在该防线，恢复必须使用目标方案的目录。
+  vm.envBuffMode = 'none'
+  await nextTick()
+  const row = {name:'B',id:'s:/B',folder:'',order:0,savedAt:1,customSkills:[],teamSlots:[{agentId:'a'}],
+    selectedBangbooId:'none',bangbooRefine:2,slots:[],panelState:{},envBuffMode:'defense',
+    envBuffPhaseId:'season',envBuffFrontierId:'current',envBuffChecks:{team:[check],bySlot:{}}}
+  const json = JSON.stringify({type:'zzz-hp-schemes', version:SCHEME_PACK_VERSION, exportedAt:1, dirs:{}, schemes:{[row.id]:row}})
+  const preview = await vm.previewImport(json,'merge')
+  const result = await vm.importSchemePack({json,mode:'merge',expected:preview.expected})
+  assert.ok(result.ok,result.message)
+  assert.ok((await vm.loadHistoryEntry(vm.catalogSnapshot.schemeList.find(item=>item.name==='B').id)).ok)
+  assert.equal(vm.envBuffFrontierId, 'current')
+  assert.equal(vm.multiSlotBuffSelection.team.enabledIds[field.effect.id], true)
+  for (const refine of [4,2]) {
+    vm.bangbooRefine = refine
+    await vm.persistWorkingDraftNow()
+    storage.close()
+    await vm.restoreWorkingState()
+    assert.equal(vm.multiSlotBuffSelection.team.enabledIds[field.effect.id], true)
+    assert.equal(vm.hasUnsavedChanges, refine !== 2, '环境勾选恢复后精炼为 ' + refine)
+  }
+})
+
+await verify('N11 原值再次确认面板导入，忽略时间但仍识别攻击力变化', '', async ({vm,save}) => {
+  const payload = {...vm.captureWorkingDraft().teamSlots[0],panelSource:'imported',externalPanel:{atk:2480},affixDriveDiscMainStats:{}}
+  vm.applyUnifiedImport(payload)
+  await nextTick()
+  assert.ok((await save()).ok)
+  const first = vm.slotPanels.a.provenance.importedAt
+  await new Promise(resolve => setTimeout(resolve, 5))
+  vm.applyUnifiedImport(payload)
+  await nextTick()
+  assert.ok(vm.slotPanels.a.provenance.importedAt > first)
+  await vm.persistWorkingDraftNow()
+  assert.equal(vm.hasUnsavedChanges,false)
+  assert.equal((await storage.readRestoreSnapshot()).draft,null)
+  vm.applyUnifiedImport({...payload,externalPanel:{atk:2481}})
+  await nextTick()
+  assert.equal(vm.hasUnsavedChanges,true)
+})
+
+await verify('N11 短流程新增再移除唯一一行，重开识别为空流程', '', async ({vm}) => {
+  const slots = vm.schemeSlots
+  slots[0].flow.push({id:'row',skillId:'test',skillSource:'preset',ownerAgentId:'a',count:1})
+  vm.schemeSlots = slots
+  await vm.persistWorkingDraftNow()
+  assert.equal(vm.hasUnsavedChanges,true)
+  vm.schemeSlots = vm.schemeSlots.map(slot=>({...slot,flow:[]}))
+  await vm.persistWorkingDraftNow()
+  storage.close()
+  await vm.restoreWorkingState()
+  assert.equal(vm.hasUnsavedChanges,false)
+  assert.equal(vm.recoveryNotice,'')
+}, { schemes:({entry})=>({ A:{...entry,slots:[]} }) })
+
+await verify('N11 缺省效果编号按实际保留卡片比较，空白字符不产生假修改', '', async ({vm})=>{
+  vm.bangbooRefine=4
+  await vm.persistWorkingDraftNow()
+  vm.bangbooRefine=2
+  await vm.persistWorkingDraftNow()
+  await vm.restoreWorkingState()
+  assert.equal(vm.extraGains[0].id, 'g')
+  assert.equal(vm.hasUnsavedChanges, false)
+}, {schemes:({entry})=>({A:{...entry,panelState:{...entry.panelState, extraGains:[
+  {id:' g ', sourceSlot:0,applySlot:'team',effects:[{kind:'fixed',stat:'dmgBonus',value:5}]},
+]}}})})
+
+await verify('N11 不借被剔除的同号卡片忽略显式效果编号的修改', '', async ({vm})=>{
+  assert.equal(vm.extraGains[0].effects[0].id,'explicit')
+  vm.extraGains[0].effects[0].id='edited'
+  await vm.persistWorkingDraftNow()
+  await vm.restoreWorkingState()
+  assert.equal(vm.extraGains[0].effects[0].id,'edited')
+  assert.equal(vm.hasUnsavedChanges,true)
+}, {schemes:({entry})=>({A:{...entry,panelState:{...entry.panelState,extraGains:[
+  {id:'g',sourceSlot:9,applySlot:'team',effects:[{kind:'fixed',stat:'dmgBonus',value:5}]},
+  {id:'g',sourceSlot:0,applySlot:'team',effects:[{kind:'fixed',stat:'dmgBonus',id:'explicit',value:5}]},
+]}}})})
 
 const pickerUrl = new URL('../src/components/calculator/EnemyBossPickerModal.vue',import.meta.url)
 const pickerImports = await loadVueSetupImports(pickerUrl)

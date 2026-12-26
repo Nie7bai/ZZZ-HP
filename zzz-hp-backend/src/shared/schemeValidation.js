@@ -161,6 +161,7 @@ export function selectionStructureIssue(value) {
 export function teamSlotStructureIssue({ teamSlots: slots, activeSlot }) {
   if (activeSlot !== undefined && (!Number.isInteger(activeSlot) || activeSlot < 0 || activeSlot > 2)) return '查看槽位无效'
   if (!Array.isArray(slots) || slots.length > 3 || invalidObjects(Array.from(slots))) return '队伍槽位格式无效'
+  if (slots.some(slot => slot.agentId != null && typeof slot.agentId !== 'string')) return '队伍槽位的角色编号格式无效'
   if (!slots.every(validSlotDiscs) || !uniqueEquippedDiscs(slots)) return '队伍驱动盘配置无效'
   return ''
 }
@@ -170,7 +171,8 @@ export function schemeContentIssue(value) {
   if (!isSchemeRecord(value)) return '方案记录不是对象'
   const retired = retiredExecutionField(value)
   if (retired) return '含旧字段 ' + retired + '，' + INCOMPATIBLE_SCHEME
-  return selectionStructureIssue(value) || teamSlotStructureIssue(value)
+  return selectionStructureIssue(value) || teamSlotStructureIssue(value) ||
+    (value.panelState === undefined ? '面板配置格式无效' : '')
 }
 
 /** 方案外层只在这里定义。多流程按套隔离，单流程允许省略空数组。 */
@@ -180,7 +182,6 @@ export function schemeStructureIssue(value) {
   if (typeof value.id !== 'string' || typeof value.name !== 'string') return '方案编号或名称格式无效'
   if (!Number.isFinite(value.savedAt)) return '方案保存时间无效'
   if (value.folder != null && typeof value.folder !== 'string') return '方案目录格式无效'
-  if (value.panelState === undefined) return '面板配置格式无效'
   return ''
 }
 

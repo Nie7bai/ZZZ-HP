@@ -149,14 +149,14 @@ try {
   page = mountVueSetup(pageUrl, {
     plugins: [pinia], imports: pageImports,
     expose: ['onCatalogItemsDeleted', 'saveHistoryEntry', 'overwriteHistoryEntry', 'catalogSnapshot', 'refreshCatalogSnapshot',
-      'restoreWorkingState', 'loadHistoryEntry', 'resetPageSchemeConfig', 'hits', 'captureWorkingDraft',
+      'restoreWorkingState', 'loadHistoryEntry', 'resetPageSchemeConfig', 'hits', 'captureWorkingDraft', 'extraGains',
       'captureSchemeEntry', 'persistWorkingDraftNow', 'panelCalcSectionRef', 'draftSaveWarning', 'activeHistoryId', 'hasUnsavedChanges', 'discardWorkspaceChanges',
       'retryPersistWorkingDraft','historySectionRef','activeSlot','notifyWorkspaceLeave','prepareTheory'],
   })
   const model = page.vm
   let panel = entry.panelState
   model.panelCalcSectionRef = {
-    getSnapshot: () => panel, beginRestore() {}, endRestore() {}, loadSnapshot(value) { panel = value },
+    getExternalPanelSnapshot: () => panel.externalPanel ?? {}, beginRestore() {}, endRestore() {}, loadSnapshot(value) { panel = value },
   }
   await nextTick()
   await model.restoreWorkingState()
@@ -166,7 +166,7 @@ try {
     assert.ok(result.ok, result.message)
     check('同号切换按本方案计算并显示备注 ' + mult, [model.hits[0]?.skill.baseMult, store.findSkill(id).note], [mult, note])
   }
-  panel = { ...panel, extraGains: [{ effects: [{ skillTargets: [{ kind: 'skill', skillId: id }] }] }] }
+  model.extraGains = [{ effects: [{ skillTargets: [{ kind: 'skill', skillId: id }] }] }]
   const captured = model.captureSchemeEntry({ id: '', name: '副本', folder: '', order: 0 })
   for (const snapshot of [captured, model.captureWorkingDraft()]) {
     check('采集草稿和命名方案时补入增益来源', snapshot.panelState.extraGains[0].effects[0].skillTargets[0].skillSource, 'custom')
@@ -388,7 +388,7 @@ try {
   editing(300)
   assert.ok((await model.overwriteHistoryEntry(savedId)).ok)
   assert.equal((await readSavedSkill()).baseMult,300)
-  panel={...panel,extraGains:[{effects:[{effectTemplate:'bad-template'}]}]}
+  model.extraGains=[{effects:[{effectTemplate:'bad-template'}]}]
   await model.persistWorkingDraftNow()
   const select=storage.selectSchemeV4
   storage.selectSchemeV4=async()=>{throw Error('selection failed')}
@@ -396,7 +396,7 @@ try {
     assert.equal((await model.loadHistoryEntry(secondId)).ok,false)
     check('AE1 失败后禁止乙正文挂到甲',model.activeHistoryId===savedId && model.hits[0]?.skill.baseMult===900,false)
   }finally{storage.selectSchemeV4=select}
-  panel=entry.panelState
+  model.extraGains=[]
   await model.loadHistoryEntry(savedId)
   editing(430)
   await model.persistWorkingDraftNow()
@@ -441,11 +441,11 @@ try {
     await model.restoreWorkingState()
     check('AE14 解绑状态重开后仍可说明原因', reopened.detached, true)
   } finally {IDBObjectStore.prototype.put=put}
-  panel={...panel,extraGains:[{effects:[{effectTemplate:'bad-template'}]}]}
+  model.extraGains=[{effects:[{effectTemplate:'bad-template'}]}]
   await model.persistWorkingDraftNow()
   const reset=await model.resetPageSchemeConfig().catch(()=>null)
   check('N4 无法捕获原编辑仍可清空',reset?.ok,true)
-  panel=entry.panelState
+  model.extraGains=[]
   const applyPanel = model.panelCalcSectionRef.loadSnapshot
   model.panelCalcSectionRef.loadSnapshot = () => {throw Error('panel replay failed')}
   const broken = await model.resetPageSchemeConfig()

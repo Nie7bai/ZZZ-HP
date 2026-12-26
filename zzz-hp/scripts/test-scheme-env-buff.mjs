@@ -78,7 +78,7 @@ const saveEntry = /async function saveHistoryEntry\([\s\S]*?\n}\r?\n/.exec(page)
 const overwriteEntry = /async function overwriteHistoryEntry\([\s\S]*?\n}\r?\n/.exec(page)?.[0]
 assert.ok(entryCapture?.includes('...captureSchemeEnvironmentState(),') &&
   saveEntry?.includes('captureSchemeEntry(') && overwriteEntry?.includes('captureSchemeEntry('))
-assert.match(page, /applySchemeEnvironmentBuffChecks\(\s*multiSlotBuffSelection,\s*entry\.envBuffChecks,\s*activeEnvironmentBuffs\.value/)
+// 页面应用、重开和改回原值由 test-workspace-draft-recovery.mjs 的环境勾选用例实际验证。
 assert.ok(page.includes('const envModeCatalogLoaded =') && page.includes('envModeCatalogLoaded &&') &&
   page.includes('!envPhaseOptions.value.some((option) => option.id === entry.envBuffPhaseId)'))
 assert.ok(page.includes('if (envSchemeNotice.value) return envSchemeNotice.value'))

@@ -14,7 +14,7 @@ import type {
   SkillCalcContext,
   WengineBuffDoc,
 } from '@/types/calculator'
-import type { DamageCalcPanelSnapshot, DamageCalcSchemePanelSnapshot, FlowBuffOverride } from '@/types/damageCalcHistory'
+import type { DamageCalcPanelSnapshot, FlowBuffOverride } from '@/types/damageCalcHistory'
 import { createDefaultExternalPanel, createEmptyAffixCounts, createEmptyAffixDriveDiscMainStats, fillPanelStatsDefaults, type AffixCounts, type AffixDriveDiscMainStats, type PanelCalcMode, type PanelStats } from '@/types/calculatorPanel'
 import {
   panelOfSource,
@@ -35,9 +35,6 @@ import {
   type DamageEnemyInput,
 } from '@/utils/enemyResistance'
 import type { ResolvedHit } from '@/utils/resolvedHit'
-
-import { serializeExtraGains } from '@/utils/extraBuffCalc'
-
 
 const MB_PROFESSION = '命破'
 const FENGYU_PROFESSION = '锋御'
@@ -500,13 +497,8 @@ const teamWengineNotes = computed(() =>
     .filter((item): item is NonNullable<typeof item> => item !== null),
 )
 
-function getSnapshot(): DamageCalcPanelSnapshot {
-  return {
-    externalPanel: { ...externalPanel },
-    // 只做完整深拷贝：不归一化、不清零、不丢弃（Spec §3.2 第 4 项）
-    extraGains: serializeExtraGains(extraGains.value),
-    enemyInput: { ...enemyInput.value },
-  }
+function getExternalPanelSnapshot(): PanelStats {
+  return { ...externalPanel }
 }
 
 /** 本次加载被丢弃的额外 Buff 条数（0 = 不提示；Spec §6 第 6、8 项） */
@@ -517,15 +509,13 @@ function dismissExtraGainsNotice() {
 }
 
 function loadSnapshot(
-  snapshot: DamageCalcPanelSnapshot | DamageCalcSchemePanelSnapshot,
+  snapshot: Pick<DamageCalcPanelSnapshot, 'externalPanel'>,
   options: { isRestoreReplay: boolean; discardedCount: number },
 ) {
   Object.assign(externalPanel, createDefaultExternalPanel(), snapshot.externalPanel)
   loadAffixFromCurrentSlot()
   // 装载与重放消费工作区同一份面板，提示只在首次装载时更新。
-  extraGains.value = serializeExtraGains(snapshot.extraGains ?? [])
   if (!options.isRestoreReplay) extraGainsDiscardedCount.value = options.discardedCount
-  Object.assign(enemyInput.value, snapshot.enemyInput)
 }
 
 /** 导入草稿等场景：用指定局外 + 当前增益上下文实时算局内 */
@@ -551,7 +541,7 @@ defineExpose({
     const hit = props.hits?.find((item) => item.id === hitId)
     return hit ? props.flowCalculationRuntime?.getHitDetail(hit) ?? null : null
   },
-  getSnapshot,
+  getExternalPanelSnapshot,
   loadSnapshot,
   beginRestore,
   endRestore,
