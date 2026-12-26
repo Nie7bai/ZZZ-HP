@@ -9,7 +9,7 @@ import { defaultDirectSkillType } from '@shared/skillDefinition.js'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import SkillIntrinsicMultipliersFields from '@/components/calculator/SkillIntrinsicMultipliersFields.vue'
-import { presetGroupIssue } from '@shared/presetSkillGroup.js'
+import SkillDefinitionForm from '@/components/calculator/SkillDefinitionForm.vue'
 import AgentFuzzySelect from '@/components/admin/calculator/AgentFuzzySelect.vue'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import { useMaskClose } from '@/composables/useMaskClose'
@@ -30,7 +30,7 @@ import { PUBLIC_ANOMALY_ELEMENTS } from '@/utils/publicAnomalySkills'
 import { AGENT_ELEMENTS } from '@/constants/agentElements'
 import { skillNeedsDualAgents } from '@/utils/resolvedHit'
 
-import { sortSkillGroupMembers } from '@/utils/skillGroup'
+import { isCustomSkillGroup, sortSkillGroupMembers } from '@/utils/skillGroup'
 import { SKILL_TYPE_OPTIONS } from '@/utils/skillTypes'
 import { SKILL_MULTIPLIER_MODE_LABELS, skillEventMultiplierSource } from '@/utils/skillMultiplierDisplay'
 import { SKILL_TALENT_LEVEL_KEYS, SKILL_TALENT_LEVEL_LABELS } from '@/utils/skillTalentLevels'
@@ -44,7 +44,11 @@ import {
 } from '@shared/skillDefinition.js'
 
 const store = useCalculatorBuffStore()
-const { agents, presetSkills, presetSkillGroups, localArchiveStatus, localArchiveError } = storeToRefs(store)
+const { agents, presetSkills, localArchiveStatus, localArchiveError } = storeToRefs(store)
+const presetSkillGroups = computed(() =>
+  store.skillGroups.filter((item) => !isCustomSkillGroup(item)),
+)
+
 onMounted(() => {
   // 管理端独立于计算页启动；自建目录尚未 ready 时接 P4A1 的统一初始化入口。
   if (store.localArchiveStatus === 'waiting') void store.initializeLocalArchive()
@@ -225,9 +229,37 @@ const vShowDialog = {
 
 const memberModalOpen = ref(false)
 const memberLibraryQuery = ref('')
+const privateSkillFormOpen = ref(false)
+const privateSkillPrerequisite = computed(() => {
+  if (!groupForm.value.agentId) return '选择角色并保存技能组后，可在组内新建招式。'
+  if (!selectedId.value) return '保存技能组后，可在组内新建招式。'
+  return ''
+})
+const privateSkillDraft = ref({
+  name: '',
+  damageType: 'normal' as SkillDamageType,
+  skillTypes: ['basic'] as SkillTypeId[],
+  intrinsicMultipliers: undefined as SkillIntrinsicMultipliers | undefined,
+  baseMult: 0 as number | '',
+  multiplierMode: 'event' as SkillMultiplierMode,
+  multiplierCorrectionPercent: 100 as number | '',
+  isPolarDisorder: false,
+  settlementMult: 0,
+  note: '',
+})
+
+// 遮罩点击关闭：只有「按下 + 松开都在遮罩上」才关，拖选文字出界松手不误关。
+// 本组件有两个遮罩弹窗，各用一个独立实例，按下态不会互相串。
 const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
   memberModalOpen.value = false
 })
+const {
+  onMaskPointerDown: onPrivateSkillFormMaskPointerDown,
+  onMaskClick: onPrivateSkillFormMaskClick,
+} = useMaskClose(() => {
+  if (!busyPrivate.value) privateSkillFormOpen.value = false
+})
+
 function filterSkills(agent: string, query: string) {
   const q = query.trim().toLowerCase()
   return [...presetSkills.value]
@@ -289,7 +321,8 @@ const groupMemberSkillIds = computed(
 
 const groupSelectableSkills = computed(() => {
   const agentId = groupForm.value.agentId
-  let list = store.skillsSelectableForGroup(agentId)
+  const groupId = selectedId.value || groupForm.value.id || '__new__'
+  let list = store.skillsSelectableForGroup(agentId, groupId)
   const q = memberLibraryQuery.value.trim().toLowerCase()
   if (q) {
     list = list.filter(
@@ -365,6 +398,7 @@ const pickerSearch = ref<HTMLInputElement>()
 const filterAgents = computed(() => [{ id: '__common__', name: '公共' }, ...agents.value])
 const catalog = computed(() => catalogSections(sortedList.value, store.findSkill))
 const confirmation = ref<{ text: string; destructive: boolean; done: (accepted: boolean) => void }>()
+const busyPrivate = ref(false)
 const formState = computed(() => JSON.stringify(libraryTab.value === 'skills'
   ? [form.value, chosenCreationSource.value, draftRelationMode.value]
   : groupForm.value))
@@ -383,7 +417,7 @@ function confirmAction(text: string, destructive = true): Promise<boolean> {
 }
 
 async function changeDraft(action: () => void) {
-  if (saving.value) return
+  if (saving.value || busyPrivate.value) return
   if (dirty.value && !await confirmAction('当前编辑尚未保存，继续将放弃这些改动。', false)) return
   action()
 }
@@ -515,7 +549,7 @@ function revealNewMember() {
   })
 }
 function stepCount(member: SkillGroupMember, delta: number) {
-  member.count = Math.max(1, (Number(member.count) || 0) + delta)
+  member.count = Math.max(0, (Number(member.count) || 0) + delta)
 }
 
 function resetForm() {
@@ -599,9 +633,7 @@ function selectGroup(item: SkillGroup) {
     agentId: item.agentId,
     name: item.name,
     note: item.note ?? '',
-    members: presetGroupIssue(item, store.findSkill, item.agentId)
-      ? item.members.map(member => ({ ...member }))
-      : sortSkillGroupMembers(item.members.map(member => ({ ...member }))),
+    members: sortSkillGroupMembers(item.members.map((m) => ({ ...m }))),
   }
   cleanState.value = formState.value
   if (memberScroll.value) memberScroll.value.scrollTop = 0
@@ -669,10 +701,94 @@ function addMemberSkill(skill: Skill) {
   revealNewMember()
 }
 
-const groupIssue = computed(() => presetGroupIssue(
-  groupForm.value, store.findSkill, groupForm.value.agentId,
-  agents.value.find(agent => agent.id === groupForm.value.agentId)?.element,
-))
+function createPrivateSkillInGroup() {
+  if (privateSkillPrerequisite.value) return
+  error.value = ''
+  privateSkillDraft.value = {
+    name: '',
+    damageType: defaultDirectSkillType(agents.value.find(agent => agent.id === groupForm.value.agentId)?.profession),
+    skillTypes: ['basic'],
+    intrinsicMultipliers: undefined,
+    baseMult: 0,
+    multiplierMode: 'event',
+    multiplierCorrectionPercent: 100,
+    isPolarDisorder: false,
+    settlementMult: 0,
+    note: '',
+  }
+  privateSkillFormOpen.value = true
+}
+
+async function savePrivateSkillInGroup() {
+  const name = privateSkillDraft.value.name.trim()
+  if (!name) {
+    error.value = '请填写招式名称'
+    return
+  }
+  if (!groupForm.value.agentId || !selectedId.value || busyPrivate.value) return
+  busyPrivate.value = true
+  try {
+    const draft = privateSkillDraft.value
+    const anomaly = skillNeedsDualAgents(draft.damageType)
+    const settings = normalizeSkillMultiplierDefinition({
+      damageType: draft.damageType,
+      baseMult: draft.baseMult === '' ? undefined : draft.baseMult,
+      multiplierMode: draft.multiplierMode,
+      multiplierCorrectionPercent: draft.multiplierCorrectionPercent === '' ? undefined : draft.multiplierCorrectionPercent,
+      isPolarDisorder: draft.isPolarDisorder,
+    })
+    const saved = await store.upsertPresetSkillDoc({
+      id: '',
+      agentId: groupForm.value.agentId,
+      name,
+      source: 'preset',
+      damageType: privateSkillDraft.value.damageType,
+      skillTypes: anomaly ? [] : [...privateSkillDraft.value.skillTypes],
+      intrinsicMultipliers: normalizeIntrinsicMultipliers(privateSkillDraft.value.intrinsicMultipliers),
+      ...settings,
+      multiplierCorrectionPercent: draft.multiplierCorrectionPercent === '' ? undefined : settings.multiplierCorrectionPercent,
+      settlementMult: Number(privateSkillDraft.value.settlementMult) || 0,
+      element: agents.value.find((a) => a.id === groupForm.value.agentId)?.element ?? '',
+      ownerGroupId: selectedId.value,
+      note: privateSkillDraft.value.note.trim() || undefined,
+    })
+    groupForm.value.members = [
+      ...groupForm.value.members,
+      {
+        skillId: saved.id,
+        order: groupForm.value.members.length,
+        count: 1,
+        includeInFlow: true,
+      },
+    ]
+    privateSkillFormOpen.value = false
+    error.value = ''
+    revealNewMember()
+    message.value = `已创建组内招式「${saved.name}」`
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '创建组内招式失败'
+  } finally {
+    busyPrivate.value = false
+  }
+}
+
+async function deletePrivateMemberSkill(skillId: string) {
+  const skill = presetSkills.value.find((item) => item.id === skillId)
+  if (!skill?.ownerGroupId || skill.ownerGroupId !== selectedId.value) return
+  if (!await confirmAction(`确认删除组内招式「${skill.name}」？定义会一并删除。`)) return
+  saving.value = true
+  try {
+    await store.removePresetSkillDoc(skillId)
+    groupForm.value.members = groupForm.value.members
+      .filter((item) => item.skillId !== skillId)
+      .map((item, i) => ({ ...item, order: i }))
+    message.value = `已删除「${skill.name}」`
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '删除失败'
+  } finally {
+    saving.value = false
+  }
+}
 
 function memberIsPrivate(skillId: string) {
   const skill = store.findSkillRecord(skillId)
@@ -767,10 +883,6 @@ async function saveGroup() {
     error.value = '技能组名称为必填项'
     return
   }
-  if (groupIssue.value) {
-    error.value = groupIssue.value
-    return
-  }
   saving.value = true
   try {
     const saved = await store.upsertPresetSkillGroupDoc({
@@ -778,7 +890,14 @@ async function saveGroup() {
       agentId: groupForm.value.agentId,
       name,
       note: groupForm.value.note,
-      members: groupForm.value.members.map((member, order) => ({ ...member, order })),
+      members: sortSkillGroupMembers(
+        groupForm.value.members.map((m, i) => ({
+          ...m,
+          order: i,
+          count: Math.max(0, Number(m.count) || 0),
+          includeInFlow: true,
+        })),
+      ),
     })
     selectedId.value = saved.id
     groupForm.value.id = saved.id
@@ -795,12 +914,17 @@ async function saveGroup() {
 async function removeItem() {
   if (!selectedId.value || saving.value) return
   if (libraryTab.value === 'groups') {
-    if (!await confirmAction(`确认删除技能组「${groupForm.value.name || selectedId.value}」？历史私有招式将保留。`))
+    if (!await confirmAction(`确认删除技能组「${groupForm.value.name || selectedId.value}」？组内私有招式也会删除。`))
       return
     saving.value = true
     try {
       // 管理端只维护预设；若误选到自建组，改走本机删除
-      await store.removePresetSkillGroupDoc(selectedId.value)
+      const existing = store.findSkillGroup(selectedId.value)
+      if (existing && isCustomSkillGroup(existing)) {
+        await store.removeCustomSkillGroupDoc(selectedId.value)
+      } else {
+        await store.removePresetSkillGroupDoc(selectedId.value)
+      }
       resetGroupForm()
       message.value = '已删除技能组'
     } catch (err) {
@@ -830,7 +954,7 @@ async function removeItem() {
 }
 
 async function saveCurrent() {
-  if (saving.value) return
+  if (saving.value || busyPrivate.value) return
   if (libraryTab.value === 'groups') return saveGroup()
   return saveItem()
 }
@@ -1174,6 +1298,8 @@ defineExpose({
               <strong>{{ skill.name }}</strong>
               <small>{{ skill.ownerGroupId ? '组内私有' : agentName(skill.agentId) }} · {{ damageTypeLabel(skill.damageType) }}{{ skill.element ? ' · ' + skill.element : '' }}{{ skill.note ? ' · ' + skill.note : '' }}</small>
             </div>
+            <button v-if="memberIsPrivate(skill.id)" type="button" class="text-action warn" :disabled="saving"
+              title="删除组内私有招式及其定义" @click="deletePrivateMemberSkill(skill.id)">删除定义</button>
             <button type="button" class="primary-btn" :disabled="saving" @click="addMemberSkill(skill)">
               {{ groupMemberSkillIds.has(skill.id) ? '＋ 再加' : '＋ 加入' }}
             </button>
@@ -1187,10 +1313,12 @@ defineExpose({
           <ArcadeIcon name="flow" />
           <h2 :title="groupForm.name">{{ groupForm.name || '新建技能组' }}</h2>
           <button type="button" class="dark-action" :disabled="saving" @click="editGroupInfo">组资料</button>
+          <button type="button" class="dark-action" :disabled="!!privateSkillPrerequisite || saving"
+            :title="privateSkillPrerequisite" @click="createPrivateSkillInGroup">组内新建</button>
         </header>
         <div class="order-tools">
           <strong>{{ agentName(groupForm.agentId) }} · {{ groupForm.members.length }} 段</strong>
-          <span :title="groupIssue || store.presetSkillGroupsError || groupForm.note">{{ groupIssue || store.presetSkillGroupsError || groupForm.note || '按以下顺序展开' }}</span>
+          <span :title="privateSkillPrerequisite || groupForm.note">{{ privateSkillPrerequisite || groupForm.note || '按以下顺序展开' }}</span>
           <button type="button" class="primary-btn mobile-only" @click="showPool = true">＋ 加入招式</button>
         </div>
         <ol ref="memberScroll" class="skill-scroll">
@@ -1205,8 +1333,8 @@ defineExpose({
             </div>
             <div class="member-actions">
               <div class="skill-stepper">
-                <button type="button" aria-label="减少次数" :disabled="member.count <= 1 || saving" @click="stepCount(member, -1)">−</button>
-                <input v-model.number="member.count" :aria-label="'第' + (index + 1) + '段次数'" type="number" min="1" step="1" :disabled="saving" />
+                <button type="button" aria-label="减少次数" :disabled="!member.count || saving" @click="stepCount(member, -1)">−</button>
+                <input v-model.number="member.count" :aria-label="'第' + (index + 1) + '段次数'" type="number" min="0" step="1" :disabled="saving" />
                 <button type="button" aria-label="增加次数" :disabled="saving" @click="stepCount(member, 1)">＋</button>
               </div>
               <button type="button" aria-label="上移" title="上移" :disabled="index === 0 || saving" @click="moveMember(index, -1)">
@@ -1299,7 +1427,24 @@ defineExpose({
       </form>
     </AdminWorkDialog>
 
-
+    <dialog v-if="privateSkillFormOpen" v-show-dialog class="admin-work-dialog private-skill"
+      aria-label="组内新建招式" @cancel.prevent="!busyPrivate && (privateSkillFormOpen = false)"
+      @pointerdown="onPrivateSkillFormMaskPointerDown" @click="onPrivateSkillFormMaskClick">
+      <section>
+        <header class="admin-card-title">
+          <ArcadeIcon name="plus" />组内新建招式
+          <button type="button" aria-label="关闭" :disabled="busyPrivate" @click="privateSkillFormOpen = false"><ArcadeIcon name="x" /></button>
+        </header>
+        <div class="admin-dialog-body" :inert="busyPrivate">
+          <SkillDefinitionForm v-model="privateSkillDraft" appearance="light" />
+        </div>
+        <footer class="skill-foot">
+          <span class="skill-feedback" :class="{ warn: error }" role="status">{{ error || '立即保存为本组私有招式，组内顺序另行保存。' }}</span>
+          <button type="button" class="secondary-btn" :disabled="busyPrivate" @click="privateSkillFormOpen = false">取消</button>
+          <button type="button" class="primary-btn" :disabled="busyPrivate" @click="savePrivateSkillInGroup">保存并加入组</button>
+        </footer>
+      </section>
+    </dialog>
 
     <AdminWorkDialog v-if="levelsOpen" title="16 级倍率对照" class="skill-level-dialog" @close="levelsOpen = false">
       <div class="level-table">

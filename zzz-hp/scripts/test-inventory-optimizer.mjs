@@ -209,7 +209,8 @@ assert.equal(JSON.stringify(ctx.teamSlots), before)
 applyDiscTeam(ctx, panels, top.assignments, request.sync)
 const entry = {
   id: 'joint', name: 'test', savedAt: 123, teamSlots: ctx.teamSlots, panelState: {}, slotPanels: panels,
-  slots: [{ flow: f.hits.map(hit => ({ id: hit.id, skillId: f.skill.id, skillSource: 'preset', count: hit.count, ownerAgentId: 'owner' })) }],
+  slots: [{ prepared: [{ id: 'p', skillId: f.skill.id, skillSource: 'preset' }],
+    flow: f.hits.map(hit => ({ id: hit.id, preparedId: 'p', count: hit.count, ownerAgentId: 'owner' })) }],
 }
 const pack = buildDamageCalcHistoryPack({
   store: { schemes: { [entry.id]: entry }, dirs: {} }, currentSchemeId: entry.id, customSkills: [], customGroups: [],

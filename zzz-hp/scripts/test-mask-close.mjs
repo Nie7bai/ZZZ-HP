@@ -215,7 +215,7 @@ const requiredMasks = new Set([
   'AdminBuffEditModal', 'AdminConfirmDialog', 'AdminDeductionVisualPanel', 'AdminMonsterEditModal',
   'AdminBuffSkillTargets', 'AdminNanokaBuffPanel', 'AdminSkillLibraryPanel',
   'AdminDeductionVisualPanel:NewPeriod', 'AdminDeductionVisualPanel:RenamePeriod',
-  'AdminNanokaBuffPanel:Rules', 'AdminNanokaBuffPanel:Empty',
+  'AdminNanokaBuffPanel:Rules', 'AdminNanokaBuffPanel:Empty', 'AdminSkillLibraryPanel:PrivateSkillForm',
   'DeductionDetailPanel', 'DefenseDetailPanel', 'BannerDetailModal', 'BossPickerModal', 'PhasePickerModal',
   'AffixLibraryModal', 'AttributePicker', 'BuffEffectPickerModal', 'DamageCalcHistorySection',
   'EnemyBossPickerModal', 'EquipPickerModal', 'ExtraBuffGainModal', 'FlowBuffTableModal',

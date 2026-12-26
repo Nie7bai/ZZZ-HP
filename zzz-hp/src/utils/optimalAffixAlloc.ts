@@ -58,6 +58,7 @@ import {
   resolveEventElement,
   getHitSkipReason,
   skillNeedsDualAgents,
+  applyHitPanelMods,
   resolveHitSkillMultiplierSource,
   type ResolvedHit,
 } from '@/utils/resolvedHit'
@@ -1475,7 +1476,10 @@ export function evaluateOptimalEventDetail(
   )
   const zoneMultResolved = splitSkillZoneMultOverrides(damageType, hit.multOverrides)
   const panelOverrides = zoneMultResolved.panelOverrides
-  const evtFinalPanel = applyEventMultOverrides(evtBreakdown.finalPanel, panelOverrides)
+  const evtFinalPanel = applyHitPanelMods(
+    applyEventMultOverrides(evtBreakdown.finalPanel, panelOverrides),
+    hit.panelMods,
+  )
 
   const evtPierce = computePiercePower(
     evtFinalPanel.hp,
@@ -1903,7 +1907,7 @@ export function evaluateOptimalEventDetail(
       ? {
           zoneContributions: ownerView ? collectZoneContributions(eventRecords.effectRecords, ownerView.viewKey, ownerSlotIndex) : {},
           dmgBonusSources: damageBonusSources(ctx.panelContext, viewSnapshots!, eventRecords.damageInputUsages,
-            eventRecords.effectRecords, evtPowerElement),
+            eventRecords.effectRecords, evtPowerElement, hit.panelMods?.dmgBonus, ownerSlotIndex),
           effectRecords: eventRecords.effectRecords,
           panelStageTraces: eventRecords.panelStageTraces,
           damageInputUsages: eventRecords.damageInputUsages,

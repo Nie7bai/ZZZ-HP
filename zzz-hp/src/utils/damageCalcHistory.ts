@@ -434,12 +434,14 @@ function resolveImportedLoadedId(store: SchemeStore, requested?: string | null):
 function isolatedFlowWarnings(entries: DamageCalcHistoryEntry[]) {
   const warnings: string[] = []
   for (const entry of entries) {
-    for (const [index, items] of (entry.preparation ?? []).entries()) {
-      for (const item of items) if (item.unboundReason) {
-        warnings.push(`方案「${entry.name}」槽位 ${index+1} 的备用项 ${item.id} 未绑定，须重选。${item.unboundReason}`)
+    for (const variant of entry.flowVariants?.variants ?? [{kind:'editable' as const, slots:entry.slots ?? [], name:'流程 1'}]) {
+      if (variant.kind === 'editable') {
+        for (const [index, slot] of variant.slots.entries()) {
+          for (const item of slot.prepared ?? []) if (item.unboundReason) {
+            warnings.push(`方案「${entry.name}」流程「${variant.name}」槽位 ${index+1} 的备用项 ${item.id} 未绑定，须重选。${item.unboundReason}`)
+          }
+        }
       }
-    }
-    for (const variant of entry.flowVariants?.variants ?? []) {
       if (variant.kind !== 'isolated') continue
       const reason = variant.reason || '原因未知，请导出原文核对'
       warnings.push(`方案「${schemePath(entry.folder, entry.name)}」的流程「${variant.name}」已隔离。${reason}`)
@@ -929,7 +931,6 @@ function packExpectedVersions(
 }
 
 export interface DamageCalcHistoryStorageImportOptions extends ImportDamageCalcHistoryOptions {
-  transformBatch?: (changes: CalculatorV4BatchCommitInput) => CalculatorV4BatchCommitInput
   /** 测试或隔离环境用的独立存储；缺省用共享实例 */
   storage?: CalculatorStorage
   /** 页面冲突后按用户看到的版本明确重试 */
@@ -1029,9 +1030,9 @@ function verifyMappedDependencies(entry: DamageCalcHistoryEntry, directory: Retu
   for (const [index, report] of checked.reports.entries()) {
     if (entry.flowVariants?.variants[index]?.kind === 'isolated') continue
     if (report.reason) return report.reason
-  }
-  for (const ref of checked.spare) {
-    if (!ref.item.unboundReason) return ref.where + ' ' + ref.reason
+    for (const ref of report.spare) {
+      if (ref.reason && !ref.item.unboundReason) return ref.where + ' ' + ref.reason
+    }
   }
   return ''
 }
@@ -1150,8 +1151,7 @@ async function runSchemeImport(
     const prepared = prepareIncomingMerge(parsed, parsed.skillMerge, snapshot, presetGroupIds)
     if ('error' in prepared) return prepared.error
     if (preview) return prepared.report
-    const batch = buildMergedV4BatchInput(prepared, snapshot, quarantine)
-    const changes = options.transformBatch?.(batch) ?? batch
+    const changes = buildMergedV4BatchInput(prepared, snapshot, quarantine)
     const previousStoreRevision = snapshot.storeRevision
     const committedStoreRevision = v4BatchHasMutations(changes)
       ? (await storage.commitSchemeIdentityBatchV4({
@@ -1225,7 +1225,7 @@ async function runSchemeImport(
     changes.customGroups = customCatalogChangeSet(snapshot.customGroups, prepared.groups)
   }
   const committed = await storage.commitSchemeIdentityBatchV4({
-    ...(options.transformBatch?.(changes) ?? changes),
+    ...changes,
     presetSkills: options.presetSkills,
     expected: packExpectedVersions(snapshot, options.expected, 'replace'),
   })

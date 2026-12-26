@@ -1,3 +1,4 @@
+import { ordinaryFlowSlots } from '@shared/skillFlowArchive.js'
 import { collectRecoveryDependencies, schemeStructureIssue } from '@shared/schemeValidation.js'
 import { inspectStoredFlows } from './skillFlowVariants'
 import type { DamageCalcHistoryEntry } from '@/types/damageCalcHistory'
@@ -35,7 +36,9 @@ export function isUsableScheme(value: unknown): value is DamageCalcHistoryEntry 
 export function schemeQuarantineReason(value: unknown): SchemeQuarantineReason | null {
   if (!isUsableScheme(value)) return 'invalid-record'
   const { slots, flowVariants, ...scheme } = inspectStoredFlows(value)
-  const flows = flowVariants?.variants.filter(row => row.kind === 'editable') ?? slots
+  // 退役条件检查只扫描会被使用的正文，不读取旧准备项内仅供追溯的字段。
+  const flows = flowVariants?.variants.map(row => row.kind === 'editable'
+    ? { ...row, slots: ordinaryFlowSlots(row.slots) } : row) ?? ordinaryFlowSlots(slots)
   return containsRetiredSkillData([scheme, flows]) ? 'retired-skill-data' : null
 }
 

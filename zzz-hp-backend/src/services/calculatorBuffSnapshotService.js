@@ -1,8 +1,8 @@
 import pool from '../config/db.js'
 import { listCalculatorBuffs, upsertAgent, upsertBangboo, upsertDriveDisc, upsertWengine } from './calculatorBuffService.js'
 import { listDamageEventModes, upsertDamageEventMode } from './damageEventModeService.js'
-import { ensureSkillLibrarySchema, importSkillSnapshotBatch, listSkills } from './skillLibraryService.js'
-import { listSkillGroups, assertSkillGroupSnapshot, withGroupTransaction, importSkillGroupSnapshotBatch } from './skillGroupService.js'
+import { importSkillSnapshotBatch, listSkills } from './skillLibraryService.js'
+import { listSkillGroups, upsertSkillGroup } from './skillGroupService.js'
 import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 import { assertCurrentCalculatorSnapshot } from '../utils/calculatorConfigSnapshot.js'
 import {
@@ -18,7 +18,7 @@ const SNAPSHOT_SECTIONS = {
   bangboos: ['bangboo', upsertBangboo],
   driveDiscs: ['drive_disc', upsertDriveDisc],
   damageEventModes: ['calculator_damage_event_modes', upsertDamageEventMode],
-  skillGroups: ['calculator_skill_groups', null],
+  skillGroups: ['calculator_skill_groups', upsertSkillGroup],
 }
 const SNAPSHOT_KEYS = [...Object.keys(SNAPSHOT_SECTIONS), 'skills']
 
@@ -266,21 +266,12 @@ export async function importCalculatorBuffSnapshot(raw) {
     skillGroups: emptyTypeResult(),
     affixPresets: emptyTypeResult(),
   }
-  if (snapshot.skillGroups !== undefined) assertSkillGroupSnapshot(snapshot.skillGroups)
-  if (snapshot.skillGroups?.length && snapshot.skills?.length) await ensureSkillLibrarySchema({ seedPublic: false })
-  if (!snapshot.skillGroups?.length && Array.isArray(snapshot.skills)) {
+  if (Array.isArray(snapshot.skills)) {
     summary.skills = await importSkillSnapshotBatch(snapshot.skills)
   }
 
   for (const [key, [table, upsert]] of Object.entries(SNAPSHOT_SECTIONS)) {
     if (!Array.isArray(snapshot[key]) || !snapshot[key].length) continue
-    if (key === 'skillGroups') {
-      await withGroupTransaction(async connection => {
-        if (snapshot.skills?.length) summary.skills = await importSkillSnapshotBatch(snapshot.skills, { connection })
-        summary.skillGroups = await importSkillGroupSnapshotBatch(snapshot.skillGroups, connection)
-      })
-      continue
-    }
     // 仅查 ID，此处也用于覆盖带旧字段、无法正常加载的记录。
     let rows = []
     try {

@@ -109,13 +109,15 @@ async function retiredGroupSafety() {
     skillTypes: ['basic'], multiplierMode: 'fixed', baseMult: 100 }
   catalog.presetSkills = [skill, { ...skill, id: 'private', name: '私有招式', ownerGroupId: group.id }]
   const prep = { id: 'p', skillId: skill.id, skillSource:skill.source }
-  const hit = { id: 'r', skillId: 's', skillSource: 'preset', count: 1, ownerAgentId: 'alice', staggerPhase: 'normal', editorGroupId: 'g' }
-  assert.equal(catalog.removeCustomSkillGroupDoc, undefined)
+  const hit = { id: 'r', preparedId: 'p', count: 1, ownerAgentId: 'alice', staggerPhase: 'normal', editorGroupId: 'g' }
+  let calls = 0
+  catalog.removeCustomSkillGroupDoc = async () => { calls++ }
   const view = await mountCalculatorComponent('SkillFlowSection', {
     flowGeneration: 1, flowArchive: draftArchive('甲'), flowEditable: true,
     slots: [slot([prep], [hit]), slot(), slot()],
     teamSlots: [{ agentId: 'alice' }, { agentId: 'bob' }, { agentId: '' }],
     agents: [{ id: 'alice', name: '角色甲' }, { id: 'bob', name: '角色乙' }],
+    usedPreparedIds: [new Set(['p']), new Set(), new Set()],
     'onUpdate:slots': slots => { view.state.slots = slots },
   }, pinia, { 'flow-variants': ({ openFlow }) => node('button', { onClick: openFlow }, '切换流程') })
   try {
@@ -125,23 +127,23 @@ async function retiredGroupSafety() {
     assert.doesNotMatch(view.text(), /测试组 G|私有招式|新建技能组/)
     assert.match(view.text(), /普通招式/)
     await click(view, '.af-prepared .sf-card .danger')
-    assert.equal(view.state.slots[0].prepared.length, 0)
-    await click(view, '.add-prepared-btn')
+    assert.match(view.text(), /仍被流程引用/)
     assert.equal(view.state.slots[0].prepared.length, 1)
     await click(view, 'button', '切换流程')
     await click(view, 'button', '加入流程')
     const stale = button(view.host, 'button', '再加一条')
-    const next = [slot([{ ...prep, id: 'other' }], [{ ...hit, editorGroupId: undefined, count: 4 }]), slot(), slot()]
+    const next = [slot([{ ...prep, id: 'other' }], [{ ...hit, preparedId: 'other', count: 4 }]), slot(), slot()]
     await view.setProps({ flowGeneration: 2, slots: next })
     stale.click()
     await view.settle()
     assert.equal(view.state.slots[0].flow.length, 1)
     assert.equal(view.state.slots[0].flow[0].count, 4)
-    assert.equal(catalog.findSkillGroup, undefined)
+    assert.equal(calls, 0)
+    assert.ok(catalog.findSkillGroup(group.id))
     assert.equal(catalog.findSkill('private'),null)
     assert.equal(catalog.findSkillRecord('private').ownerGroupId, group.id)
     assert.ok(!catalog.skillsForAgent('alice').some(item => item.id === 'private'))
-    assert.ok(!catalog.skillsSelectableForGroup('alice').some(item => item.id === 'private'))
+    assert.ok(catalog.skillsSelectableForGroup('alice', group.id).some(item => item.id === 'private'))
     assert.equal((await storage.readCustomSkillsAndGroups()).customGroups[0].id, group.id)
   } finally {
     view.unmount()

@@ -4,7 +4,6 @@ import { getDefaultCalculatorStorage, type CalculatorStorage } from './calculato
 import { normalizeSkillForWrite } from './skillLibrary'
 import type { Skill } from '@/types/calculator'
 
-export const V6_DATABASE = 'zzz-hp-calculator-schemes-v6'
 const OLD_DATABASE = 'zzz-hp-calculator-storage'
 export const CALCULATOR_LEGACY_STORAGE_KEYS = {
   schemeStore: 'zzz-hp-damage-calc-history',
@@ -29,18 +28,10 @@ async function databaseInfo(factory: IDBFactory) {
 }
 
 // 不指定版本。探测与打开之间若旧库已被删除，终止创建事务。
-export async function readOriginalStores(factory: IDBFactory, selected?: string[], name = OLD_DATABASE) {
-  const request = factory.open(name)
+async function readOriginalStores(factory: IDBFactory, selected?: string[]) {
+  const request = factory.open(OLD_DATABASE)
   request.onupgradeneeded = () => request.transaction?.abort()
-  const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    let blocked = false
-    request.onblocked = () => {
-      blocked = true
-      reject(new Error('原库被占用，请关闭旧页面后重试'))
-    }
-    request.onsuccess = () => blocked ? request.result.close() : resolve(request.result)
-    request.onerror = () => reject(request.error)
-  })
+  const db = await requestResult(request)
   try {
     const names = Array.from(db.objectStoreNames).filter(name => !selected || selected.includes(name))
     if (!names.length) return { version: db.version, stores: {} }
@@ -59,7 +50,7 @@ export async function readOriginalStores(factory: IDBFactory, selected?: string[
   } finally { db.close() }
 }
 
-export function serializeOriginalArchive(payload: object) {
+function serializeOriginalArchive(payload: object) {
   // IndexedDB 保留显式 undefined，JSON 会省略对象键或把数组项改成 null。
   const undefinedPaths: string[][] = []
   const path: string[] = []
@@ -103,15 +94,11 @@ export async function exportOriginalArchive({ factory = globalThis.indexedDB, ge
 
 export async function downloadOriginalArchive() {
   const json = await exportOriginalArchive()
-  downloadArchiveJson(json, 'zzz-hp-originals')
-}
-
-export function downloadArchiveJson(json: string, prefix: string) {
   const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
   try {
     const link = document.createElement('a')
     link.href = url
-    link.download = prefix + '-' + Date.now() + '.json'
+    link.download = 'zzz-hp-originals-' + Date.now() + '.json'
     link.click()
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
@@ -188,13 +175,6 @@ export async function checkCalculatorStorage({
     }
   } catch (err) {
     notice = '旧档读取未完成，原件仍在原位置。' + String(err) + '。请在方案库取回原件或刷新重试。'
-  }
-  try {
-    if (typeof factory.databases === 'function' && (await factory.databases()).some(db => db.name === V6_DATABASE)) {
-      notice += ' 检测到 v6 方案库，尚未自动读取或导入。可在「方案库 → 更多」取回原件并升级。'
-    }
-  } catch (error) {
-    notice += ' 无法确认 v6 方案库状态，请在「方案库 → 更多」重试取回。' + String(error)
   }
   return { status: 'ready' as const, notice, legacySource }
 }

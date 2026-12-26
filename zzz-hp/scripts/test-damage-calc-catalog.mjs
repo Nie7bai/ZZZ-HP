@@ -95,10 +95,8 @@ function scheme(id, folder, order, over = {}) {
     selectedBangbooId: 'none',
     bangbooRefine: 1,
     panelCalcMode: 'optimal',
-    panelState: { externalPanel: {}, enemyInput: {}, extraGains: [
-      { id: 'gain', effects: [{ id: 'effect', skillTargets: [{ kind: 'skill', skillId: 'only-gain' }] }] },
-    ] },
-    slots: [{ flow: [{ id: 'f1', skillId: 'skill-a', skillSource: 'custom', count: 1 }] }],
+    panelState: { externalPanel: {}, enemyInput: {} },
+    slots: [{ prepared: [{ id: 'p1', skillId: 'skill-a', skillSource: 'custom' }], flow: [{ id: 'f1', preparedId: 'p1', count: 1 }] }],
     folder,
     order,
     ...over,
@@ -120,7 +118,7 @@ const seedStore = {
   },
 }
 
-const catalogSkills = [{ id: 'only-gain', source: 'custom', name: '增益目标', damageType: 'normal' }, { id: 'skill-a', source: 'custom', name: '招式', damageType: 'normal' }]
+const catalogSkills = [{ id: 'skill-a', source: 'custom', name: '招式', damageType: 'normal' }]
 
 async function seedCatalogSkills(storage) {
   await storage.commitSchemeIdentityBatchV4({
@@ -183,12 +181,11 @@ console.log('[1] 轻量目录快照与按 ID 读取范围')
   check('按 ID 读取正文只读一条记录', bodyReads === 1)
   check('按 ID 读到的正文完整', !!body?.entry.panelState && Array.isArray(body.entry.slots))
 
-  check('仅由增益引用时仍能定位方案', (await findSchemeSkillReferences('only-gain', storage)).length === 4)
   const references = await findSchemeSkillReferences('skill-a', storage)
-  check('引用查询按 flow[].skillId 命中四份方案', references.length === 4)
+  check('引用查询按 prepared[].skillId 命中四份方案', references.length === 4)
   check(
-    '引用查询返回方案与出招行',
-    references.some((item) => item.schemeId === ids.方案一 && item.referenceIds.includes('f1')),
+    '引用查询返回方案与准备条目',
+    references.some((item) => item.schemeId === ids.方案一 && item.preparedIds.includes('p1')),
   )
 }
 
@@ -518,8 +515,8 @@ console.log('[R4] v4 目录操作保留 UUID；只在真实删除时原子解绑
   const { id: _id, folder: _folder, name: _name, order: _order, ...body } = source.entry
   const draft = { ...body, loadedSchemeId: id, loadedSchemeRevision: source.schemeRevision, savedAt: 12345,
     flowVariants: { activeId: 'second', variants: [
-      { id: 'first', name: 'A', kind: 'editable', slots: [{ flow: [{ id: 'old-draft-row', skillId: 'fixture-skill', skillSource: 'preset', count: 7 }] }] },
-      { id: 'second', name: 'B', kind: 'editable', slots: [{ flow: [{ id: 'new-draft-row', skillId: 'fixture-skill', skillSource: 'preset', count: 84 }] }] },
+      { id: 'first', name: 'A', kind: 'editable', slots: [{ prepared: [], flow: [{ id: 'old-draft-row', preparedId: 'p', count: 7 }] }] },
+      { id: 'second', name: 'B', kind: 'editable', slots: [{ prepared: [], flow: [{ id: 'new-draft-row', preparedId: 'p', count: 84 }] }] },
     ] },
   }
   delete draft.slots

@@ -239,9 +239,7 @@ check('同组样本可以复用原行准备项', Boolean(srcPrepared))
       ...(index === 0 && stackId ? { stacksByEffectId: { [stackId]: 0 } } : {}) },
   }))
   const groupResult = resolveFlow({
-    slots: [{ flow: rows.map(({ preparedId: _id, ...row }) => ({
-      skillId: srcPrepared.skillId, skillSource: srcPrepared.skillSource, ...row,
-    })) }],
+    slots: [{ prepared: [srcPrepared], flow: rows }],
     teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId, rank: s.rank })),
     findSkill: (id) => skillById.get(id) ?? null,
     skillSubcategories: buffs.skillSubcategories,

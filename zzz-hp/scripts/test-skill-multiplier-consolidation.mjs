@@ -204,7 +204,7 @@ function evaluate(skill, options = {}) {
     id: 'test-prepared', skillId: skill.id, skillSource: 'preset', anomalyPowerAgentId: producerId, triggerAgentId: ownerId,
     ...(options.preparedBase !== undefined ? { extraMods: { baseMult: options.preparedBase } } : {}),
   }]
-  const current = { id: 'test-event', skillId: skill.id, skillSource: 'preset', anomalyPowerAgentId: producerId, triggerAgentId: ownerId, count: 1, staggerPhase: 'stagger' }
+  const current = { id: 'test-event', preparedId: 'test-prepared', count: 1, staggerPhase: 'stagger' }
   const previous = { ...current, id: 'previous-test-event' }
   if (options.disableProviderCorrection) {
     const item = collectAllBuffEffects(makePanelCtx({ teamSlots, agents, mainSlotIndex: 1, activeSlotPanels, extraGains }))
@@ -308,7 +308,7 @@ await check('K1 同一事件入口区分固定、等级成长与事件倍率', (
   assert.equal(evaluate(event, { ownerPanel: { directDmgMult: 160 } }).directDmgMultZone, 1.6)
 })
 
-await check('K1 固定为零、成长为零和空准备列表都保留倍率来源', () => {
+await check('K1 固定为零、成长为零和准备项抵消都保留倍率来源', () => {
   const fixedZero = withCurrentMultiplier(hugo, { multiplierMode: 'fixed', baseMult: 0 })
   const growthZero = withCurrentMultiplier(hugo, {
     multiplierMode: 'growth', multiplierTalentLevelKey: 'special',
@@ -317,7 +317,7 @@ await check('K1 固定为零、成长为零和空准备列表都保留倍率来�
   for (const [skill, preparedBase, source] of [
     [fixedZero, undefined, '固定倍率'],
     [growthZero, undefined, '技能等级 Lv.12'],
-    [{ ...fixedZero }, -250, '固定倍率'],
+    [{ ...fixedZero, baseMult: 250 }, -250, '招式倍率与准备项合计'],
   ]) {
     assert.equal(evaluate(skill, {
       preparedBase, ownerPanel: { directDmgMult: 125 }, compareAffix: true, compareMultiplierSource: true,
@@ -425,10 +425,10 @@ await check('K11 固定紊乱最终倍率乘入有效修正且不再受时间补
     assert.match(text, /合计倍率修正 30%/)
   } }).disorderZone, 2.4)
   assert.equal(evaluate(skill, { panelCorrection: 120, seconds: 8 }).disorderZone, 2.4)
-  assert.equal(evaluate({ ...skill, baseMult: 0 }, { panelCorrection: 120, seconds: 4, preparedBase: -800,
+  assert.equal(evaluate(skill, { panelCorrection: 120, seconds: 4, preparedBase: -800,
     checkDetail(calculation) {
       assert.deepEqual(describeEventSkillMultiplier(calculation), {
-        source: '固定最终倍率', effectivePercent: '0%', correctionPercent: '25%',
+        source: '招式倍率与准备项合计', effectivePercent: '0%', correctionPercent: '25%',
       })
       assert.equal(calculation.evaluation.result.skillMultiplierEvaluation.fixedFinalPercent, 0)
       assert.ok(!buildEventZoneDisplay(calculation).some(row => row.label === '异常持续时间'))
@@ -442,7 +442,7 @@ await check('K11 固定紊乱最终倍率乘入有效修正且不再受时间补
   }).disorderZone, 2.85)
 })
 
-await check('P3 准备列表混入旧字段时，出招仅使用招式自身倍率', () => {
+await check('P3 已有倍率再加准备项时，数值和详情记录实际合计来源', () => {
   const skill = withCurrentMultiplier(yanagi, {
     multiplierMode: 'fixed', baseMult: 800, multiplierCorrectionPercent: 25,
   })
@@ -450,12 +450,12 @@ await check('P3 准备列表混入旧字段时，出招仅使用招式自身倍�
     compareMultiplierSource: true,
     checkDetail(calculation) {
       assert.deepEqual(describeEventSkillMultiplier(calculation), {
-        source: '固定最终倍率', effectivePercent: '240%', correctionPercent: '25%',
+        source: '招式倍率与准备项合计', effectivePercent: '270%', correctionPercent: '25%',
       })
     },
   })
-  assert.equal(result.disorderZone, 2.4)
-  assert.deepEqual(result.skillMultiplierEvaluation, { source: 'fixed', fixedFinalPercent: 800 })
+  assert.equal(result.disorderZone, 2.7)
+  assert.deepEqual(result.skillMultiplierEvaluation, { source: 'prepared', fixedFinalPercent: 900 })
 })
 
 await check('P3 招式修正保留精度且只进入本次事件的倍率区', () => {
@@ -500,7 +500,7 @@ await check('P2B 现行字段、克隆版本与显式决算 0 经导入导出往
     intrinsicMultipliers: { settlementDmgMult: 0 },
   }
   const result = (await io.load(JSON.stringify({
-    type: 'zzz-hp-schemes', version:7, schemes: {}, customSkills: [incoming],
+    type: 'zzz-hp-schemes', version:6, schemes: {}, customSkills: [incoming],
   }), 'merge'))
   assert.deepEqual(result.errors, [])
   const [stored] = (await io.storage.readFullSnapshot()).customSkills
@@ -569,10 +569,10 @@ await check('P2B 合并按定义重写同 ID 引用并保留字段', async () =>
     id: `s:${name}`, folder: '', name, order: 0, savedAt: 1,
     teamSlots: [{ id: 'slot-0', agentId: 'p2b-agent' }],
     panelState: {},
-    slots: [{ flow: [{ id: `${name}-line`, skillId: skillId, skillSource: 'custom', count: 1 }] }],
+    slots: [{ prepared: [{ id: `${name}-prepared`, skillId,skillSource:'custom' }], flow: [{ id: `${name}-line`, preparedId: `${name}-prepared`, count: 1 }] }],
   })
   const result = (await io.load(JSON.stringify({
-    type: 'zzz-hp-schemes', version:7,
+    type: 'zzz-hp-schemes', version:6,
     schemes: {
       's:同定义': scheme('同定义', 'p2b-shared'),
       's:异定义': scheme('异定义', 'p2b-split'),
@@ -625,7 +625,7 @@ await check('K10 源修改后同一运行时热缓存只更新持续跟随事件
     prepared: [follower, snapshot].map(skill => ({
       id: 'prepare-' + skill.id, skillId: skill.id, skillSource: skill.source, anomalyPowerAgentId: actors[1].id, triggerAgentId: actors[0].id,
     })),
-    flow: [follower, snapshot].map(skill => ({ id: 'hit-' + skill.id, skillId: skill.id, skillSource: skill.source, anomalyPowerAgentId: actors[1].id, triggerAgentId: actors[0].id, count: 1 })),
+    flow: [follower, snapshot].map(skill => ({ id: 'hit-' + skill.id, preparedId: 'prepare-' + skill.id, count: 1 })),
   }]
   const resolveHits = () => resolveFlow({ slots, teamSlots, findSkill: store.findSkill }).hits
   const initialHits = resolveHits()

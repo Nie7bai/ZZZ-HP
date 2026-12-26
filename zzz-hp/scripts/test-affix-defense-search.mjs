@@ -77,7 +77,7 @@ const report = await optimizeDamageComparisonRow({
   panelSources: { owner: source }, skills: { 'event-skill': sets.ctx.hits[0].skill },
   flows: [{ id: 'a', name: '交叉穿透', slots: [{
     prepared: [{ id: 'p', skillId: 'event-skill', skillSource: 'custom' }],
-    flow: ['A', 'B'].map(id => ({ id, ownerAgentId: 'owner', skillId: 'event-skill', skillSource: 'custom', count: 1, staggerPhase: 'stagger', critMode: 'expected' })),
+    flow: ['A', 'B'].map(id => ({ id, ownerAgentId: 'owner', preparedId: 'p', count: 1, staggerPhase: 'stagger', critMode: 'expected' })),
   }, { prepared: [], flow: [] }] }],
 }, 0, { id: 'one', rank: slot.rank, refine: 1, flowId: 'a', wengineId: slot.wengineId }, {
   startFrom: 'rebuild', budget: 30, entries: entries.filter(e => sets.enabledIds.includes(e.id)),

@@ -1,16 +1,15 @@
 import { invalidPrivateOwner, normalizePersonalSkill, personalSkillFingerprint, readOptionalCloneFields, stableJson } from './personalSkill.js'
 import { findRetiredSkillField, containsRetiredSkillData } from './skillTargets.js'
-import { definitionId, groupMemberCount, groupMemberSkillId, normalizeSchemeDefinitions } from './skillFlowArchive.js'
+import { definitionId, groupMemberCount, groupMemberSkillId, isLegacyGroupPreparation, normalizeSchemeDefinitions } from './skillFlowArchive.js'
 import { validSlotDiscs, uniqueEquippedDiscs } from './driveDiscRules.js'
 
-export const isSchemeRecord = value => value != null && typeof value === 'object' && !Array.isArray(value)
+const isSchemeRecord = value => value != null && typeof value === 'object' && !Array.isArray(value)
 
-export const SCHEME_PACK_VERSION = 7
+export const SCHEME_PACK_VERSION = 6
 export const INCOMPATIBLE_SCHEME = '不兼容，请按新版规范自行重建'
 
 export function schemeVersionIssue(version, source = '方案文件') {
   if (version === SCHEME_PACK_VERSION) return ''
-  if (version === 6) return `${source}（版本 6）与新版不兼容。请从方案库「更多」转换 v6 文件副本，原件保留在原位置。`
   const label = version == null ? '未标版本' : '版本 ' + String(version)
   return `${source}（${label}）${INCOMPATIBLE_SCHEME}。原件保留在原位置。`
 }
@@ -221,32 +220,11 @@ function invalidObjects(value) {
 }
 
 function validSingleSlots(value) {
+  // 非空 memberOverrides（包括类型损坏的值）在流程层连同原行隔离。
   return !invalidObjects(value) && (!Array.isArray(value) || value.every(slot =>
-    !('prepared' in slot) && !invalidObjects(slot.flow)))
-}
-
-export function validPreparation(value) {
-  if (value === undefined) return true
-  return Array.isArray(value) && value.length <= 3 && value.every(items => {
-    if (!Array.isArray(items)) return false
-    const ids = new Set()
-    const keys = new Set()
-    for (const item of items) {
-      if (!isSchemeRecord(item) || !nonempty(item.id) || ids.has(item.id) ||
-          Object.keys(item).some(k => !['id','skillId','skillSource','alias','unboundReason'].includes(k)) ||
-          (item.alias != null && typeof item.alias !== 'string')) return false
-      ids.add(item.id)
-      if (item.unboundReason !== undefined) {
-        if (!nonempty(item.unboundReason)) return false
-        continue
-      }
-      if (!nonempty(item.skillId) || !['custom','preset'].includes(item.skillSource)) return false
-      const key = item.skillSource + ':' + item.skillId.trim()
-      if (keys.has(key)) return false
-      keys.add(key)
-    }
-    return true
-  })
+    !invalidObjects(slot.prepared) && !invalidObjects(slot.flow)
+    && (!Array.isArray(slot.prepared) || slot.prepared.every((item) =>
+      isLegacyGroupPreparation(item) || !invalidObjects(item.memberAgents)))))
 }
 
 function validSlotChecks(state, validList) {
@@ -254,7 +232,7 @@ function validSlotChecks(state, validList) {
     Object.entries(state.bySlot).every(([slot, list]) => /^[012]$/.test(slot) && validList(list))
 }
 
-export const nonempty = value => typeof value === 'string' && value.trim() !== ''
+const nonempty = value => typeof value === 'string' && value.trim() !== ''
 const isStacks = value => Number.isFinite(value) && value >= 0
 const isBoolean = value => typeof value === 'boolean'
 const validEnvironmentChecks = entries => Array.isArray(entries) && entries.every(entry =>
@@ -293,7 +271,6 @@ function retiredConversionField(value) {
 }
 
 export function selectionStructureIssue(value) {
-  if (!validPreparation(value.preparation)) return '准备列表含无效或重复招式'
   const field = retiredConversionField(value)
   if (field) return '含旧字段 ' + field + '，' + INCOMPATIBLE_SCHEME
   if (value.envBuffChecks != null && !validSlotChecks(value.envBuffChecks, validEnvironmentChecks)) return '环境增益勾选记录格式无效'

@@ -1,4 +1,3 @@
-import { convertV6Entry } from '@shared/schemeV6Conversion.js'
 import assert from 'node:assert/strict'
 import { IDBFactory } from 'fake-indexeddb'
 import { CALCULATOR_STORAGE_SCHEMA, createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
@@ -140,13 +139,13 @@ await check('旧键不转存',async()=>{
   assert.equal(initial.status,'ready')
   storage.close()
 })
-await check('正常预设',async()=>assert.equal(resolveFlow({...convertV6Entry(entry),findSkill:()=>preset}).hits.length,1))
+await check('正常预设',async()=>assert.equal(resolveFlow({teamSlots:entry.teamSlots,slots,findSkill:()=>preset}).hits.length,1))
 await check('旧整块禁用拒绝',async()=>{
   const skill=buffs.skills.find(s=>s.id==='sk-billy-nk-1081016-周身射击')
   const slot={agentId:'billy',rank:0,wengineId:'Steel_Cushion',wengineRefine:1,twoPieceDriveDiscId:'',fourPieceDriveDiscId:''}
   const teamSlots=[slot]
-  const flowRow={...convertV6Entry(entry).slots[0].flow[0],skillId:skill.id,ownerAgentId:'billy'}
-  const slots=[{flow:[flowRow]}]
+  const flowRow={...row,ownerAgentId:'billy'}
+  const slots=[{prepared:[{id:'p',skillId:skill.id,skillSource:'preset'}],flow:[flowRow]}]
   const {hits}=resolveFlow({teamSlots,slots,findSkill:()=>skill})
   const ctx=()=>buildOptimalEvalContext({...contextInput,teamSlots:[{...slot}],slotBuffSelections:null,mainSlotIndex:0,activeSlotPanels:{},hits})
   const items=collectAllBuffEffects(ctx().panelContext)
@@ -158,7 +157,7 @@ await check('旧整块禁用拒绝',async()=>{
   const store=createCalculatorStorage({factory:new IDBFactory()})
   const pack={type:'zzz-hp-schemes',version:4,dirs:{},schemes:{'s:/test':{...entry,slots,teamSlots}},customSkills:[]}
   const result=await importDamageCalcHistoryIntoStorage(JSON.stringify(pack),{storage:store,mode:'replace',presetSkills:[skill]})
-  const current={...pack,version:7}
+  const current={...pack,version:6}
   const write=()=>importDamageCalcHistoryIntoStorage(JSON.stringify(current),{storage:store,mode:'replace',presetSkills:[skill]})
   const snapshot=await store.readFullSnapshot()
   const refused=await write()

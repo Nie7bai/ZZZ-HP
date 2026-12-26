@@ -34,7 +34,7 @@ async function restoreOne(mode) {
   assert.deepEqual(collect(0).map(item => item.effect.id), [team])
   const selection = createEmptyMultiSlotBuffSelection()
   for (const { effect } of all) setBuffEffectEnabled(selection, 1, effect.id, effect.applyTarget, true)
-  const row = { skillId: f.skill.id, skillSource: 'custom', ownerAgentId: 'owner', count: 1, staggerPhase: 'normal' }
+  const row = { preparedId: 'p', ownerAgentId: 'owner', count: 1, staggerPhase: 'normal' }
   const unrelated = { disabledEffectIds: [team, self, 'other'], stacksByEffectId: { other: 2 } }
   const slots = [{
     prepared: [{ id: 'p', skillId: f.skill.id, skillSource: 'custom', anomalyPowerAgentId: 'owner', triggerAgentId: 'owner' }],

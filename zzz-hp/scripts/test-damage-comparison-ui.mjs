@@ -10,7 +10,7 @@ import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 
 const prepared = [{ id: 'p', skillId: 'event-skill', skillSource: 'custom' }]
-const move = { id: 'hit', ownerAgentId: 'owner', skillId: 'event-skill', skillSource: 'custom', count: 1, critMode: 'expected', staggerPhase: 'stagger' }
+const move = { id: 'hit', ownerAgentId: 'owner', preparedId: 'p', count: 1, critMode: 'expected', staggerPhase: 'stagger' }
 const f = eventFixture({ damageType: 'normal', prepared, flow: [move], effects: [],
   skillDefinition: { multiplierMode: 'fixed', baseMult: 100 },
 })

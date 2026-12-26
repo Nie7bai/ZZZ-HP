@@ -9,7 +9,7 @@ const directSkill = {
   baseMult: 100, multiplierMode: 'fixed', skillTypes: ['basic'],
 }
 const directPrepared = { id: 'prep-simple', skillId: 'simple', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }
-const directFlow = [{ id: 'flow-prep-simple', ownerAgentId: 'owner', skillId: 'simple', skillSource: 'custom', count: 1, staggerPhase: 'normal', critMode: 'expected' }]
+const directFlow = [{ id: 'flow-prep-simple', ownerAgentId: 'owner', preparedId: 'prep-simple', count: 1, staggerPhase: 'normal', critMode: 'expected' }]
 const directEnemyInput = { level: 60, defense: 953, resistanceType: 'normal', vulnerableMultiplier: 1, staggerMultiplier: 1, specialMultiplier: 1 }
 
 function buildDirectCase(powerProfession, mainSlotIndex, ownerProfession) {

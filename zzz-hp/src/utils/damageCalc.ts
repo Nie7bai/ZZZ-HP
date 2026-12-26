@@ -231,7 +231,7 @@ export interface DamageCalcInput {
 }
 
 /** 本事件实际采用的倍率来源（Spec §3.1、§4.3；P3b 事件接线）。 */
-export type SkillMultiplierEvaluationSource = 'fixed' | 'growth' | 'event'
+export type SkillMultiplierEvaluationSource = 'fixed' | 'growth' | 'event' | 'prepared'
 
 /** 事件详情的只读倍率来源结果（P5 消费），不参与伤害数值计算。 */
 export interface SkillMultiplierEvaluation {

@@ -41,10 +41,11 @@ try {
     workspace: { section: 'flow', flows: [], schemeId: 'scheme', flowId: 'first',
       navigate: to => jumps.push(to) },
     flowEditable: true, onOpenFlowBuffs: row => jumps.push(row),
+    usedPreparedIds: [new Set(['p']), new Set(), new Set()],
     teamSlots: [{ agentId: 'a' }, { agentId: '' }, { agentId: '' }],
     agents: [{ id: 'a', name: '甲' }],
     slots: [
-      { prepared: [{ id: 'p', skillSource: 'preset', skillId: 's' }], flow: [{ id: 'f', skillId: 's', skillSource: 'preset', ownerAgentId: 'a', count: 1, staggerPhase: 'normal' }] },
+      { prepared: [{ id: 'p', skillSource: 'preset', skillId: 's' }], flow: [{ id: 'f', preparedId: 'p', count: 1, staggerPhase: 'normal' }] },
       { prepared: [], flow: [] }, { prepared: [], flow: [] },
     ],
     'onUpdate:slots': slots => { view.state.slots = slots },
@@ -134,12 +135,9 @@ try {
   assert.equal(view.one('.af-prepared'), prepared, '阶段切换复用准备列表')
   assert.equal(view.one('.af-sequence'), null)
   await click('.af-prepared .danger')
-  assert.equal(slot().prepared.length, 0)
-  assert.equal(slot().flow.length, 1)
-  assert.match(view.one('.af-prepared').textContent, /直接插入预设/)
-  await click('.add-prepared-btn')
-  assert.equal(view.one('.add-prepared-btn').textContent.trim(), '已准备')
-  assert.equal(view.one('.add-prepared-btn').disabled, true)
+  assert.match(view.one('.af-notice').textContent, /引用/)
+  assert.equal(slot().prepared.length, 1)
+  await click('.af-notice button')
   await click('.af-search .af-pill')
   await click('.af-filters button')
   assert.ok(view.one('.af-search .af-hot'))
@@ -211,31 +209,7 @@ try {
   localStorage.setItem(compactKey, '0')
   view = await mount()
   assert.equal(selected(), '16', '无效行数回到默认')
-  store.presetSkillGroups = [{ agentId: 'a', id: 'broken', name: '缺失组', source: 'preset',
-    members: [{ skillId: 'lost', count: 1, order: 0, includeInFlow: true }] }]
-  store.presetSkills = [{ ...skill, damageType: 'anomalyRelease' }]
-  await view.settle()
-  assert.match(view.one('.flow-presets').textContent, /缺失组.*第 1 个成员.*lost/)
-  assert.ok(view.one('.flow-preset-insert').disabled)
-  store.presetSkillGroupsError = '连接中断'
-  await view.settle()
-  assert.match(view.one('.flow-presets').textContent, /预设读取失败.*连接中断/)
-  assert.doesNotMatch(view.one('.flow-presets').textContent, /暂无/)
-  await click('.af-prepared .af-name')
-  assert.equal(view.one('.agent-row select'), null)
-  assert.match(view.text(), /单次预览.*非失衡.*不计入总伤/)
-  await cancel()
-  await click('.flow-stage-tab')
-  await click('.af-library .af-name')
-  assert.equal(view.one('.agent-row select'), null)
-  await cancel()
-  await click('.af-prepared .af-foot button')
-  assert.match(view.one('.scheme-confirm-msg').textContent, /当前角色所有流程.*不受影响/)
-  await click('.scheme-confirm-ok')
-  await click('.af-prepared .af-pill')
-  await click('.af-sequence .af-name')
-  assert.deepEqual(view.all('.agent-row select').map(select => select.options[0].textContent), ['默认（甲）','默认（甲）'])
-  console.log('流程界面通过：行伤害三档、全队总伤、空白行与备注、独立行高与记忆、切换与 Esc、筛选和准备、独立移除准备、次数和失衡、移动、弹窗、增益定位、经典版')
+  console.log('流程界面通过：行伤害三档、全队总伤、空白行与备注、独立行高与记忆、切换与 Esc、筛选和准备、引用保护、次数和失衡、移动、弹窗、增益定位、经典版')
 } finally {
   view?.unmount()
   disposePinia(pinia)

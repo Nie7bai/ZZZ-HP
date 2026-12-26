@@ -16,12 +16,12 @@ function scheme(name, id, marker = name) {
     teamSlots: [{ agentId: 'alice', rank: 0, wengineId: '', wengineRefine: 1,
       twoPieceDriveDiscId: '', fourPieceDriveDiscId: '' }],
     activeSlot: 0, selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'panel',
-    panelState: {enemyInput:{bossName:marker}}, slots: [{ flow: [] }],
+    panelState: {enemyInput:{bossName:marker}}, slots: [{ prepared: [], flow: [] }],
   }
 }
 function pack(schemes, currentId = null) {
   return JSON.stringify({
-    type: 'zzz-hp-schemes', version: 7, exportedAt: 1, dirs: {},
+    type: 'zzz-hp-schemes', version: 6, exportedAt: 1, dirs: {},
     schemes, currentId, customSkills: [], skillGroups: [],
   })
 }
@@ -39,7 +39,7 @@ merged = await importDamageCalcHistoryIntoStorage(input, { storage, mode: 'merge
 assert.equal(merged.added, 0)
 assert.equal((await storage.readCatalogSnapshot()).schemeList.length, 2)
 
-const preset = { version: 7,
+const preset = { version: 6,
   id: 'preset-id', name: '本机原件', folder: '',
   payload: scheme('本机原件', seedId, 'different-content'),
   dependencies: { customSkills: [], skillGroups: [] },

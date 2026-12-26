@@ -8,7 +8,7 @@ import {
 } from '@/types/calculator'
 import { isDirectSkillType, isSkillDamageType } from '@shared/skillDefinition.js'
 import { SKILL_TYPE_OPTIONS } from '@/utils/skillTypes'
-import type { FlowSlot } from '@/types/damageCalcHistory'
+import type { SchemeSlot } from '@/types/damageCalcHistory'
 import type { ResolvedHit } from '@/utils/resolvedHit'
 
 /** 颜色按类型固定，个人/全队、饼图/堆叠图共用，不按出现顺序分配。 */
@@ -218,7 +218,7 @@ export function sumHitDamagesForEntry(
  */
 export function buildSkillFlowDamageAnalysis(input: {
   slotCount: number
-  slots?: FlowSlot[]
+  slots?: SchemeSlot[]
   hits?: ResolvedHit[]
   hitDamages?: Record<string, number>
 }): SkillFlowDamageAnalysis {

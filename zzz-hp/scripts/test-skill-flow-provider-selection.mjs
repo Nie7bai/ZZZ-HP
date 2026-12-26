@@ -46,10 +46,10 @@ async function mountFlow(provider, effects, check, { normal = !provider, saved, 
     setBuffEffectEnabled(selection, provider, ids[0], 'self', true)
     if (ids[1]) setBuffEffectEnabled(selection, provider, ids[1], 'self', false)
   }
-  const row = { skillId: f.skill.id, skillSource: 'custom', ownerAgentId: 'owner', count: 1, staggerPhase: 'normal', editorGroupId: 'g' }
+  const row = { preparedId: 'p', ownerAgentId: 'owner', count: 1, staggerPhase: 'normal', editorGroupId: 'g' }
   const slots = [{
-    prepared: [],
-    flow: [{ ...row, id: 'r', anomalyPowerAgentId: 'power', triggerAgentId: 'owner', buffOverrides: ids[1] ? { disabledEffectIds: [...ids] } : null },
+    prepared: [{ id: 'p', skillId: f.skill.id, skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }],
+    flow: [{ ...row, id: 'r', buffOverrides: ids[1] ? { disabledEffectIds: [...ids] } : null },
       { ...row, id: 'r#0:y', anomalyPowerAgentId: 'owner' }],
   }, { prepared: [], flow: [] }, { prepared: [], flow: [] }]
   store.customSkills = [f.skill]
@@ -216,9 +216,8 @@ try {
       loadedSchemeId: '', savedAt: 1, teamSlots: f.teamSlots, activeSlot: 0,
       selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'optimal', multiSlotBuffSelection: selection,
       slotPanels: Object.fromEntries(Object.entries(f.panels).map(([key, panel]) => [key, { active: 'imported', importedPanel: panel }])),
-      preparation: [[]],
-      slots: [{
-        flow: ['first', 'next'].map(id => ({ id, ownerAgentId: 'owner', skillId: f.skill.id, skillSource: 'custom', count: 1, staggerPhase: 'normal' })) }],
+      slots: [{ prepared: [{ id: 'p', skillId: f.skill.id, skillSource: 'custom' }],
+        flow: ['first', 'next'].map(id => ({ id, ownerAgentId: 'owner', preparedId: 'p', count: 1, staggerPhase: 'normal' })) }],
     }
     if (bangbooCase) {
       draft.selectedBangbooId = 'one'

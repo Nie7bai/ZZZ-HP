@@ -97,7 +97,7 @@ export function makePenRateFixture() {
   ]
   const flow = ['a', 'b', 'c', 'a', 'b', 'a', 'b', 'c', 'a', 'b', 'a', 'c', 'b', 'c']
     .map((preparedId, index) => ({
-      id: 'pen-' + index, ownerAgentId: 'yeshunguang', skillId: prepared.find(p => p.id === preparedId).skillId, skillSource: 'preset', count: 1,
+      id: 'pen-' + index, ownerAgentId: 'yeshunguang', preparedId, count: 1,
       staggerPhase: 'stagger', critMode: 'expected',
     }))
   const slots = scheme.teamSlots.map((_, index) => index === 0 ? { prepared, flow } : { prepared: [], flow: [] })

@@ -9,14 +9,14 @@ import { buildFlowBuffTableRows, buildFlowBuffTableStates, buildFlowBuffTableCol
 import { editFlowBuffRange } from '../src/utils/flowBuffEditing.ts'
 import { captureComparisonSkills, calculateFixedDamageComparisonRow } from '../src/utils/fixedDamageComparison.ts'
 import { createBuffCalculationRuntime, evaluateFlowHitMaps } from '../src/utils/skillFlowCalculation.ts'
-import { normalizeFlowVariantArchive } from '../src/utils/skillFlowVariants.ts'
+import { splitSharedPreparation, flowArchiveForStorage } from '../src/utils/skillFlowVariants.ts'
 import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 import { testAgent, makePanel } from './_effectPipelineHarness.mjs'
 
-const base = { ownerAgentId: 'owner', skillId: 'x', skillSource: 'custom', count: 1, staggerPhase: 'normal', critMode: 'expected' }
+const base = { ownerAgentId: 'owner', preparedId: 'A', count: 1, staggerPhase: 'normal', critMode: 'expected' }
 const first = { ...base, id: 'r', editorGroupId: 'g' }
-const second = { ...base, id: 'r#0:y', skillId: 'y', editorGroupId: 'g', staggerPhase: 'stagger' }
+const second = { ...base, id: 'r#0:y', preparedId: 'B', editorGroupId: 'g', staggerPhase: 'stagger' }
 const prepared = [{ id: 'A', skillId: 'x', skillSource: 'custom' }, { id: 'B', skillId: 'y', skillSource: 'custom' }, { id: 'old', skillGroupId: 'legacy' }]
 const plain = flow => flow.map(row => { const copy = { ...row }; delete copy.editorGroupId; return copy })
 const fixture = eventFixture({ damageType: 'normal', effects: [], skillDefinition: { multiplierMode: 'fixed', baseMult: 100 } })
@@ -53,7 +53,7 @@ assert.equal(sumHitDamagesForEntry({ 'r#0:y': 20 }, 'r'), null)
 const pair = input([first, second])
 for (const source of ['preset', 'custom']) {
   await test('正式出招和预览都不能用同号的其他来源招式 ' + source, () => {
-    const options = input([{ ...first, skillSource: source }], [{ ...prepared[0], skillSource: source }])
+    const options = input([first], [{ ...prepared[0], skillSource: source }])
     options.findSkill = () => ({ ...skills.x, source: source === 'custom' ? 'preset' : 'custom', baseMult: 999 })
     const resolved = resolveFlow(options)
     assert.equal(resolved.hits.length, 0)
@@ -94,11 +94,11 @@ function compare(f, options) {
   }, 0, { id: 'row', rank: 0, comparisonMode: 'rank', wengineId: 'none', refine: 1, flowId: 'flow' })
 }
 for (const [row, reason] of [
-  [{ preparedId: 'old' }, /旧技能组.*自行重建/],
-  [{ preparedId: 'both' }, /旧技能组.*自行重建/],
+  [{ preparedId: 'old' }, /旧技能组.*自行重建.*legacy/],
+  [{ preparedId: 'both' }, /旧技能组.*自行重建.*legacy/],
   [{ memberOverrides: [{ skillId: 'x' }] }, /旧技能组.*自行重建/],
-  [{ skillId: 'absent' }, /absent/],
-  [{ skillId: 'missing' }, /missing/],
+  [{ preparedId: 'absent' }, /准备项.*absent.*不存在/],
+  [{ preparedId: 'bad' }, /missing/],
 ]) {
   const options = input([first, { ...base, id: 'broken', ...row }],
     [...prepared, { id: 'both', skillId: 'x', skillSource: 'custom', skillGroupId: 'legacy' }, { id: 'bad', skillId: 'missing', skillSource: 'custom' }])
@@ -110,13 +110,13 @@ for (const [row, reason] of [
 }
 for (const memberOverrides of [null, [], undefined]) {
   const options = input([{ ...first, memberOverrides }])
-  assert.match(checkResolvedFlow(options, resolveFlow(options)), /旧技能组/)
+  assert.equal(checkResolvedFlow(options, resolveFlow(options)), '')
 }
 assert.deepEqual(resolveSkillPreviews(pair).map(hit => hit.id), ['A', 'B'])
 assert.deepEqual(resolveSkillPreviews(pair), resolveSkillPreviews(input(plain([first, second]))))
 console.log('PASS K4/K8/K9/K10 预览忽略旧准备项，残缺输入阻断固定比较和求解')
 
-const noDamage = input([{ ...base, skillId: 'zero', id: 'valid-zero' }], [{ id: 'A', skillId: 'zero', skillSource: 'custom' }])
+const noDamage = input([{ ...base, id: 'valid-zero' }], [{ id: 'A', skillId: 'zero', skillSource: 'custom' }])
 const zeroReport = compare(fixture, noDamage)
 assert.equal(zeroReport.analysis.total, 0)
 assert.equal(zeroReport.analysis.lines.length, 1)
@@ -154,9 +154,9 @@ for (const mode of ['ordinary', 'extra-team']) {
   assert.equal(before.values[4], 2 * before.values[0])
   assert.equal(summarizeFlowHit({}, skills.x, 0), null)
   assert.ok(before.values[2] < before.values[0])
-  const repeated = flow.slice(0, 3).map(row => ({ ...row, skillId: 'x', skillSource: 'custom' }))
+  const repeated = flow.slice(0, 3).map(row => ({ ...row, preparedId: 'A' }))
   const columns = buildFlowBuffTableColumns({ items: f.items, teamSlots: f.teamSlots, slotLabels: ['甲', '乙'] })
-  const rowsOf = flow => buildFlowBuffTableRows({ flow, preparedName: row => row.skillId })
+  const rowsOf = flow => buildFlowBuffTableRows({ flow, preparedName: row => row.preparedId })
   const rows = rowsOf(repeated)
   assert.deepEqual(rows.map(row => row.key), ['r', second.id, 'A3'])
   assert.deepEqual(rows, rowsOf(plain(repeated)))
@@ -183,9 +183,11 @@ for (const mode of ['ordinary', 'extra-team']) {
   assert.ok(after.values[2] < before.values[2])
   assert.deepEqual(after.hits.map(hit => hit.buffOverride), edited.map(row => row.buffOverrides))
   const archive = { activeId: 'f', variants: [{ kind: 'editable', name: '例外', id: 'f',
-    slots: [{ flow: edited }, { flow: [] }, { flow: [] }] }] }
-  const restored = normalizeFlowVariantArchive(JSON.parse(JSON.stringify(archive)))
-  const restoredRows = restored.variants[0].slots[0].flow
+    slots: [{ prepared, flow: edited }, { prepared: [], flow: [] }, { prepared: [], flow: [] }] }] }
+  const page = splitSharedPreparation(archive)
+  const stored = flowArchiveForStorage(page.archive, page.prepared)
+  const restored = splitSharedPreparation(JSON.parse(JSON.stringify(stored)))
+  const restoredRows = restored.archive.variants[0].slots[0].flow
   assert.deepEqual(restoredRows, edited)
   assert.deepEqual(evaluate(restoredRows), after)
   console.log('PASS K1/K3/K4/K7 逐行、零次、多次、增益表、范围、实际伤害和固定对比', mode)
@@ -196,9 +198,9 @@ const dual = eventFixture({ effects: [], agents: ['owner','power','trigger'].map
 const defaults = { skillId: dual.skill.id, skillSource: dual.skill.source, anomalyPowerAgentId: 'owner', triggerAgentId: 'owner' }
 const instances = [{ id: 'A', ...defaults, alias: '甲' }, { id: 'B', ...defaults, alias: '乙', triggerAgentId: 'power' }]
 const actors = { anomalyPowerAgentId: 'power', triggerAgentId: 'trigger' }
-const mixed = [{ ...first, ...actors }, { ...second, ...actors }, { ...base, id: 'W' }, { ...base, id: 'V', triggerAgentId: 'power' }]
+const mixed = [{ ...first, ...actors }, { ...second, ...actors }, { ...base, id: 'W' }, { ...base, id: 'V', preparedId: 'B' }]
 function dualHits(flow) {
-  return resolveFlow({ slots: [{ prepared: instances, flow: flow.map(row => ({ ...row, skillId: dual.skill.id })) }], teamSlots: dual.teamSlots, findSkill: () => dual.skill }).hits
+  return resolveFlow({ slots: [{ prepared: instances, flow }], teamSlots: dual.teamSlots, findSkill: () => dual.skill }).hits
 }
 const hits = dualHits(mixed)
 assert.deepEqual(hits, dualHits(plain(mixed)))
@@ -207,5 +209,5 @@ assert.deepEqual(hits.map(hit => [hit.anomalyPowerAgentId, hit.triggerAgentId]),
 const runtime = createBuffCalculationRuntime(eventRuntimeInput(dual, { contextInput: { hits } }))
 for (const hit of hits) assert.ok(runtime.getHitDetail(hit)?.evaluation.total > 0)
 instances[0].triggerAgentId = 'trigger'
-assert.deepEqual(dualHits([{ ...first, triggerAgentId: null }, second]).map(hit => hit.triggerAgentId), ['owner','owner'])
-console.log('PASS K2/K7 编辑准备项不改变行级角色及默认值')
+assert.deepEqual(dualHits([{ ...first, triggerAgentId: null }, second]).map(hit => hit.triggerAgentId), ['trigger','power'])
+console.log('PASS K2/K7 不同准备实例和独立代理人默认值')

@@ -109,12 +109,46 @@ export interface DamageCalcPanelSnapshot {
 export type DamageCalcSchemePanelSnapshot = DamageCalcPanelSnapshot
 // ===================== 准备阶段 / 流程（新架构，跟方案走） =====================
 
+/**
+ * 准备阶段里对某条招式的**增量**修改。
+ * 语义为加算并入对应乘区；与 Buff 同区相加。留空 = 用招式库原值。
+ */
+export interface PreparedSkillExtraMods {
+  /** 加到招式基础倍率的百分点。 */
+  baseMult?: number | null
+  /** 加到招式决算倍率的百分点。 */
+  settlementMult?: number | null
+  /** 增伤加算% */
+  dmgBonus?: number | null
+  /** 暴击率加算% */
+  critRate?: number | null
+  /** 暴击伤害加算% */
+  critDmg?: number | null
+}
+
+/**
+ * 准备阶段的一条记录（用户仍称之为「招式」，此名仅存盘用）。
+ * 普通招式绑 `skillId`。旧组资料仅供追溯，不能用于新增出招。
+ */
 export interface PreparedSkill {
+  /** 本方案内实例 id；流程引用它，而非直接引用招式库 */
   id: string
-  skillId: string
-  skillSource: SkillSource
+  /** 普通招式 id；与 skillGroupId 互斥 */
+  skillId?: string | null
+  /** 旧组编号。实际使用此准备项的流程需隔离。 */
+  skillGroupId?: string | null
+  /** 来件缺少定义时保留原因。仅用户重选合法招式后解除。 */
   unboundReason?: string
+  skillSource: SkillSource
+  /** 本方案内的显示名称覆盖，留空用招式原名。 */
   alias?: string | null
+  /** 当前准备实例的默认异常强度提供者（agentId） */
+  anomalyPowerAgentId?: string | null
+  /** 当前准备实例的默认异常类触发者（agentId） */
+  triggerAgentId?: string | null
+  /** 旧组的成员设置，仅供追溯 */
+  memberAgents?: unknown
+  extraMods?: PreparedSkillExtraMods | null
 }
 
 /** 一条流程行的 buff 例外（只存"与全局不同"的禁用项；缺省/空 = 全部继承全局） */
@@ -135,18 +169,25 @@ export interface FlowEntry {
   editorGroupId?: string
   /** 该流程所属角色；为将来三条流程合并显示预留 */
   ownerAgentId: string
-  skillId: string
-  skillSource: SkillSource
+  /** 指向准备阶段的某条 */
+  preparedId: string
   /** 本行次数 */
   count: number
   staggerPhase: StaggerPhase
   critMode: DamageEventCritMode
+  /** 非空表示退役的旧组覆盖，整套流程仅供追溯 */
+  memberOverrides?: unknown
   /**
    * 本行的 buff 例外（仅该方案实例；缺省/空 = 全部继承全局勾选）。
    * 只允许"禁用"（减法语义）：与全局一致的一律不写，老数据读到即继承。
    */
   buffOverrides?: FlowBuffOverride | null
-  /** 未指定时分别使用行所属角色。 */
+  /**
+   * **行级**异常强度提供者 / 触发者（缺省 = 继承准备条目上那一份）。
+   *
+   * 准备条目与流程行因此解耦：同一条准备招式被两行引用时，两行可以各配各的
+   * （用户口径 2026-10-06）。
+   */
   anomalyPowerAgentId?: string | null
   triggerAgentId?: string | null
 }
@@ -155,13 +196,9 @@ export interface FlowEntry {
  * 方案里的一个槽位，**按下标对齐 `teamSlots`**。
  * 不另存 agentId，避免换人后两处不同步。
  */
-export interface FlowSlot {
-  flow: FlowEntry[]
-}
-
-/** 仅编辑器组合准备列表和当前出招。 */
-export interface SchemeSlot extends FlowSlot {
+export interface SchemeSlot {
   prepared: PreparedSkill[]
+  flow: FlowEntry[]
 }
 
 /** 仅供编排界面使用。after 为本槽位前方的招式数，同一间隔可连续放多行。 */
@@ -174,7 +211,7 @@ export interface FlowBlankRow {
 
 /** 健康流程的编排；损坏条目的原始 JSON 不参与编辑、计算或引用改写。 */
 export type SkillFlowVariant =
-  | { id: string; name: string; kind: 'editable'; slots: FlowSlot[]; blankRows?: FlowBlankRow[] }
+  | { id: string; name: string; kind: 'editable'; slots: SchemeSlot[]; blankRows?: FlowBlankRow[] }
   | { id: string; name: string; kind: 'isolated'; reason: string; rawJson: string }
 
 export interface SkillFlowVariantArchive {
@@ -183,8 +220,8 @@ export interface SkillFlowVariantArchive {
 }
 
 export interface SchemeFlowStorage {
-  preparation?: PreparedSkill[][]
-  slots?: FlowSlot[]
+  /** 仅老存档使用；新存档以 flowVariants 为唯一来源。 */
+  slots?: SchemeSlot[]
   flowVariants?: SkillFlowVariantArchive
 }
 
@@ -235,7 +272,6 @@ export function draftFromScheme(entry: DamageCalcHistoryEntry, revision?: number
     panelState: entry.panelState,
     slotPanels: entry.slotPanels,
     anomalySlotPanels: entry.anomalySlotPanels,
-    preparation: entry.preparation,
     ...(entry.flowVariants !== undefined ? { flowVariants: entry.flowVariants } : { slots: entry.slots }),
     staggerPhase: entry.staggerPhase,
     multiSlotBuffSelection: entry.multiSlotBuffSelection,

@@ -50,7 +50,7 @@ const scheme = (over = {}) => ({
   panelState: { externalPanel: {}, enemyInput: {} },
   slots: [
     fixtureSlot('f1'),
-    { flow: [] },
+    { prepared: [], flow: [] },
   ],
   folder: '',
   order: 0,
@@ -169,7 +169,7 @@ console.log('[4] slots-only 写入范围')
   const before = await storage.readVersion()
   const records = await withPutObserver(async () => {
     await storage.saveWorkingDraftV4({ expectedDraftRevision: (await storage.readWorkingDraft()).revision,
-      draft: draft({ savedAt: 3000, slots: [{ flow: [] }] }),
+      draft: draft({ savedAt: 3000, slots: [{ prepared: [], flow: [] }] }),
       writeMode: 'slots-only',
     })
   })
@@ -205,7 +205,7 @@ console.log('[4] slots-only 写入范围')
   await seedCalculatorStorage(storage, { data: { store: emptyStore() } })
   await storage.saveWorkingDraftV4({ expectedDraftRevision: (await storage.readWorkingDraft()).revision,
     // 选中的命名方案已恢复到页面，但此前从未提交过工作草稿。
-    draft: draft({ activeSlot: 1, slots: [{ flow: [] }] }),
+    draft: draft({ activeSlot: 1, slots: [{ prepared: [], flow: [] }] }),
     writeMode: 'slots-only',
 
   })
@@ -521,7 +521,7 @@ console.log('[19] 批量命令清空草稿保留递增版本并拒绝陈旧草�
 {
   const { storage } = makeStorage()
   await seedCalculatorStorage(storage, {
-    data: { store: emptyStore(), draft: draft({ slots: [{ flow: [] }] }) },
+    data: { store: emptyStore(), draft: draft({ slots: [{ prepared: [], flow: [] }] }) },
   })
   const saved = await storage.saveWorkingDraftV4({ expectedDraftRevision: (await storage.readWorkingDraft()).revision,
     draft: draft({ savedAt: 3000, slots: [fixtureSlot('f2')] }),

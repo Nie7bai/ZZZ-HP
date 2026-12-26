@@ -9,12 +9,12 @@ import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 import { makePanel, testAgent } from './_effectPipelineHarness.mjs'
 
 const prepared = [{ id: 'prepared', skillId: 'event-skill', skillSource: 'custom' }]
-const flow = [{ id: 'row', ownerAgentId: 'owner', skillId: 'event-skill', skillSource: 'custom', count: 1, staggerPhase: 'normal', critMode: 'expected' }]
+const flow = [{ id: 'row', ownerAgentId: 'owner', preparedId: 'prepared', count: 1, staggerPhase: 'normal', critMode: 'expected' }]
 const panels = { owner: makePanel({ atk: 2000, def: 1000, critRate: 50, critDmg: 100 }), power: makePanel({ atk: 2300, mastery: 300 }) }
 function fixture(damageType, options = {}) {
   return eventFixture({
     agents: ['owner', 'power', 'other'].map(id => testAgent(id)),
-    damageType, panels, effects: [], flow: flow.map(row => ({ ...row, anomalyPowerAgentId: 'power' })), skillDefinition: { multiplierMode: 'fixed', baseMult: 100 },
+    damageType, panels, effects: [], flow, skillDefinition: { multiplierMode: 'fixed', baseMult: 100 },
     enemyInput: { defense: 794 }, ...options,
   })
 }

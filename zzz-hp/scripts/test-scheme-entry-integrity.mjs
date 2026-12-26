@@ -13,11 +13,11 @@ const group = { id: 'g', name: '组', source: 'custom', agentId: own.agentId,
   members: [{ skillId: own.id, count: 2, order: 1 }] }
 function scheme(name, reference = { skillId: own.id }, owner = own.agentId) {
   return { id: 's:/' + name, name, savedAt: 1, order: 0, folder: '', teamSlots: [{ agentId: owner }], panelState: {},
-    slots: [{
-      flow: [{ id: 'strike', count: 1, skillSource: 'custom', ...reference, ownerAgentId: owner }] }] }
+    slots: [{ prepared: [{ id: 'p', skillSource: 'custom', ...reference }],
+      flow: [{ id: 'strike', count: 1, preparedId: 'p', ownerAgentId: owner }] }] }
 }
 const packet = (entries, customSkills = [own], skillGroups = [group]) => ({
-  type: 'zzz-hp-schemes', version: 7, dirs: {}, schemes: Object.fromEntries(entries.map(e => [e.id, e])), customSkills, skillGroups,
+  type: 'zzz-hp-schemes', version: 6, dirs: {}, schemes: Object.fromEntries(entries.map(e => [e.id, e])), customSkills, skillGroups,
 })
 const open = factory => createCalculatorStorage({ factory, databaseName: 'entries' })
 async function reopen(factory, pack, mode = 'merge') {
@@ -35,7 +35,7 @@ await test('依赖表格式异常、版本未知或出现两套方案列表时�
   const factory = new IDBFactory()
   const { snap } = await reopen(factory, packet([scheme('本机')]))
   const storage = open(factory)
-  for (const fields of [{ customSkills: { own } }, { skillGroups: {} }, { version: 8 }, { entries: [] }, { dirs: [] },
+  for (const fields of [{ customSkills: { own } }, { skillGroups: {} }, { version: 7 }, { entries: [] }, { dirs: [] },
     { skillGroups: [{ ...group, members: {} }] }, { skillGroups: [{ ...group, name: '' }] },
     { skillGroups: [{ ...group, members: [...group.members, { skillId: null }] }] }]) {
     const result = await importDamageCalcHistoryIntoStorage(JSON.stringify({ ...packet([scheme('新')]), ...fields }),
@@ -50,7 +50,7 @@ await test('共用方案与本机同号，数字编号的原倍率不被本机�
   const factory = new IDBFactory()
   await reopen(factory, packet([], [{ ...own, id: '42', baseMult: 999 }], []), 'replace')
   const storage = open(factory)
-  const result = await useSharedSchemeIntoStorage({ version:7, id: 'pub', name: '公用', payload: scheme('公用', { skillId: '42' }),
+  const result = await useSharedSchemeIntoStorage({ version:6, id: 'pub', name: '公用', payload: scheme('公用', { skillId: '42' }),
     dependencies: { customSkills: [{ ...own, id: 42 }], skillGroups: [{ ...group, members: [{ skillId: 42, count: 1, order: 0 }] }] } },
   { storage })
   assert.deepEqual(result.errors, [])
@@ -80,7 +80,7 @@ for (const mode of ['merge', 'replace', 'shared']) {
     for (const groups of [duplicateGroups, [...duplicateGroups].reverse()]) {
       const pack = withConflict(groups)
       const report = mode === 'shared'
-        ? await useSharedSchemeIntoStorage({ version:7, id: 'pub', name: '公用', dependencies: pack,
+        ? await useSharedSchemeIntoStorage({ version:6, id: 'pub', name: '公用', dependencies: pack,
           payload: Object.values(pack.schemes)[0] }, { storage })
         : await importDamageCalcHistoryIntoStorage(JSON.stringify(pack), { storage, mode })
       assert.match(report.errors.join(), /技能组.*7/)
@@ -105,7 +105,7 @@ const conflictCases = [
 async function importOne(storage, pack, mode, catalog = presetOptions) {
   const options = { storage, ...catalog, mode }
   return mode === 'shared'
-    ? useSharedSchemeIntoStorage({ version:7, id: 'ref', name: '外部', dependencies: pack,
+    ? useSharedSchemeIntoStorage({ version:6, id: 'ref', name: '外部', dependencies: pack,
         payload: Object.values(pack.schemes)[0] }, options)
     : importDamageCalcHistoryIntoStorage(JSON.stringify(pack), options)
 }
@@ -188,7 +188,7 @@ for (const mode of ['merge', 'replace', 'shared']) {
         for (const source of ['custom', undefined]) {
           const data = packet([scheme('外部', { skillId: own.id, skillSource: source })], [], [])
           const result = await importOne(storage, data, mode)
-          assert.match(result.errors.join(), source ? /招式.*own.*(?:缺少|来源|不存在)/ : /来源非法 own .*undefined/)
+          assert.match(result.errors.join(), /招式.*own.*(?:缺少|来源|不存在)/)
           assert.deepEqual(await storage.readFullSnapshot(), snap)
         }
       } finally { storage.close() }

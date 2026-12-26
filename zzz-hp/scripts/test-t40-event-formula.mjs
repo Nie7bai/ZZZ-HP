@@ -35,8 +35,8 @@ function record(testId, label, condition, detail) {
 function singlePrepared(skill) {
   return { id: `prep-${skill.id}`, skillId: skill.id, skillSource: skill.source, anomalyPowerAgentId: 'power', triggerAgentId: mainSkill.agentId }
 }
-function flowRow(item, overrides = {}) {
-  return { ...item, id: `flow-${item.id}`, ownerAgentId: mainSkill.agentId, count: 1, staggerPhase: 'normal', critMode: 'expected', ...overrides }
+function flowRow(preparedId, overrides = {}) {
+  return { id: `flow-${preparedId}`, ownerAgentId: mainSkill.agentId, preparedId, count: 1, staggerPhase: 'normal', critMode: 'expected', ...overrides }
 }
 function baseAgents({ ownerElement = '风', powerElement = '风' } = {}) {
   return [testAgent(mainSkill.agentId, { element: ownerElement }), testAgent('power', { element: powerElement })]
@@ -77,7 +77,7 @@ function run({ skills, prepared, flow, effects = [], agents = baseAgents(), pane
 function segment(skill, { effects = [], enemyInput, panels = basePanels(), agents = baseAgents(), skillDefinition = {}, rowOverrides = {} } = {}) {
   const finalSkill = { ...skill, ...skillDefinition }
   const prepared = singlePrepared(skill)
-  return run({ skills: [finalSkill], prepared: [prepared], flow: [flowRow(prepared, rowOverrides)], effects, agents, panels, enemyInput })
+  return run({ skills: [finalSkill], prepared: [prepared], flow: [flowRow(prepared.id, rowOverrides)], effects, agents, panels, enemyInput })
 }
 
 // —— 用例 1：切换编辑槽位时，固定直伤事件不得改变公式 ——
@@ -86,7 +86,7 @@ const directSkill = {
   baseMult: 100, multiplierMode: 'fixed', skillTypes: ['basic'],
 }
 const directPrepared = { id: 'prep-simple', skillId: 'simple', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }
-const directFlow = [{ id: 'flow-prep-simple', ownerAgentId: 'owner', skillId: 'simple', skillSource: 'custom', count: 1, staggerPhase: 'normal', critMode: 'expected' }]
+const directFlow = [{ id: 'flow-prep-simple', ownerAgentId: 'owner', preparedId: 'prep-simple', count: 1, staggerPhase: 'normal', critMode: 'expected' }]
 const directEnemyInput = { level: 60, defense: 953, resistanceType: 'normal', vulnerableMultiplier: 1, staggerMultiplier: 1, specialMultiplier: 1 }
 
 function buildDirectCase(powerProfession, mainSlotIndex) {

@@ -41,8 +41,8 @@ function eq(label, actual, expected, detail) {
 function singlePrepared(skill) {
   return { id: `prep-${skill.id}`, skillId: skill.id, skillSource: skill.source, anomalyPowerAgentId: 'power', triggerAgentId: mainSkill.agentId }
 }
-function flowRow(item, overrides = {}) {
-  return { ...item, id: `flow-${item.id}`, ownerAgentId: mainSkill.agentId, count: 1, staggerPhase: 'normal', critMode: 'expected', ...overrides }
+function flowRow(preparedId, overrides = {}) {
+  return { id: `flow-${preparedId}`, ownerAgentId: mainSkill.agentId, preparedId, count: 1, staggerPhase: 'normal', critMode: 'expected', ...overrides }
 }
 function baseAgents({ ownerElement = '风', powerElement = '风' } = {}) {
   return [testAgent(mainSkill.agentId, { element: ownerElement }), testAgent('power', { element: powerElement })]
@@ -86,14 +86,14 @@ function run({ skills, prepared, flow, effects = [], agents = baseAgents(), pane
 function segment(skill, { effects = [], enemyInput, panels = basePanels(), agents = baseAgents(), skillDefinition = {}, rowOverrides = {} } = {}) {
   const finalSkill = { ...skill, ...skillDefinition }
   const prepared = singlePrepared(skill)
-  return run({ skills: [finalSkill], prepared: [prepared], flow: [flowRow(prepared, rowOverrides)], effects, agents, panels, enemyInput })
+  return run({ skills: [finalSkill], prepared: [prepared], flow: [flowRow(prepared.id, rowOverrides)], effects, agents, panels, enemyInput })
 }
 function both({ effects = [], panels = basePanels(), agents = baseAgents(), enemyInput, rowOverrides = {}, extraDefinition = {} } = {}) {
   const extra = { ...extraSkill, ...extraDefinition }
   const mainPrepared = singlePrepared(mainSkill)
   const extraPrepared = singlePrepared(extra)
   return run({ skills: [mainSkill, extra], prepared: [mainPrepared, extraPrepared],
-    flow: [flowRow(mainPrepared, rowOverrides), flowRow(extraPrepared, rowOverrides)], effects, agents, panels, enemyInput })
+    flow: [flowRow(mainPrepared.id, rowOverrides), flowRow(extraPrepared.id, rowOverrides)], effects, agents, panels, enemyInput })
 }
 
 // —— 定义：主段保留 15% 定义修正与极性标记；新段 3200% 独立 100% 修正 ——
@@ -212,7 +212,7 @@ const twoRows = run({ skills: [extraSkill], prepared: twoExtraPrepared, effects:
   flow: (items) => {
     const item = items.find((entry) => entry.effect.id.endsWith(extraBonus.id))
     assert.ok(item, '目录应包含行级增益')
-    return [flowRow(twoExtraPrepared[0]), flowRow(twoExtraPrepared[1], { buffOverrides: { disabledEffectIds: [item.effect.id] } })]
+    return [flowRow('prep-a'), flowRow('prep-b', { buffOverrides: { disabledEffectIds: [item.effect.id] } })]
   } })
 eq('两条附加段测试行各为 13,962 / 13,962（仅第二行禁用后为 11,635）', Math.round(twoRows.rows[0].perHit), 13962)
 eq('禁用其中一行后该行回到 11,635', Math.round(twoRows.rows[1].perHit), 11635)

@@ -6,10 +6,10 @@ import { useFlowSequence } from '../src/composables/useFlowSequence.ts'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 import { exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage } from '../src/utils/damageCalcHistory.ts'
 import { resolveDraftWriteMode } from '../src/utils/draftWriteMode.ts'
-import { normalizeFlowVariantArchive } from '../src/utils/skillFlowVariants.ts'
+import { normalizeFlowVariantArchive, splitSharedPreparation, flowArchiveForStorage } from '../src/utils/skillFlowVariants.ts'
 
 const flow = ['a', 'b'].map(id => ({
-  id, skillId: 'skill', skillSource: 'custom', count: 1, ownerAgentId: 'agent', staggerPhase: 'normal', critMode: 'expected',
+  id, preparedId: 'p', count: 1, ownerAgentId: 'agent', staggerPhase: 'normal', critMode: 'expected',
 }))
 const active = ref(0)
 const notes = ref([])
@@ -39,12 +39,13 @@ const base = {
   selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'panel', panelState: {},
 }
 const plain = { id: 'flow-1', kind: 'editable', name: '旧流程', slots: [
-  { flow }, { flow: [] }, { flow: [] },
+  { prepared: [{ id: 'p', skillId: 'skill',skillSource:'custom' }], flow }, { prepared: [], flow: [] }, { prepared: [], flow: [] },
 ] }
 const blankRows = JSON.parse(JSON.stringify(notes.value))
 const annotated = { ...plain, id: 'flow-2', name: '有备注', blankRows }
 const archive = { activeId: 'flow-2', variants: [plain, annotated] }
-assert.deepEqual(normalizeFlowVariantArchive(archive), archive)
+const restored = splitSharedPreparation(normalizeFlowVariantArchive(archive))
+assert.deepEqual(flowArchiveForStorage(restored.archive, restored.prepared), archive)
 const invalid = { ...annotated, blankRows: [{ ...blankRows[0], id: 'a' }] }
 const mixed = normalizeFlowVariantArchive({ ...archive, variants: [plain, invalid] })
 assert.equal(mixed.activeId, null)

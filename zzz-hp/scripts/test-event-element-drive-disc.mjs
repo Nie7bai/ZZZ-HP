@@ -274,7 +274,7 @@ for (const order of [[wind, ice, fire], [fire, ice, wind]]) {
     skills: { [hit.skill.id]: hit.skill },
     flows: [{ id: 'flow', name: '挽昼', slots: [{
       prepared: [{ id: 'p', skillId: hit.skill.id, skillSource: 'custom' }],
-      flow: [{ id: 'A', ownerAgentId: 'owner', skillId: hit.skill.id, skillSource: 'custom', count: 1, staggerPhase: 'stagger', critMode: 'expected' }],
+      flow: [{ id: 'A', ownerAgentId: 'owner', preparedId: 'p', count: 1, staggerPhase: 'stagger', critMode: 'expected' }],
     }, { prepared: [], flow: [] }] }],
   }
   const row = { id: '1', rank: 0, refine: 1, flowId: 'flow', wengineId: 'none' }
@@ -483,8 +483,8 @@ async function compareFifthSearch(input) {
   assert.deepEqual(tips.find(g => g.label.includes('炎狱重金属')).items, ['增伤% +10'])
   assert.ok(!tips.some(g => g.label.includes('局外面板')))
   const prepared = runtime.getHitDetail({ ...hit, panelMods: { dmgBonus: 9 } }).evaluation
-  assert.deepEqual(prepared.dmgBonusSources.filter(s => s.kind === 'prepared').map(s => s.amount), [])
-  assert.equal(prepared.dmgBonusSources.reduce((sum, s) => sum + s.amount, 0), 76)
+  assert.deepEqual(prepared.dmgBonusSources.filter(s => s.kind === 'prepared').map(s => s.amount), [9])
+  assert.equal(prepared.dmgBonusSources.reduce((sum, s) => sum + s.amount, 0), 85)
   const air = runtime.getHitDetail({ ...hit, elementOverride: '风' }).evaluation
   assert.deepEqual(air.dmgBonusSources.filter(s => s.kind === 'twoPiece').map(s => [s.discId, s.fromFourPiece, s.amount]),
     [[wind, true, 10]])

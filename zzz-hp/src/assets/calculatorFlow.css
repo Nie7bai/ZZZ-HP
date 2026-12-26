@@ -256,11 +256,11 @@ body:has(.calc-arcade) .af-variant-menu .variant-confirm-actions .variant-danger
 #skill-flow.arc-flow .af-prepared .af-times { text-align: right; width: 2.8em; flex: none }
 #skill-flow.arc-flow .af-prepared [data-row=prepared] .sf-card-actions .mini-btn { width: var(--af-prep-action); padding: 0 }
 #skill-flow.arc-flow .af-prepared [data-row=prepared] .mini-btn.danger span { font-size: var(--af-small) }
-#skill-flow.arc-flow [data-row] .add-prepared-btn:not(:disabled),
+#skill-flow.arc-flow [data-row] .add-prepared-btn:not(.af-again),
 #skill-flow.arc-flow [data-row=prepared] .mini-btn:not(.danger) {
   color: #161719 !important; background: var(--arc-solid) !important; border-color: #111 !important;
 }
-#skill-flow.arc-flow [data-row] .add-prepared-btn:disabled { cursor: default; color: var(--arc-yellow) !important; background: #1b1c20 !important }
+#skill-flow.arc-flow [data-row] .af-again { color: var(--arc-yellow) !important; background: #1b1c20 !important }
 #skill-flow.arc-flow [data-row] .mini-btn.danger {
   background: transparent !important; color: #646972 !important; box-shadow: none; border: none !important; padding: 0;
 }

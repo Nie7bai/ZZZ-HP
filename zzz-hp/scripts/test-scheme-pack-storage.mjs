@@ -1,4 +1,3 @@
-import { convertV6Entry } from '@shared/schemeV6Conversion.js'
 import { seedCalculatorStorage } from './_seedCalculatorStorage.mjs'
 /**
  * 方案包 IndexedDB 数据入口回归（P4C1 / P4C2-A）
@@ -110,8 +109,7 @@ function scheme(name, extra = {}) {
     ...(extra.slotPanels ? { slotPanels: extra.slotPanels } : {}),
     folder,
     order: extra.order ?? 0,
-    preparation: extra.preparation ?? [],
-    slots: extra.slots ?? [{ flow: [] }],
+    slots: extra.slots ?? [{ prepared: [], flow: [] }],
     ...(extra.origin ? { origin: extra.origin } : {}),
     ...(extra.sharedPresetId ? { sharedPresetId: extra.sharedPresetId } : {}),
   }
@@ -125,14 +123,14 @@ const draft = (over = {}) => ({
   selectedBangbooId: 'none',
   bangbooRefine: 1,
   panelCalcMode: 'panel',
-  slots: [{ flow: [{ id: 'draft-flow', count: 1, skillId: 'draft', skillSource: 'custom' }] }],
+  slots: [{ prepared: [], flow: [{ id: 'draft-flow', count: 1, preparedId: 'p' }] }],
   ...over,
 })
 
 function pack(extra = {}) {
   const body = {
     type: 'zzz-hp-schemes',
-    version: 7,
+    version: 6,
     exportedAt: 1,
     dirs: extra.dirs ?? {},
     schemes: extra.schemes ?? {},
@@ -185,7 +183,7 @@ console.log('[1] 覆盖导入：整库替换、清空草稿与当前方案')
           importedPanel: { atk: 2200, impact: null, energyRegen: 0, anomalyControl: null },
           affixDerivedPanel: { atk: 2300, impact: 141.6, energyRegen: null, anomalyControl: 0 },
         } },
-        preparation: [[{ id: 'p1', skillId: 'in-skill', skillSource: 'custom' }]],
+        slots: [{ prepared: [{ id: 'p1', skillId: 'in-skill', skillSource: 'custom' }], flow: [] }],
       }),
     },
     currentId: 's:/新/包方案',
@@ -222,7 +220,7 @@ console.log('[2] 旧包缺少 skillGroups：覆盖不碰本机自建组')
   })
   const oldPack = JSON.stringify({
     type: 'zzz-hp-schemes',
-    version: 7,
+    version: 6,
     exportedAt: 1,
     dirs: {},
     schemes: { 's:/旧包方案': scheme('旧包方案') },
@@ -262,8 +260,8 @@ console.log('[2c] 非空损坏包或缺少方案列表不得清空 IndexedDB')
   const files = [
     ['全部损坏的方案条目', pack({ schemes: { 's:/坏条目': null } })],
     ['全部损坏的旧格式条目', JSON.stringify([null])],
-    ['缺少方案列表', JSON.stringify({ type: 'zzz-hp-schemes', version: 7, customSkills: [], skillGroups: [] })],
-    ['方案列表不是对象', JSON.stringify({ type: 'zzz-hp-schemes', version: 7, schemes: 5, customSkills: [], skillGroups: [] })],
+    ['缺少方案列表', JSON.stringify({ type: 'zzz-hp-schemes', version: 6, customSkills: [], skillGroups: [] })],
+    ['方案列表不是对象', JSON.stringify({ type: 'zzz-hp-schemes', version: 6, schemes: 5, customSkills: [], skillGroups: [] })],
   ]
   for (const [name, file] of files) {
     const storage = makeStorage()
@@ -324,7 +322,7 @@ for (const mode of ['replace', 'merge']) {
     loadedSchemeId: 's:/旧',
     draft: draft({ loadedSchemeId: 's:/旧' }),
   })
-  const broken = { ...scheme('B'), slots: [null, { flow: [{ skillId: 'forensic-skill', skillSource: 'custom' }] }] }
+  const broken = { ...scheme('B'), slots: [null, { prepared: [{ skillId: 'forensic-skill', skillSource: 'custom' }] }] }
   const file = pack({
     schemes: {
       's:/A': { ...scheme('A'), teamSlots: [teamSlot('alpha')] },
@@ -416,9 +414,11 @@ console.log('[3] 合并导入：保留草稿/未选数据，换号重映射且�
   const incoming = pack({
     schemes: {
       's:/外来': scheme('外来', {
-        preparation: [[{ id: 'p-skill', skillId: 'dup', skillSource: 'custom' }]],
         slots: [
           {
+            prepared: [
+              { id: 'p-skill', skillId: 'dup', skillSource: 'custom' },
+            ],
             flow: [],
           },
         ],
@@ -439,9 +439,9 @@ console.log('[3] 合并导入：保留草稿/未选数据，换号重映射且�
   const mergedEntry = byPath(afterFirst, 's:/外来')
   check(
     '普通准备行和库中组成员跟随换号',
-    mergedEntry?.preparation?.[0]?.[0]?.skillId === remappedSkillId &&
+    mergedEntry?.slots?.[0]?.prepared?.[0]?.skillId === remappedSkillId &&
       afterFirst.customGroups.find(item => item.id === remappedGroupId).members[0].skillId === remappedSkillId,
-    JSON.stringify(mergedEntry?.preparation?.[0]),
+    JSON.stringify(mergedEntry?.slots?.[0]?.prepared),
   )
   check('本机草稿保留', afterFirst.draft?.slots?.[0]?.flow?.[0]?.id === 'draft-flow')
   check('本机原方案保留', Boolean(byPath(afterFirst, 's:/本机')))
@@ -608,14 +608,16 @@ console.log('[7] 导出：选择范围含目录与依赖，导回同口径（整
           extraGains: [{ id: 'gain-1', name: '测试增益', effects: [{ id: 'eff-1', stat: 'atkFlat', value: 120 }] }],
           enemyInput: { level: 60, defense: 900, resistance: 0.1 },
         },
-        preparation: [[{ id: 'pa', skillId: 'custom-a', skillSource: 'custom' }]],
         slots: [
           {
+            prepared: [
+              { id: 'pa', skillId: 'custom-a', skillSource: 'custom', extraMods: { dmgBonus: 12 } },
+            ],
             flow: [
               {
                 id: 'ev-1',
                 ownerAgentId: 'alice',
-                skillId: 'custom-a', skillSource: 'custom',
+                preparedId: 'pa',
                 count: 2,
                 staggerPhase: 'normal',
                 critMode: 'expected',
@@ -656,7 +658,7 @@ console.log('[7] 导出：选择范围含目录与依赖，导回同口径（整
   check('夹具按现行导入归一化落库', seeded.errors.length === 0, JSON.stringify(seeded.errors))
 
   const full = JSON.parse(await exportDamageCalcHistoryFromStorage({ storage: source }))
-  check('导出类型与版本', full.type === 'zzz-hp-schemes' && full.version === 7)
+  check('导出类型与版本', full.type === 'zzz-hp-schemes' && full.version === 6)
   check('导出含全部方案', Object.keys(full.schemes).sort().join(',') === 's:/乙/乙方案,s:/甲/甲方案')
   check('导出含自建招式与组', full.customSkills.length === 1 && full.skillGroups.length === 1)
   check('导出当前方案', full.currentId === 's:/乙/乙方案')
@@ -693,7 +695,7 @@ console.log('[7] 导出：选择范围含目录与依赖，导回同口径（整
   check('导回后自建组逐字段相等', sameJson(restored.customGroups, baseline.customGroups))
 
   const restoredEntry = byPath(restored, 's:/甲/甲方案')
-  const preparedRows = restoredEntry?.preparation?.[0] ?? []
+  const preparedRows = restoredEntry?.slots?.[0]?.prepared ?? []
   const restoredFlow = restoredEntry?.slots?.[0]?.flow ?? []
   const restoredSkillIds = new Set(restored.customSkills.map((item) => item.id))
   const restoredGroupIds = new Set(restored.customGroups.map((item) => item.id))
@@ -706,17 +708,18 @@ console.log('[7] 导出：选择范围含目录与依赖，导回同口径（整
   check(
     '导回后流程行仍指向本方案准备行',
     restoredFlow.length > 0 &&
-      restoredFlow.every((row) => preparedRows.some((preparedRow) => preparedRow.skillId === row.skillId)),
+      restoredFlow.every((row) => preparedRows.some((preparedRow) => preparedRow.id === row.preparedId)),
     JSON.stringify(restoredFlow),
   )
 }
 
 for (const agentId of ['yixuan', 'ellen']) {
   const storage = makeStorage()
-  const preset = { version: 7,
+  const preset = { version: 6,
     id: 'old-preset', name: '旧版共用',
     payload: { ...scheme('旧版共用'), teamSlots: [teamSlot(agentId)], slots: [{
-      flow: [{ id: 'r', ownerAgentId: agentId, skillId: 'old-public', skillSource: 'custom', count: 1 }],
+      prepared: [{ id: 'p', skillId: 'old-public', skillSource: 'custom' }],
+      flow: [{ id: 'r', ownerAgentId: agentId, preparedId: 'p', count: 1 }],
     }] },
     dependencies: { customSkills: [{ ...skill('old-public', { agentId: '' }), damageType: 'direct' }] },
   }
@@ -731,7 +734,7 @@ for (const agentId of ['yixuan', 'ellen']) {
   const storage = makeStorage()
   const payload = scheme('无内部编号')
   delete payload.id
-  const preset = { version: 7, id: 'server-only', name: payload.name, folder: '/公开', payload }
+  const preset = { version: 6, id: 'server-only', name: payload.name, folder: '/公开', payload }
   const first = await useSharedSchemeIntoStorage(preset, { storage })
   const next = await useSharedSchemeIntoStorage(preset, { storage })
   const snap = await storage.readFullSnapshot()
@@ -747,15 +750,15 @@ console.log('[8] 共用方案：标记与选中随正文同次提交，重复使
 {
   const storage = makeStorage()
   await seed(storage, { schemes: { 's:/本机': scheme('本机') } })
-  const preset = { version: 7,
+  const preset = { version: 6,
     id: 'preset-1',
     name: '共享方案',
     folder: '/共享',
     payload: scheme('共享方案', {
       folder: '/共享',
-      preparation: [[{ id: 'pp', skillId: 'dep-skill', skillSource: 'custom' }]],
       slots: [
         {
+          prepared: [{ id: 'pp', skillId: 'dep-skill', skillSource: 'custom' }],
           flow: [],
         },
       ],
@@ -799,7 +802,10 @@ console.log('[9] 同名预设：由重映射后的实际匹配决定选中项')
   const storage = makeStorage()
   const legacyId = 's:/本机同名'
   const slots = (count, skillId = 'same-skill') => [{
-    flow: [{ id: 'shared-flow', skillId, skillSource: 'custom', count }],
+    prepared: [
+      { id: 'shared-prepared', skillId, skillSource: 'custom' },
+    ],
+    flow: [{ id: 'shared-flow', preparedId: 'shared-prepared', count }],
   }]
   await seed(storage, {
     schemes: { [legacyId]: scheme('本机同名', { slots: slots(7) }) },
@@ -809,7 +815,7 @@ console.log('[9] 同名预设：由重映射后的实际匹配决定选中项')
     customGroups: [group('same-group', { name: '本机组', memberSkillId: 'same-skill' })],
   })
   const localId = byPath(await storage.readFullSnapshot(), legacyId).id
-  const preset = { version: 7,
+  const preset = { version: 6,
     id: 'preset-same-name',
     name: '本机同名',
     folder: '',
@@ -826,7 +832,7 @@ console.log('[9] 同名预设：由重映射后的实际匹配决定选中项')
   const remappedGroup = afterFirst.customGroups.find(item => item.id !== 'same-group')
   check('同名首次复制且依赖各换号一次', first.errors.length === 0 && first.loadedId !== localId &&
     first.remappedSkills === 1 && first.remappedGroups === 1 &&
-    copy?.slots?.[0]?.flow?.[0]?.skillId === remappedSkill?.id &&
+    copy?.slots?.[0]?.prepared?.[0]?.skillId === remappedSkill?.id &&
     remappedGroup?.members[0].skillId === remappedSkill?.id)
   const second = await useSharedSchemeIntoStorage(preset, { storage })
   const afterSecond = await storage.readFullSnapshot()
@@ -856,18 +862,11 @@ console.log('[9] 同名预设：由重映射后的实际匹配决定选中项')
 
 console.log('')
 {
-  for (const extraMods of [{ dmgBonus: 12 }, { baseMult: { toString: null } }]) {
-    const slots = [{ prepared: [{ id: 'prep', skillId: 'fixture-custom', skillSource: 'custom', extraMods }],
-      flow: [{ id: 'f', preparedId: 'prep', count: 2 }] }]
-    const isolated = convertV6Entry({ slots }).flowVariants.variants[0]
-    check('旧版非零或损坏 extraMods 隔离并保留原文', isolated.kind === 'isolated' &&
-      isDeepStrictEqual(JSON.parse(isolated.rawJson).slots, slots))
-  }
   const prepared = [{ id: 'prep', skillId: 'fixture-custom', skillSource: 'custom' }]
-  const flow = [{ id: 'f', skillId: 'fixture-custom', skillSource: 'custom', count: 2 }]
-  const a = { id: 'A', name: '健康 A', kind: 'editable', slots: [{ flow }] }
+  const flow = [{ id: 'f', preparedId: 'prep', count: 2 }]
+  const a = { id: 'A', name: '健康 A', kind: 'editable', slots: [{ prepared, flow }] }
   const b = { id: 'B', name: '损坏 B', kind: 'editable', slots: [{
-    flow: [{ ...flow[0], count: { toString: null } }],
+    prepared: [{ ...prepared[0], extraMods: { baseMult: { toString: null } } }], flow,
   }] }
   const c = { ...a, id: 'C', name: '健康 C' }
   for (const mode of ['merge','replace']) {

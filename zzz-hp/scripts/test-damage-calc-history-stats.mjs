@@ -26,9 +26,9 @@ check(
   schemeStats({
     teamSlots: [{ agentId: 'alice' }, { agentId: '' }, { agentId: 'carol' }],
     slots: [
-      { flow: [{ id: 'a', count: 1, skillId: 'test', skillSource: 'preset' }, { id: 'b', count: 1, skillId: 'test', skillSource: 'preset' }] },
-      { flow: [] },
-      { flow: [{ id: 'c', count: 1, skillId: 'test', skillSource: 'preset' }] },
+      { prepared: [], flow: [{ id: 'a', count: 1 }, { id: 'b', count: 1 }] },
+      { prepared: [], flow: [] },
+      { prepared: [], flow: [{ id: 'c', count: 1 }] },
     ],
   }),
   { charN: 2, skillN: 3 },
@@ -36,7 +36,7 @@ check(
 
 check(
   '编号无法追溯的旧流程不混入可用出招统计',
-  schemeStats({ teamSlots: [{ agentId: 'alice' }], slots: [{ flow: [{ id: 'a' }, {}] }] }),
+  schemeStats({ teamSlots: [{ agentId: 'alice' }], slots: [{ prepared: [], flow: [{ id: 'a' }, {}] }] }),
   { charN: 1, skillN: 0 },
 )
 
@@ -65,7 +65,7 @@ const importAndReadStats = async (entry) => {
   const importResult = await importPack(
     JSON.stringify({
       type: 'zzz-hp-schemes',
-      version: 7,
+      version: 6,
       exportedAt: Date.now(),
       dirs: {},
       schemes: { [entry.id]: entry },
@@ -106,7 +106,7 @@ check(
     name: 'partial',
     savedAt: 1,
     teamSlots: [{ agentId: 'alice' }],
-    slots: [{}],
+    slots: [{ prepared: [] }],
   }),
   acceptedPartialStats,
 )
@@ -134,7 +134,7 @@ const readBackPanel = async (entry) => {
   await importPack(
     JSON.stringify({
       type: 'zzz-hp-schemes',
-      version: 7,
+      version: 6,
       exportedAt: Date.now(),
       dirs: {},
       schemes: { [entry.id]: entry },

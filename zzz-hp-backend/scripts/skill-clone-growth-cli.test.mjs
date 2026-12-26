@@ -23,18 +23,9 @@ const missingOnce = { ...once, id: 'fixture-e', definitionRevision: 'from-bundle
 function injectMemoryConnection(mysqlModule) {
   const { default: mysql } = mysqlModule
   const skills = new Map()
-  const groups = new Map()
   const query = async (sql, params = []) => {
     const stmt = String(sql).trim().replace(/\s+/g, ' ')
     if (stmt === 'SELECT DATABASE() AS db') return [[{ db: process.env.DB_NAME || 'zzz' }]]
-    if (stmt.startsWith('SELECT element FROM')) return [[{ element: '火' }]]
-    if (stmt.startsWith('INSERT INTO calculator_skill_groups')) {
-      const [agent_id, name, note, members, id] = params
-      if (id === 'fail') throw Error('injected group write failure')
-      groups.set(id, { id, agent_id, name, note, members })
-      console.log('GROUP_WRITE ' + id)
-    }
-    if (stmt.includes('calculator_skill_groups WHERE')) return [[groups.get(params[0])].filter(Boolean)]
     if (/^SELECT COUNT/i.test(stmt)) return [[{ c: /calculator_skills/.test(stmt) ? skills.size : 0 }]]
     if (/^SELECT.*\sFROM .?calculator_skills/i.test(stmt)) {
       const candidates = /\bWHERE .?id.?\s*=\s*\?/i.test(stmt)
@@ -70,8 +61,8 @@ function injectMemoryConnection(mysqlModule) {
     if (/^(SELECT|SHOW)/i.test(stmt)) return [[]]
     return [{ affectedRows: 1 }]
   }
-  const conn = { query, execute: query, beginTransaction: async () => {}, commit: async () => console.log('TX_COMMIT'),
-    rollback: async () => console.log('TX_ROLLBACK'), release: () => {}, end: async () => {},
+  const conn = { query, execute: query, beginTransaction: async () => {}, commit: async () => {},
+    rollback: async () => {}, release: () => {}, end: async () => {},
   }
   mysql.createConnection = async () => conn
   mysql.createPool = () => ({ ...conn, getConnection: async () => conn })
@@ -157,19 +148,4 @@ test('K7 CLI 第二条事件倍率非法时整批未写入', (t) => {
   assert.equal(result.status, 1, result.stderr)
   assert.match(result.stderr, /事件模式倍率必须为 0/)
   assert.deepEqual(result.writes, [])
-})
-
-test('命令行按快照原编号创建组，第二组出错时招式与组全部回滚', t => {
-  const group = { id: 'first', agentId: source.agentId, name: '组', members: [{ skillId: source.id, order: 0, count: 2 }] }
-  const batch = { skills: [source], skillGroups: [group] }
-  const result = runCli(t, batch)
-  assert.equal(result.status, 0, result.stderr)
-  assert.match(result.stdout, /GROUP_WRITE first[\s\S]*TX_COMMIT/)
-  const broken = runCli(t, { ...batch, skillGroups: [group, { ...group, id: 'fail' }] })
-  assert.notEqual(broken.status, 0)
-  assert.match(broken.stderr, /injected group write failure/)
-  assert.match(broken.stdout, /TX_ROLLBACK/)
-  assert.doesNotMatch(broken.stdout, /TX_COMMIT/)
-  const invalid = runCli(t, { ...batch, skillGroups: [{ ...group, members: [] }] }, ['--dry-run'])
-  assert.notEqual(invalid.status, 0)
 })

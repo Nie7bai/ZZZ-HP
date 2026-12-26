@@ -1,7 +1,6 @@
 import { computed, ref, type Ref } from 'vue'
 import type { FlowBlankRow, FlowEntry } from '@/types/damageCalcHistory'
-import { reserveFlowId } from '@/utils/flowIds'
-import { normalizeEventElement } from '@/utils/resolvedHit'
+import { newLocalId, normalizeEventElement } from '@/utils/resolvedHit'
 
 export type FlowEditField = 'staggerPhase' | 'elementOverride' | 'anomalyPowerAgentId' | 'triggerAgentId'
 
@@ -33,7 +32,6 @@ export function useFlowSequence(
   slot: Ref<number>,
   blanks: Ref<FlowBlankRow[]>,
   showBlanks: () => boolean,
-  allEntries: () => FlowEntry[] = entries,
 ) {
   const sequence = computed(() => {
     const flow = entries()
@@ -94,13 +92,7 @@ export function useFlowSequence(
       groupNotice.value = '只有次数为 1 的出招才能成组。请取消勾选其他行，重复出招可分成多行。'
       return
     }
-    let id: string
-    try {
-      id = targetId ?? reserveFlowId('group', new Set(groups.value.keys()))
-    } catch (error) {
-      groupNotice.value = String(error)
-      return
-    }
+    const id = targetId ?? newLocalId('group')
     for (const entry of candidates) entry.editorGroupId = id
     clearSelection()
   }
@@ -112,20 +104,9 @@ export function useFlowSequence(
     for (const entry of groups.value.get(id)?.members ?? []) delete entry.editorGroupId
   }
 
-  function occupiedRowIds() {
-    return new Set([...allEntries(), ...blanks.value].map(row => row.id))
-  }
-
   function addBlank() {
-    let id: string
-    try {
-      id = reserveFlowId('blank', occupiedRowIds())
-    } catch (error) {
-      groupNotice.value = String(error)
-      return
-    }
     blanks.value = [...blanks.value, {
-      id, slotIndex: slot.value, after: entries().length, note: '',
+      id: newLocalId('blank'), slotIndex: slot.value, after: entries().length, note: '',
     }]
   }
   function editBlank(id: string, note: string) {
@@ -175,6 +156,6 @@ export function useFlowSequence(
   }
   return {
     sequence, ordinals, addBlank, editBlank, removeBlank, removeEntry, moveRow, moveGroup,
-    groups, occupiedRowIds, picked, pick, groupNotice, clearSelection, groupSelection, leaveGroup, dissolveGroup,
+    groups, picked, pick, groupNotice, clearSelection, groupSelection, leaveGroup, dissolveGroup,
   }
 }

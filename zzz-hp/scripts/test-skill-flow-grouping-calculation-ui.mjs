@@ -22,7 +22,7 @@ const skill = { id: 's', agentId: 'owner', name: '起手', source: 'preset',
 store.presetSkills = [skill]
 const workspace = { section: 'flow', flows: [], schemeId: 'scheme', flowId: 'first', navigate() {} }
 const teamSlots = [{ agentId: 'owner' }, { agentId: '' }, { agentId: '' }]
-const row = { id: 'r', skillId: 's', skillSource: 'preset', ownerAgentId: 'owner', count: 1, staggerPhase: 'normal', editorGroupId: 'g' }
+const row = { id: 'r', preparedId: 'p', ownerAgentId: 'owner', count: 1, staggerPhase: 'normal', editorGroupId: 'g' }
 function flowProps(flow, hitDamages) {
   const slots = [
     { prepared: [{ id: 'p', skillId: 's', skillSource: 'preset' }, { id: 'bad', skillId: 'lost', skillSource: 'preset' }], flow },
@@ -81,8 +81,8 @@ async function verifyPageResults(sectionName) {
     })
     for (const id of ['ordinary', 'hasOwnProperty', '__proto__', 'constructor', '__v_raw']) {
       batch = Promise.withResolvers()
-      page.schemeSlots = [{ prepared: [],
-        flow: [id, 'other'].map(key => ({ ...row, id: key, skillId: f.skill.id, skillSource: 'custom', ownerAgentId: f.teamSlots[0].agentId })) }]
+      page.schemeSlots = [{ prepared: [{ id: 'p', skillId: f.skill.id, skillSource: 'custom' }],
+        flow: [{ ...row, id }, { ...row, id: 'other' }] }]
       await batch.promise
       await flowView.settle()
       const keys = [id, 'other']
@@ -131,8 +131,8 @@ try {
   }, pinia)
   const total = () => view.one('.af-team-total strong').textContent
   assert.equal(total(), '0')
-  for (const [skillId, reason] of [['lost', /lost/], ['absent', /absent/]]) {
-    await view.setProps(flowProps([row, { ...row, id: 'broken', skillId }], { r: 1234 }))
+  for (const [preparedId, reason] of [['bad', /lost/], ['absent', /准备项.*absent.*不存在/]]) {
+    await view.setProps(flowProps([row, { ...row, id: 'broken', preparedId }], { r: 1234 }))
     assert.equal(total(), '—', '不能将健康行 1234 当作残缺流程总伤')
     assert.match(view.one('[role="alert"]').textContent, reason)
     await view.setProps({ workspace: { ...workspace, section: 'stat' } })
@@ -140,7 +140,7 @@ try {
     assert.match(view.text(), reason)
     await view.setProps({ workspace })
   }
-  console.log('PASS K8 合法零伤，出招缺招式时流程与统计明确阻断')
+  console.log('PASS K8 合法零伤，缺准备项或招式时流程与统计明确阻断')
   for (const mode of ['ordinary','extra-team']) {
     const f = eventFixture({ mode, damageType: 'normal', effects: [createEmptyBuffEffect({
       id: 'stack', stat: 'atk', kind: 'stacked', maxStacks: 5, defaultStacks: 1, valuePerStack: 50, enabledDefault: true,
@@ -204,17 +204,17 @@ try {
   const dual = { ...skill, id: 'dual', name: '异放', damageType: 'anomalyRelease' }
   store.presetSkills = [skill, dual]
   const agents = ['owner', 'power', 'trigger'].map(id => ({ id, name: id }))
-  const prepared = [{ id: 'p', skillId: dual.id, skillSource: dual.source, alias: '甲出招' }]
-  const dualRow = { ...row, skillId: dual.id }
-  const entries = [{ ...dualRow, buffOverrides: { disabledEffectIds: ['untouched'] } },
-    { ...dualRow, id: 'r#0:s', triggerAgentId: 'power' }, { ...dualRow, id: 'W', editorGroupId: undefined }]
+  const defaults = { id: 'p', skillId: dual.id, skillSource: dual.source, alias: '甲出招', anomalyPowerAgentId: 'owner', triggerAgentId: 'owner' }
+  const prepared = [defaults, { ...defaults, id: 'q', alias: '乙出招', triggerAgentId: 'power' }]
+  const entries = [{ ...row, buffOverrides: { disabledEffectIds: ['untouched'] } },
+    { ...row, id: 'r#0:s', preparedId: 'q' }, { ...row, id: 'W', editorGroupId: undefined }]
   const options = { slots: [{ prepared, flow: entries }, { prepared: [], flow: [] }, { prepared: [], flow: [] }],
     teamSlots: agents.map(agent => ({ agentId: agent.id })), findSkill: store.findSkill }
   await view.setProps({ workspace, agents, teamSlots: options.teamSlots, slots: options.slots, buffEffects: [],
     hits: resolveFlow(options).hits, hitDamages: { r: 0, 'r#0:s': 20, W: 10 }, resolveFlowProblem: () => '' })
   await view.settle()
   const names = view.all('.af-sequence .af-name')
-  assert.deepEqual(names.map(element => element.querySelector('.sf-name').textContent.trim()), ['甲出招', '甲出招', '甲出招'])
+  assert.deepEqual(names.map(element => element.querySelector('.sf-name').textContent.trim()), ['甲出招', '乙出招', '甲出招'])
   names[0].click()
   await view.settle()
   const selects = view.all('.af-mask[open] .agent-row select')
@@ -233,9 +233,10 @@ try {
   await setActor(0, '')
   await setActor(1, '')
   assert.deepEqual(actualActors(), [['owner','owner'], ['owner','power'], ['owner','owner']])
-  assert.deepEqual(view.state.slots[0].flow[0], { ...dualRow, buffOverrides: { disabledEffectIds: ['untouched'] } })
-  assert.deepEqual(view.state.slots[0].prepared[0], { id: 'p', skillId: 'dual', skillSource: 'preset', alias: '甲出招' })
-  console.log('PASS K2/K7 详情按行修改与清除代理人，准备别名、出招默认和例外独立')
+  assert.deepEqual(view.state.slots[0].flow[0], { ...row, buffOverrides: { disabledEffectIds: ['untouched'] } })
+  assert.deepEqual(view.state.slots[0].prepared[0], { id: 'p', skillId: 'dual', skillSource: 'preset', alias: '甲出招',
+    anomalyPowerAgentId: 'owner', triggerAgentId: 'owner' })
+  console.log('PASS K2/K7 详情按行修改与清除代理人，准备别名、共享默认和例外独立')
 } finally {
   view?.unmount()
   disposePinia(pinia)

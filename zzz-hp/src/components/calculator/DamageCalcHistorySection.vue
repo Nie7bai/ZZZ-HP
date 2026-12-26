@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import InfoTip from '@/components/common/InfoTip.vue'
 import SchemeTeamDetails from '@/components/calculator/SchemeTeamDetails.vue'
-import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
-import { chooseV6Flow, convertV6File, exportV6Original, previewV6Upgrade } from '@/utils/calculatorV6Upgrade'
-import { downloadOriginalArchive, downloadArchiveJson } from '@/utils/calculatorStorageMigration'
+import { downloadOriginalArchive } from '@/utils/calculatorStorageMigration'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { AgentBuffDoc, DriveDiscBuffDoc, WengineBuffDoc } from '@/types/calculator'
 import { summarizeSchemeTeam } from '@/utils/schemeTeamSummary'
@@ -103,63 +101,6 @@ const emit = defineEmits<{
 const importMode = ref<'replace' | 'merge'>('replace')
 /** 导出 / 导入 / 共用方案同一时段只跑一个，按钮真的开始后才置忙并防重复 */
 const packBusy = ref(false)
-const v6FileInput = ref<HTMLInputElement | null>(null)
-async function withUpgradeStatus(run: () => Promise<void>) {
-  if (packBusy.value) return
-  packBusy.value = true
-  try { await run() }
-  catch (error) { reportAction('v6 操作未完成，原件未修改。' + String(error)) }
-  finally { packBusy.value = false }
-}
-
-function takeV6Original() {
-  return withUpgradeStatus(async () => {
-    downloadArchiveJson(await exportV6Original(), 'zzz-hp-v6-originals')
-    reportAction('v6 原件已生成，请核对浏览器下载记录。')
-  })
-}
-
-function upgradePresets() {
-  const store = useCalculatorBuffStore()
-  if (!store.skillTargetCatalogReady) throw new Error('招式目录尚未核实，请重新加载后重试')
-  return { presetSkills: store.presetSkills, presetGroups: store.presetSkillGroups }
-}
-
-function upgradeV6Browser() {
-  return withUpgradeStatus(async () => {
-    const upgrade = await previewV6Upgrade({ ...upgradePresets(), chooseFlow: chooseV6Flow })
-    downloadArchiveJson(upgrade.backup, 'zzz-hp-v6-originals')
-    const action = upgrade.merge
-      ? '已有本机数据，将合并方案并保留本机草稿和当前项。'
-      : '本机库为空，将恢复方案、当前项及可用的工作草稿。'
-    confirmAlways({
-      title: '升级浏览器 v6 方案库',
-      message: '请先确认已下载 v6 原件。待处理 ' + upgrade.count + ' 份。' + action +
-        '确认后请刷新页面读取新版库。' + upgrade.notices.join('；'),
-      confirmText: '已备份，确认升级',
-      importPreview: true,
-    }, () => withUpgradeStatus(async () => {
-      const report = await upgrade.commit()
-      reportAction(formatImportResult(report) + '。请刷新页面读取升级后的方案和草稿。')
-    }))
-  })
-}
-
-function upgradeV6File(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
-  return withUpgradeStatus(async () => {
-    const { converted, notices } = convertV6File(JSON.parse(await file.text()), upgradePresets().presetSkills, chooseV6Flow)
-    const json = JSON.stringify(converted, null, 2)
-    const preview = await props.previewImport(json, 'replace')
-    if (preview.errors.length) throw new Error([...notices, ...preview.errors].join('；'))
-    downloadArchiveJson(json, 'zzz-hp-schemes-v' + converted.version)
-    reportAction('已另存新版方案副本，本机库未修改。' + [...notices, ...preview.notices].join('；'))
-  })
-}
-
 async function requestOriginalArchive() {
   if (packBusy.value) return
   packBusy.value = true
@@ -1706,13 +1647,6 @@ defineExpose({
             <div class="scheme-toolbar-menu-panel">
               <button v-if="!manageMode" type="button" class="save-btn" :disabled="saving"
                 @click="toolbarMenu?.removeAttribute('open'); requestOriginalArchive()">取回旧版原件</button>
-              <button type="button" class="save-btn" :disabled="packBusy"
-                @click="toolbarMenu?.removeAttribute('open'); takeV6Original()">取回 v6 原件</button>
-              <button type="button" class="save-btn" :disabled="packBusy"
-                @click="toolbarMenu?.removeAttribute('open'); upgradeV6Browser()">升级浏览器 v6 方案库</button>
-              <input ref="v6FileInput" type="file" hidden accept=".json,application/json" @change="upgradeV6File" />
-              <button type="button" class="save-btn" :disabled="packBusy"
-                @click="toolbarMenu?.removeAttribute('open'); v6FileInput?.click()">转换 v6 文件副本</button>
               <template v-if="arcadeManaging">
                 <button type="button" class="save-btn" :disabled="packBusy || !selectedItems.length" @click="toolbarMenu?.removeAttribute('open'); exportSelected()">导出所选</button>
                 <button type="button" class="save-btn batch-bdel" :disabled="!selectedItems.length" @click="toolbarMenu?.removeAttribute('open'); batchDelete()">删除所选</button>
@@ -3035,8 +2969,6 @@ defineExpose({
 }
 
 .scheme-confirm-msg {
-  max-height: 55vh;
-  overflow-y: auto;
   margin: 0 0 1rem;
   font-size: 0.84rem;
   line-height: 1.55;

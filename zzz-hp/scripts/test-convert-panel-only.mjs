@@ -38,9 +38,9 @@ assert.equal(flowBuffOverrideExceptionCount(legacy), 0)
 assert.equal(isFlowBuffOverrideEmpty(legacy), true)
 const board = { editable: true, columns: [{ key: 'c' }], effects: new Map([['c', { effect: original('atk') }]]) }
 assert.equal(editFlowBuffRange(board, ['r'], 'c', { key: 'convertInputsByEffectId', value: 4000 }).size, 0)
-const slots = [{ flow: [
-  { id: 'r', count: 1, skillId: 'event-skill', skillSource: 'custom', editorGroupId: 'g', buffOverrides: legacy },
-  { id: 'm', count: 1, skillId: 'event-skill', skillSource: 'custom', editorGroupId: 'g', buffOverrides: legacy },
+const slots = [{ prepared: [{ id: 'p' }], flow: [
+  { id: 'r', count: 1, preparedId: 'p', editorGroupId: 'g', buffOverrides: legacy },
+  { id: 'm', count: 1, preparedId: 'p', editorGroupId: 'g', buffOverrides: legacy },
 ] }]
 const scheme = { flowVariants: { activeId: 'v', variants: [{ id: 'v', name: '甲', kind: 'editable', slots }] } }
 // 旧指定值在正文校验时拒绝，流程投影不能把它悄悄删掉变成合法数据。

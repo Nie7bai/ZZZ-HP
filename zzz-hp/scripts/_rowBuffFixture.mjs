@@ -16,11 +16,7 @@ export function rowBuffFixture(schemeFile) {
   )
 
   const flowResult = resolveFlow({
-    slots: scheme.slots.map(slot => ({ flow: slot.flow.map(row => {
-      const { preparedId, ...event } = row
-      const { skillId, skillSource, anomalyPowerAgentId, triggerAgentId } = slot.prepared.find(item => item.id === preparedId)
-      return { skillId, skillSource, anomalyPowerAgentId, triggerAgentId, ...event }
-    }) })),
+    slots: scheme.slots,
     teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId, rank: s.rank })),
     findSkill: (id) => skillById.get(id) ?? null,
     skillSubcategories: buffs.skillSubcategories,

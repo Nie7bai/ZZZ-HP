@@ -62,7 +62,7 @@ const { hits: [baseHit] } = resolveFlow({
       anomalyPowerAgentId: 'piper',
       triggerAgentId: 'remiel',
     }],
-    flow: [{ id: 'flow-1', skillId: testSkill.id, skillSource: 'preset', count: 3, staggerPhase: 'stagger' }],
+    flow: [{ id: 'flow-1', preparedId: 'prepared-1', count: 3, staggerPhase: 'stagger' }],
   }],
   teamSlots: [{ agentId: testSkill.agentId }, { agentId: 'piper' }, { agentId: 'remiel' }],
   findSkill: (id) => id === testSkill.id ? testSkill : null,
@@ -241,7 +241,7 @@ check('没有数值覆盖 → 清空后仍是 null（老口径不变）', plainE
 
 const groupEntry = {
   id: 'flow-3',
-  editorGroupId: 'g', count: 1, skillId: testSkill.id, skillSource: 'preset',
+  editorGroupId: 'g', count: 1, preparedId: 'p',
   buffOverrides: { stacksByEffectId: { s2: 5 } },
 }
 setFlowBuffEffectDisabled({
@@ -313,7 +313,7 @@ const secondOverride = {
   convertInputsByEffectId: { c1: 400 },
 }
 const entries = [firstOverride, secondOverride, null].map((buffOverrides, i) => ({
-  id: 'row-' + i, editorGroupId: 'g', skillId: testSkill.id, skillSource: 'preset', count: 1, buffOverrides,
+  id: 'row-' + i, editorGroupId: 'g', preparedId: 'p', count: 1, buffOverrides,
 }))
 const resolveRows = () => resolveFlow({
   slots: [{ prepared: [{ id: 'p', skillId: testSkill.id, skillSource: 'preset' }], flow: entries }],

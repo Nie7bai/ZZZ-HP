@@ -6,11 +6,11 @@ import { createCalculatorStorage, StorageVersionConflictError } from '../src/uti
 import { resolveDraftWriteMode } from '../src/utils/draftWriteMode.ts'
 const skill = { id: 'own', name: '普通', agentId: '', source: 'custom', damageType: 'normal', multiplierMode: 'fixed', baseMult: 100, skillTypes: [] }
 const prepared = [{ id: 'p', skillId: 'own', skillSource: 'custom', alias: '招式一' }]
-const row = (id, extra = {}) => ({ id, count: 1, skillId: 'own', skillSource: 'custom', staggerPhase: 'normal', ...extra })
-const variant = (id, flow) => ({ kind: 'editable', name: '流程' + id, id,
-  slots: [{ flow }] })
-const base = { preparation: [prepared], id: 's:/示例', name: '示例', order: 1, folder: '', teamSlots: [{ agentId: 'agent' }], panelState: {}, savedAt: 1 }
-const pack = (item, extra = {}) => JSON.stringify({ type: 'zzz-hp-schemes', version: 7, dirs: {},
+const row = (id, extra = {}) => ({ id, count: 1, preparedId: 'p', staggerPhase: 'normal', ...extra })
+const variant = (id, flow, prep = prepared) => ({ kind: 'editable', name: '流程' + id, id,
+  slots: [{ prepared: structuredClone(prep), flow }] })
+const base = { id: 's:/示例', name: '示例', order: 1, folder: '', teamSlots: [{ agentId: 'agent' }], panelState: {}, savedAt: 1 }
+const pack = (item, extra = {}) => JSON.stringify({ type: 'zzz-hp-schemes', version: 6, dirs: {},
   schemes: { [item.id]: item }, customSkills: [skill], ...extra })
 const storageFactory = () => {
   const factory = new IDBFactory()
@@ -21,7 +21,7 @@ const grouped = variant('A', [
   row('__v_raw', { staggerPhase: 'stagger', buffOverrides: { disabledEffectIds: ['off'] } }),
   row('hasOwnProperty', { staggerPhase: 'stagger' }), row('r'), row('r#0:y'),
 ])
-grouped.slots.push({ flow: [row('__proto__', { staggerPhase: 'stagger' }), row('constructor')] })
+grouped.slots.push({ prepared: [prepared[0]], flow: [row('__proto__', { staggerPhase: 'stagger' }), row('constructor')] })
 const ungrouped = { activeId: 'A', variants: [structuredClone(grouped)] }
 for (const slot of grouped.slots) for (const [index, item] of slot.flow.entries()) item.editorGroupId = index < 2 ? 'g' : 'h'
 const groupedArchive = { activeId: 'A', variants: [grouped] }
@@ -61,7 +61,7 @@ for (const mode of ['merge', 'replace', 'shared']) {
   const reopen = storageFactory()
   const storage = reopen()
   const report = mode === 'shared'
-    ? await useSharedSchemeIntoStorage({ version:7,dependencies:{customSkills:[skill]},id: 'shared', name: '另存', payload: checked.scheme }, { storage })
+    ? await useSharedSchemeIntoStorage({ version:6,dependencies:{customSkills:[skill]},id: 'shared', name: '另存', payload: checked.scheme }, { storage })
     : await importDamageCalcHistoryIntoStorage(exported, { mode, storage })
   assert.deepEqual(report.errors, [])
   storage.close()
@@ -77,7 +77,7 @@ for (const invalid of [b, missingRowId, variant('X', [row('x', { editorGroupId: 
   const payload = { ...base, slots: invalid.slots }
   const storage = open()
   const replaced = await importDamageCalcHistoryIntoStorage(pack(payload), { mode: 'replace', storage })
-  const shared = await useSharedSchemeIntoStorage({ version:7,dependencies:{customSkills:[skill]},id: 'bad', name: base.name, payload }, { storage })
+  const shared = await useSharedSchemeIntoStorage({ version:6,dependencies:{customSkills:[skill]},id: 'bad', name: base.name, payload }, { storage })
   for (const report of [replaced, shared]) {
     assert.equal(report.added, 0)
     assert.match(report.errors.join(), /旧技能组|分组|行号|不兼容|旧成员/)

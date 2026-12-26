@@ -18,6 +18,7 @@ import type {
   CalculatorBuffImportSummary,
 } from '@/types/calculator'
 import { clearAdminAuthenticated } from '@/utils/adminAuth'
+import { isCustomSkillGroup } from '@/utils/skillGroup'
 import '@/components/admin/calculator/adminCalculatorPanel.css'
 
 const router = useRouter()
@@ -30,8 +31,13 @@ const {
   driveDiscs,
   damageEventModes,
   presetSkills,
-  presetSkillGroups,
+  skillGroups,
 } = storeToRefs(store)
+
+/** 管理端导入导出只碰预设组，不含计算页本机自建 */
+const presetSkillGroups = computed(() =>
+  skillGroups.value.filter((item) => !isCustomSkillGroup(item)),
+)
 
 type SnapshotKey = keyof Pick<
   CalculatorBuffData,

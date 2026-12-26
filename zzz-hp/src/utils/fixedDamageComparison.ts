@@ -1,8 +1,8 @@
 import { buildOptimalEvalContext } from './optimalAffixAlloc'
 import { loadoutProblem } from './theoryLoadout'
-import { skillReferenceId } from '@shared/skillFlowArchive.js'
+import { isLegacyGroupPreparation, skillReferenceId } from '@shared/skillFlowArchive.js'
 import { restoreFifthElement } from './driveDiscBuild'
-import type { AgentPanelSources, FlowSlot } from '@/types/damageCalcHistory'
+import type { AgentPanelSources, SchemeSlot } from '@/types/damageCalcHistory'
 import { normalizeAffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import { computeExternalPanelFromTeamSlot, restoreAffixPanelPrecision } from '@/utils/affixPanelCalc'
 import { isWengineProfessionMatch } from '@/utils/calculatorUi'
@@ -29,7 +29,7 @@ export interface FixedDamageComparisonRow {
 export interface FixedDamageComparisonFlow {
   id: string
   name: string
-  slots: FlowSlot[]
+  slots: SchemeSlot[]
   // Only the flow whose inputs proved this result valid can reuse the captured override.
   panelOverride?: Pick<BuffCalculationRuntimeInput, 'mainExternal' | 'sourceExtraGains'>
   panelNotice?: string
@@ -56,7 +56,10 @@ export function captureComparisonSkills(
     if (skill) skills[id] = skill
   }
   for (const flow of flows) for (const slot of flow.slots) {
-    for (const row of slot.flow) captureSkill(row.skillId)
+    const referenced = new Set(slot.flow.map(entry => entry.preparedId))
+    for (const prepared of slot.prepared) {
+      if (referenced.has(prepared.id) && !isLegacyGroupPreparation(prepared)) captureSkill(prepared.skillId)
+    }
   }
   return { skills }
 }

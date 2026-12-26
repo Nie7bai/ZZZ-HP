@@ -1,4 +1,3 @@
-import { convertV6SchemePack } from '@shared/schemeV6Conversion.js'
 /**
  * 校验含旧字段的隔离方案包如何读入，
  * 以及真正承载招式条件的旧数据是否仍被拒。运行：npx vite-node scripts/test-scheme-pack-retired-fields.mjs
@@ -23,7 +22,7 @@ const check = (name, ok, detail = '') => {
 // 1) 旧扁平额外增益里的退役字段不再整包拦截（读取时本就丢弃）
 const flatPack = {
   type: 'zzz-hp-schemes',
-  version: 7,
+  version: 6,
   exportedAt: 1,
   dirs: {},
   schemes: {
@@ -34,7 +33,7 @@ const flatPack = {
       savedAt: 1,
       teamSlots: [{ agentId: 'alice' }],
       activeSlot: 0,
-      slots: [{ flow: [] }],
+      slots: [{ prepared: [], flow: [] }],
       panelState: {
         extraGains: [
           { id: 'extra-1', name: '自定义增益', stat: 'inCombatDefPercent', value: 15,
@@ -60,11 +59,11 @@ check('导出的包能再导回去', (await importDamageCalcHistory(JSON.stringi
 
 // 3) 真正承载招式条件的旧数据仍必须拒绝
 const live = {
-  type: 'zzz-hp-schemes', version: 7, exportedAt: 1, dirs: {},
+  type: 'zzz-hp-schemes', version: 6, exportedAt: 1, dirs: {},
   schemes: {
     's:/真旧': {
       id: 's:/真旧', name: '真旧', folder: '', savedAt: 1,
-      teamSlots: [{ agentId: 'alice' }], activeSlot: 0, slots: [{ flow: [] }],
+      teamSlots: [{ agentId: 'alice' }], activeSlot: 0, slots: [{ prepared: [], flow: [] }],
       panelState: {
         extraGains: [{ id: 'g', name: 'n', applySlot: 0, sourceSlot: 0,
           effects: [{ id: 'e', kind: 'fixed', stat: 'dmgBonus', value: 10, skillCategory: 'special' }] }],
@@ -78,11 +77,11 @@ check('含该字段的包仍被拒绝', (await importDamageCalcHistory(JSON.stri
 
 // 4) 词条条目上的退役字段仍必须拒绝
 const affix = {
-  type: 'zzz-hp-schemes', version: 7, exportedAt: 1, dirs: {},
+  type: 'zzz-hp-schemes', version: 6, exportedAt: 1, dirs: {},
   schemes: {
     's:/词条': {
       id: 's:/词条', name: '词条', folder: '', savedAt: 1,
-      teamSlots: [{ agentId: 'alice' }], activeSlot: 0, slots: [{ flow: [] }],
+      teamSlots: [{ agentId: 'alice' }], activeSlot: 0, slots: [{ prepared: [], flow: [] }],
       panelState: { affixPresets: [{ id: 'a1', target: 'gain:dmgBonus', perRoll: 15, skillCategory: 'basic' }] },
     },
   },
@@ -133,10 +132,6 @@ const oldPack = {
   },
 }
 const before = await exportDamageCalcHistory([])
-const converted = convertV6SchemePack({ ...oldPack, version: 6 })
-const isolated = converted.schemes[schemeId].flowVariants.variants[0]
-check('旧版实际引用组的整套保留原文', isolated.kind === 'isolated' &&
-  JSON.parse(isolated.rawJson).slots[0].prepared[1].skillGroupId === groupId)
 const t38Import = await importDamageCalcHistory(JSON.stringify(oldPack), { mode: 'merge' })
 check('现行文件混入旧执行字段时整包拒绝', t38Import.errors.some(message=>message.includes('skillGroupId')))
 const clean = value => { const parsed = JSON.parse(value); delete parsed.exportedAt; return JSON.stringify(parsed) }
