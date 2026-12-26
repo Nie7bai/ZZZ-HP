@@ -76,19 +76,18 @@ function normalizeRow<T extends { elementOverride?: unknown; buffOverrides?: unk
   return copy
 }
 
-/** 草稿、方案和方案包共用。先隔离，再标准化可编辑数据，最后才允许改写招式引用。 */
+/** 草稿、方案和方案包共用。先隔离，再标准化可编辑数据。 */
 export function normalizeStoredFlows<T extends SchemeFlowStorage>(
   value: T,
-  references?: { skillIdMap: Record<string, string> },
 ): T {
   const { slots, flowVariants, ...rest } = inspectStoredFlows(value)
-  if (rest.preparation) rest.preparation = normalizePreparationReferences(rest.preparation, references)
+  if (rest.preparation) rest.preparation = normalizePreparationReferences(rest.preparation)
   function normalizeSlots(input: FlowSlot[]) {
     const normalized = input.map(slot => ({
       ...slot,
       flow: (slot.flow ?? []).map(normalizeRow),
     }))
-    return normalizeSlotSkillReferences(normalized, references)
+    return normalizeSlotSkillReferences(normalized)
   }
   if (flowVariants === undefined) {
     // 缺失的草稿流程需从命名方案恢复，不能写成显式空流程。

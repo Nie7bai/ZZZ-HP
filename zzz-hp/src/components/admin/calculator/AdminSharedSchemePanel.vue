@@ -307,7 +307,7 @@ onActivated(() => {
         <span class="shared-total">共 {{ schemes.length }} 个方案</span>
       </template>
     </AdminPageHeading>
-    <p>发布时仅上传各方案实际引用的自建招式，含备注、备用准备项及额外增益所需定义。请在本机保存含隔离资料的原文件。</p>
+    <p>发布会公开方案内全部自建招式及备注，包括未使用的招式。请先核对并移除不打算公开的内容。请在本机保存含隔离资料的原文件。</p>
     <p v-if="originalMessage && !originals" role="status">{{ originalMessage }}</p>
     <AdminWorkDialog v-if="originals" :title="originals.archived ? '升级时的固定备份' : '共用方案升级预览'" :busy="busy" @close="originals = null">
       <div class="shared-recovery">

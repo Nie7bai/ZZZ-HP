@@ -14,7 +14,6 @@ import type {
   SchemeStore,
 } from '@/types/damageCalcHistory'
 import {
-  countUnboundPreparations,
   schemeContentFingerprint,
   uniqueSchemeName,
 } from '@/utils/schemePack'
@@ -363,7 +362,6 @@ function emptyImportResult(
     errors,
     customSkillCount: 0,
     renamed: 0,
-    missingSkillCount: 0,
     mode,
     loadedId: '',
   }
@@ -414,11 +412,6 @@ function resolveImportedLoadedId(store: SchemeStore, requested?: string | null):
 function isolatedFlowWarnings(entries: DamageCalcHistoryEntry[]) {
   const warnings: string[] = []
   for (const entry of entries) {
-    for (const [index, items] of (entry.preparation ?? []).entries()) {
-      for (const item of items) if (item.unboundReason) {
-        warnings.push(`方案「${entry.name}」槽位 ${index+1} 的备用项 ${item.id} 未绑定，须重选。${item.unboundReason}`)
-      }
-    }
     for (const variant of entry.flowVariants?.variants ?? []) {
       if (variant.kind !== 'isolated') continue
       const reason = variant.reason || '原因未知，请导出原文核对'
@@ -442,7 +435,6 @@ function prepareReplacedStore(input: { store: SchemeStore; requestedId?: string 
     errors: [],
     customSkillCount: countCustomSkills(Object.values(store.schemes)),
     renamed: 0,
-    missingSkillCount: countUnboundPreparations(Object.values(store.schemes)),
     pendingSkillTargetCount: countPendingSchemeSkillTargets(store.schemes) || undefined,
     mode: 'replace',
     loadedId: resolveImportedLoadedId(store, input.requestedId),
@@ -615,7 +607,7 @@ function prepareIncomingMerge(
     const incomingFp = source === 'upgrade' ? null : schemeContentFingerprint({ ...raw, folder })
     const identicalEntries = source === 'upgrade' ? [] : [...Object.values(localSchemes), ...Object.values(plannedSchemes)]
       .filter((item) => normFolder(item.folder || '') === folder
-        && (source === 'file' || (item.origin === 'preset' && item.sharedPresetId === source.presetId))
+        && (source === 'file' ? item.name === name : (item.origin === 'preset' && item.sharedPresetId === source.presetId))
         && schemeContentFingerprint(item) === incomingFp)
     if (identicalEntries.length) {
       matchesByIncomingKey.set(rawKey, {
@@ -651,12 +643,10 @@ function prepareIncomingMerge(
     errors: [],
     customSkillCount: countCustomSkills(createdSchemes.map(item => item.entry)),
     renamed,
-    missingSkillCount: 0,
     pendingSkillTargetCount: countPendingSchemeSkillTargets(pack.schemes) || undefined,
     mode: 'merge',
     loadedId: snapshot.currentSchemeId ?? '',
   }
-  report.missingSkillCount = countUnboundPreparations(createdSchemes.map(item => item.entry))
   const warnings = isolatedFlowWarnings(createdSchemes.map(item => item.entry))
   if (warnings.length) report.isolatedFlowWarnings = warnings
   return {

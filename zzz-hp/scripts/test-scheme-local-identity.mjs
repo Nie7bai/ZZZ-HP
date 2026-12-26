@@ -95,5 +95,62 @@ await check('取用相同个人内容的预设必须独立复制', async () => {
   assert.equal(result.added,1)
   assert.equal((await storage.readFullSnapshot()).schemeList.length,2)
 })
+await check('同目录同内容异名保留，同名同内容才跳过', async () => {
+  await put(pack('甲',300),'replace')
+  assert.equal((await put(pack('乙',300))).added,1)
+  assert.equal((await put(pack('甲',300))).skipped,1)
+  assert.equal((await put(pack('甲',900))).renamed,1)
+  assert.equal(Object.keys((await read()).schemes).length,3)
+})
+const { inspectLocalScheme } = await import('@shared/schemeValidation.js')
+const { convertV7SchemePack } = await import('@shared/schemeV7Conversion.js')
+const { reservedSkillReferences } = await import('@shared/skillFlowArchive.js')
+await check('共用保留未准备且未出招的定义', async () => {
+  const a = Object.values(pack('甲',300).schemes)[0]
+  assert.deepEqual(inspectLocalScheme(a,[],{publish:true}).entry.customSkills.map(s=>s.id),['x','y'])
+})
+await check('准备列表不占用编号', async () => {
+  assert.equal(reservedSkillReferences([{prepared:[{skillId:'x'}]}],[]).has('x'),false)
+})
+await check('准备失效只移除筛选记录，不影响导入及计算', async () => {
+  const data = pack('甲',300)
+  const a = Object.values(data.schemes)[0]
+  a.preparation[0].push({id:'lost',skillId:'gone',skillSource:'preset'})
+  const report = await put(data,'replace')
+  assert.deepEqual(report.errors,[])
+  assert.deepEqual(Object.values((await read()).schemes)[0].preparation[0].map(p=>p.id), ['prep'])
+  assert.equal(report.isolatedFlowWarnings?.length ?? 0,0)
+})
+for (const kind of ['准备','出招','增益','模板','歧义']) await check('旧库不推断归属 '+kind,async () => {
+  const data = pack('旧',300)
+  const a = Object.values(data.schemes)[0]
+  data.version = 7
+  data.customSkills = a.customSkills
+  delete a.customSkills
+  const presets = []
+  if (kind === '出招') a.slots[0].flow.push({id:'r',skillId:'x',skillSource:'custom',ownerAgentId:'alice',count:1})
+  if (['增益','模板','歧义'].includes(kind)) {
+    const target = {skillTargets:[{kind:'skill',skillId:'x'}]}
+    const fx = kind === '模板' ? {effectTemplate:{spec:{conditions:target}}} : target
+    a.panelState.extraGains=[{id:'g',applySlot:0,sourceSlot:0,effects:[{id:'fx',stat:'dmgBonus',value:10,...fx}]}]
+  }
+  if (kind === '歧义') {
+    a.preparation = [[]]
+    data.customSkills[0].id=' x '
+    presets.push({...definition('x',500),source:'preset'})
+  }
+  const before = JSON.stringify(data)
+  const result = convertV7SchemePack(data,{presetSkills:presets})
+  assert.equal(JSON.stringify(data),before)
+  if (kind === '准备') {
+    const entry = Object.values(result.pack.schemes)[0]
+    assert.deepEqual(entry.customSkills,[])
+    assert.deepEqual(entry.preparation,[[]])
+  } else {
+    assert.equal(result.rejected.length,1)
+    assert.deepEqual(result.rejected[0].entry,a)
+  }
+  assert.deepEqual(result.unassigned,data.customSkills)
+})
 storage.close()
 assert.deepEqual(failures, [])

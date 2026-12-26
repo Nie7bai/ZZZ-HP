@@ -71,7 +71,7 @@ async function importAndReopen(t, mode, incoming, {
 
 function assertRejected({ before, after, report, catalog, active }, reason) {
   const result = active && resolveFlow(active)
-  const evidence = { added: report.added, missingSkillCount: report.missingSkillCount, errors: report.errors,
+  const evidence = { added: report.added, errors: report.errors,
     stored: Object.values(after.store.schemes).map(entry => entry.name), hits: result?.hits.map(hit => hit.id),
     missing: result?.missingSkillIds, record: catalog.findSkillRecord(skill.id)?.id,
     available: catalog.findSkill(skill.id)?.id ?? null, relation: catalog.skillRelationState(skill.id) }
@@ -167,11 +167,10 @@ for (const [label, includeSecond, includeDefinition] of [
       assert.equal(standby.skillId, spare.id)
       assertStrike(optionsFor(second.slots), { ...spare, id: standby.skillId })
     } else {
-      assert.equal(standby.skillId, spare.id)
-      assert.equal(standby.skillSource, spare.source)
+      assert.equal(standby, undefined)
       assert.deepEqual(resolveSkillPreviews({ ...active, slots: slotsWithSharedPreparation(active.slots, entry.preparation) }).map(hit => hit.skill.id), [skill.id])
       const attempt = structuredClone(first.slots)
-      attempt[0].flow[0].skillId = standby.skillId
+      attempt[0].flow[0].skillId = spare.id
       assert.deepEqual(resolveFlow(optionsFor(attempt)).hits, [])
       if (includeSecond) {
         assert.equal(second.kind, 'isolated')

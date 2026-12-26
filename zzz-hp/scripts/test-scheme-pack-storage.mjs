@@ -644,7 +644,7 @@ console.log('[8] 共用方案：标记与选中随正文同次提交，重复使
   check('新增记录带两个标记', chosen?.origin === 'preset' && chosen?.sharedPresetId === 'preset-1')
   check('选中项与正文同次提交', afterFirst.currentSchemeId === first.loadedId)
   check('共用复制返回本次提交的草稿版本', first.committedDraftRevision === afterFirst.draftRevision)
-  check('只提交依赖且与草稿一致', chosen.customSkills.length === 1 && chosen.customSkills[0].id === 'dep-skill' &&
+  check('全部定义与草稿一致', isDeepStrictEqual(chosen.customSkills.map(s=>s.id),['dep-skill','unused']) &&
     isDeepStrictEqual(chosen.customSkills, afterFirst.draft.customSkills))
 
   const second = await useSharedSchemeIntoStorage(preset, { storage })
@@ -652,7 +652,7 @@ console.log('[8] 共用方案：标记与选中随正文同次提交，重复使
   check('重复使用复用本机方案', second.reusedExisting === true && second.loadedId === first.loadedId)
   const afterSecond = await storage.readFullSnapshot()
   check('方案未重复复制', Object.keys(afterSecond.store.schemes).length === 2, String(Object.keys(afterSecond.store.schemes).length))
-  check('招式未重复', afterSecond.store.schemes[first.loadedId].customSkills.length === 1)
+  check('招式未重复', afterSecond.store.schemes[first.loadedId].customSkills.length === 2)
   const differentlyNamedPreset = {
     ...preset,
     id: 'preset-same-content-different-name',

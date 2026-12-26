@@ -211,14 +211,9 @@ export function normalizeSchemeDefinitions(pack) {
   }
 }
 
-function mappedId(value, map) {
-  const id = skillReferenceId(value)
-  return id && map && Object.hasOwn(map, id) ? map[id] : id
-}
-
-function normalizeReference(row, maps) {
+function normalizeReference(row) {
   if (!record(row) || typeof row.skillId !== 'string') return row
-  const skillId = mappedId(row.skillId, row.skillSource === 'preset' ? undefined : maps?.skillIdMap)
+  const skillId = skillReferenceId(row.skillId)
   return skillId === row.skillId ? row : { ...row, skillId }
 }
 
@@ -244,16 +239,15 @@ export function normalizeGroupSkillReferences(groups) {
   })
 }
 
-export function normalizeSlotSkillReferences(slots, maps) {
+export function normalizeSlotSkillReferences(slots) {
   return mapChanged(slots, slot => {
-    const flow = mapChanged(slot?.flow, item => normalizeReference(item, maps))
+    const flow = mapChanged(slot?.flow, normalizeReference)
     return flow === slot?.flow ? slot : { ...slot, flow }
   })
 }
 
-export function normalizePreparationReferences(preparation, maps) {
-  return mapChanged(preparation, items => mapChanged(items, item =>
-    item?.unboundReason ? item : normalizeReference(item, maps)))
+export function normalizePreparationReferences(preparation) {
+  return mapChanged(preparation, items => mapChanged(items, normalizeReference))
 }
 
 function* referenceSlots(entry) {
@@ -402,15 +396,8 @@ export function inspectSchemeFlows(entry, directory, options = {}) {
     }
     return variant
   })
-  const spare = []
-  const preparation = entry.preparation?.map((items, index) => items.map(item => {
-    const ref = resolveSkillReference(item, directory.lookup, entry.teamSlots?.[index]?.agentId)
-    if (!ref.reason) return item
-    const where = [entry.name, '槽位 ' + (index + 1), '准备项「' + item.id + '」'].join(' ')
-    spare.push({ item, where, reason: ref.reason })
-    notices.push(where + ' ' + ref.reason)
-    return item.unboundReason ? item : { ...item, unboundReason: ref.reason }
-  }))
+  const preparation = entry.preparation?.map((items, index) => items.filter(item =>
+    !resolveSkillReference(item, directory.lookup, entry.teamSlots?.[index]?.agentId).reason))
   const healthy = variants.filter(row => row.kind === 'editable')
   const activeId = healthy.find(row => row.id === archive.activeId)?.id ?? null
   const { slots, flowVariants, ...config } = entry
@@ -426,7 +413,7 @@ export function inspectSchemeFlows(entry, directory, options = {}) {
   // 草稿保留仍可修正的引用。对外交换时才把缺少必需依赖的套隔离。
   const editableArchive = { ...archive, variants: variants.map((variant, i) =>
     variant.kind === 'isolated' ? archive.variants[i] : variant) }
-  return { reports, spare, notices, targetNotices, healthy, entry: projected, editableArchive, activeId, reason, blockingReason }
+  return { reports, notices, targetNotices, healthy, entry: projected, editableArchive, activeId, reason, blockingReason }
 }
 
 function concreteTargets(effect) {
@@ -437,7 +424,7 @@ function concreteTargets(effect) {
 export function reservedSkillReferences(slots, gains) {
   const ids = new Set()
   for (const slot of slots) {
-    for (const row of [...array(slot.prepared), ...array(slot.flow)]) ids.add(row.skillId)
+    for (const row of array(slot.flow)) ids.add(row.skillId)
   }
   for (const gain of array(gains)) {
     for (const effect of array(gain?.effects)) for (const id of concreteTargets(effect)) ids.add(id)
@@ -537,11 +524,9 @@ export function gainTargetSkillIds(gains, includePending = false) {
   return ids
 }
 
-/** 目录查询和打包需要实际存在的备用定义，但不允许用同号定义解除未绑定状态。 */
-export function collectSchemeRefs(schemes, includePending = false) {
+// 查询官方目录时也需要验证筛选项是否仍存在。查询范围不决定导出、发布或删除。
+export function collectCatalogSkillIds(schemes) {
   const skillIds = new Set()
-  const customSkillIds = new Set()
-  const presetSkillIds = new Set()
   for (const entry of Object.values(schemes ?? {})) {
     const lists = [...array(entry?.preparation), ...Array.from(referenceSlots(entry), ({ slot }) => slot.flow)]
     for (const items of lists) {
@@ -549,11 +534,9 @@ export function collectSchemeRefs(schemes, includePending = false) {
         const id = skillReferenceId(item?.skillId)
         if (!id || item.unboundReason) continue
         skillIds.add(id)
-        if (item.skillSource === 'custom') customSkillIds.add(id)
-        if (item.skillSource === 'preset') presetSkillIds.add(id)
       }
     }
-    for (const id of gainTargetSkillIds(entry?.panelState?.extraGains, includePending)) skillIds.add(id)
+    for (const id of gainTargetSkillIds(entry?.panelState?.extraGains, true)) skillIds.add(id)
   }
-  return { skillIds, customSkillIds, presetSkillIds }
+  return skillIds
 }

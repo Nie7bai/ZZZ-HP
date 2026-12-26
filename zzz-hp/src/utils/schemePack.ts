@@ -1,6 +1,5 @@
-import { collectSchemeRefs as collectReferences } from '@shared/skillFlowArchive.js'
 import type { Skill } from '@/types/calculator'
-import type { DamageCalcHistoryEntry, DamageCalcWorkingDraft } from '@/types/damageCalcHistory'
+import type { DamageCalcHistoryEntry } from '@/types/damageCalcHistory'
 import { stableJson, skillDefinitionFingerprint } from '@shared/personalSkill.js'
 
 const SCHEME_KEY_PREFIX = 's:'
@@ -40,15 +39,6 @@ export function schemeContentFingerprint(entry: DamageCalcHistoryEntry): string 
   return stableJson(rest)
 }
 
-export function collectSchemeRefs(schemes: Record<string, DamageCalcHistoryEntry | DamageCalcWorkingDraft>): {
-  skillIds: Set<string>
-  customSkillIds: Set<string>
-  presetSkillIds: Set<string>
-} {
-  const { skillIds, customSkillIds, presetSkillIds } = collectReferences(schemes)
-  return { skillIds, customSkillIds, presetSkillIds }
-}
-
 export function uniqueSchemeName(existing: Set<string>, desired: string): string {
   if (!existing.has(desired)) return desired
   let candidate = `${desired}-复制`
@@ -60,9 +50,4 @@ export function uniqueSchemeName(existing: Set<string>, desired: string): string
     candidate = `${desired}-复制${i}`
   }
   return candidate
-}
-
-export function countUnboundPreparations(entries: DamageCalcHistoryEntry[]) {
-  return entries.reduce((count, entry) => count + (entry.preparation ?? []).reduce(
-    (total, items) => total + items.filter(item => item.unboundReason).length, 0), 0)
 }

@@ -197,7 +197,7 @@ test('回滚报错时保留两个错误并丢弃连接，不归还连接池', as
   assert.deepEqual(trace, ['begin', 'lock targets', 'rollback', 'destroy'])
 })
 
-test('公开读取新旧多流程时剔除隔离原文和多余依赖，原文仍能在管理侧追溯', async t => {
+test('公开读取新旧多流程时剔除隔离原文并保留全部定义，原文仍能在管理侧追溯', async t => {
   fakeDb(t, { legacyBad: false })
   const secret = 'PRIVATE-UNRELATED'
   const old = { id: 'old', name: '旧', kind: 'isolated', reason: '公式冲突',
@@ -209,12 +209,13 @@ test('公开读取新旧多流程时剔除隔离原文和多余依赖，原文�
   const mixed = { ...good('混合'), flowVariants: { activeId: 'ok', variants: [old, broken, healthy] } }
   const all = { ...good('全部隔离'), flowVariants: { activeId: 'old', variants: [old] } }
   const input = pack({ mixed, all })
-  mixed.customSkills.push({ ...bSkill, id: 'x', note: secret })
+  mixed.customSkills.push({ ...bSkill, id: 'x', note: '已发布的定义' })
   await assert.rejects(importSharedSchemes(input, { mode: 'replace' }))
   mixed.flowVariants.variants = [old, healthy]
   await importSharedSchemes(pack({ mixed }), { mode: 'replace' })
   const publicRows = await listSharedSchemes()
   assert.equal(JSON.stringify(publicRows).includes(secret), false)
+  assert.ok(publicRows[0].payload.customSkills.some(s=>s.note==='已发布的定义'))
   assert.deepEqual(publicRows.map(row => row.name), ['混合'])
   assert.deepEqual(publicRows[0].payload.flowVariants, { activeId: 'ok', variants: [healthy] })
   assert.equal(Object.hasOwn(publicRows[0].payload, 'slots'), false)
@@ -366,7 +367,9 @@ test('已隔离的原文只供追溯提取依赖，空原因也不能丢失', as
   fakeDb(t, { legacyBad: false })
   const isolated = { id: 'bad', name: '坏', kind: 'isolated', rawJson: JSON.stringify(brokenFlow), reason: '' }
   await importSharedSchemes(pack({ mixed: { ...mixedEntry(isolated), customSkills: [privateSkill] } }))
-  assert.equal(JSON.stringify(await listSharedSchemes()).includes('PRIVATE-SKILL'), false)
+  const visible = await listSharedSchemes()
+  assert.equal(visible.find(item => item.name === '混合').payload.customSkills[0].id, privateSkill.id)
+  assert.equal(JSON.stringify(visible).includes('rawJson'), false)
   const [row] = (await listAdminSharedSchemes()).quarantined
   assert.ok(row)
   const [item] = (await readSharedSchemeRecovery(row.id)).entries

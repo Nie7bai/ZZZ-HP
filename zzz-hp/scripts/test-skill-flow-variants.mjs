@@ -9,7 +9,7 @@ import { resolveDraftWriteMode } from '../src/utils/draftWriteMode.ts'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
-import { collectSchemeRefs } from '../src/utils/schemePack.ts'
+import { collectCatalogSkillIds } from '@shared/skillFlowArchive.js'
 import {
   activeFlowVariant, duplicateFlowSlots, flowVariantRecoveryFile,
   normalizeFlowVariantArchive, normalizeSingleFlow, slotsWithSharedPreparation,
@@ -182,14 +182,14 @@ preparation[0][0].alias = '全方案共用的新名字'
 assert.equal(live('C')[0].prepared[0].alias, '全方案共用的新名字')
 const shared = JSON.parse(JSON.stringify({ ...base, preparation, flowVariants: legacy }))
 assert.deepEqual(normalizeFlowVariantArchive(shared.flowVariants), legacy)
-assert.deepEqual([...collectSchemeRefs({ shared }).skillIds].sort(), ['missing', 'one', 'other', 'three'])
+assert.deepEqual([...collectCatalogSkillIds({ shared })].sort(), ['missing', 'one', 'other', 'three'])
 preparation[0].splice(0)
 assert.deepEqual(live('A')[0].prepared, [])
 assert.deepEqual(live('C')[0].prepared, [])
 
 const scheme = { ...base, flowVariants: archive }
 assert.equal(schemeStats(scheme).skillN, 1)
-assert.deepEqual([...collectSchemeRefs({ a: scheme }).skillIds], ['one', 'three'])
+assert.deepEqual([...collectCatalogSkillIds({ a: scheme })], ['one', 'three'])
 const missing = normalizeFlowVariantArchive({ activeId: 'B', variants: [flow('B', 'missing')] })
 assert.equal(missing.activeId, 'B')
 const resolve = slots => resolveFlow({

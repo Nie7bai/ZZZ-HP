@@ -65,7 +65,7 @@ function upgradeFixture(t) {
     sort_order: 17 - enabled, enabled, format_version: 7,
     payload: JSON.stringify({
       id: 'source', name: '原始方案', savedAt: 1, panelState: {}, teamSlots: [{ agentId: 'a' }],
-      slots: [{ flow: [{ id: 'r', count: 1, skillId: 'local', skillSource: 'custom' }] }],
+      slots: [{ flow: [] }],
     }),
     dependencies: JSON.stringify({ customSkills: [
       { id: 'local', source: 'custom', name: '自建', damageType: 'normal', multiplierMode: 'fixed', baseMult: enabled ? 900 : 300 },
@@ -141,12 +141,12 @@ test('v7 来源、恢复表或目标变化均阻止升级，备份、主表和�
   assert.equal(db.rollback, 7)
 })
 
-test('升级后同号自建定义独立，保留旧编号映射、停用、排序和固定原件，重复确认无写入', async t => {
+test('升级不分配旧共享定义，保留旧编号映射、停用、排序和固定原件，重复确认无写入', async t => {
   const db = upgradeFixture(t)
   const original = structuredClone(db.source)
   const { preview, revision } = await readOriginalSharedSchemes()
   assert.equal(preview.imported, 2, JSON.stringify(preview.rejected))
-  assert.equal(preview.unassigned.length, 2)
+  assert.equal(preview.unassigned.length, 4)
   assert.deepEqual(await upgradeV7SharedSchemes(revision), preview)
   assert.deepEqual(db.source, original)
   assert.deepEqual(db.target.recovery.map(item => item.raw), db.oldRecovery)
@@ -163,7 +163,7 @@ test('升级后同号自建定义独立，保留旧编号映射、停用、排�
     assert.equal(row.version, 8)
     assert.equal(row.enabled, !!index)
     assert.deepEqual(row.dependencies, {})
-    assert.deepEqual(row.payload.customSkills.map(skill => skill.baseMult), [index ? 900 : 300])
+    assert.deepEqual(row.payload.customSkills, [])
   }
   db.source[0].name = '旧版后续写入'
   db.oldRecovery.length = 0
@@ -178,13 +178,13 @@ test('升级后同号自建定义独立，保留旧编号映射、停用、排�
 test('旧库无法解析的方案列明拒绝原因并随恢复资料留档，不能自动发布', async t => {
   const db = upgradeFixture(t)
   const entry = JSON.parse(db.source[1].payload)
-  entry.slots[0].flow[0].skillId = 'missing-local'
+  entry.slots[0].flow.push({id:'r',count:1,skillId:'local',skillSource:'custom'})
   db.source[1].payload = JSON.stringify(entry)
   const { preview, revision } = await readOriginalSharedSchemes()
   assert.equal(preview.imported, 1)
   assert.equal(preview.recoveryCount, 2)
   assert.equal(preview.rejected[0].oldId, db.source[1].id)
-  assert.match(preview.rejected[0].reason, /missing-local/)
+  assert.match(preview.rejected[0].reason, /旧自建招式 local/)
   await upgradeV7SharedSchemes(revision)
   assert.equal(db.target.live.length, 1)
   assert.deepEqual(db.target.recovery.find(item => item.id === preview.rejected[0].recoveryId).raw, db.source[1])

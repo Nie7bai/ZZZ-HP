@@ -1,6 +1,6 @@
 import type { Skill, SkillGroup } from '@/types/calculator'
-import type { DamageCalcHistoryEntry, DamageCalcHistoryExport, DamageCalcWorkingDraft } from '@/types/damageCalcHistory'
-import { convertV6Entry, convertV6SchemePack } from '@shared/schemeV6Conversion.js'
+import type { DamageCalcHistoryEntry, DamageCalcHistoryExport } from '@/types/damageCalcHistory'
+import { convertV6SchemePack } from '@shared/schemeV6Conversion.js'
 import { buildSkillDirectory } from '@shared/skillFlowArchive.js'
 import { convertV7SchemePack } from '@shared/schemeV7Conversion.js'
 import { DirectoryTree, decodeBody, type StoredBody, type StoredList } from './calculatorDirectory'
@@ -62,33 +62,26 @@ function decodeSource({ database, version }: Awaited<ReturnType<typeof readOrigi
     return [path, { createdAt, order }]
   }))
   const schemes: Record<string, DamageCalcHistoryEntry> = Object.create(null)
-  const sources = new Map<string, { key: string; revision: number }>()
+  const sources = new Map<string, string>()
   const summaries = new Map((stores.schemeList!.values as StoredList[]).map(row => [row.id, row]))
   for (const row of stores.schemes!.values as StoredBody[]) {
-    const { entry, revision } = decodeBody(tree, row)
+    const { entry } = decodeBody(tree, row)
     const key = schemeStorageKey(entry.folder, entry.name)
     if (schemes[key] || row.id !== entry.id || summaries.get(row.id)?.parentId !== row.parentId) {
       throw new Error('原库方案位置重复或身份冲突 ' + row.id)
     }
-    sources.set(row.id, { key, revision })
+    sources.set(row.id, key)
     schemes[key] = { ...entry, id: key }
   }
   if (sources.size !== summaries.size) throw new Error('旧版原库方案列表和正文数量不一致')
   const current = stores.meta!.values.find(row => row.key === 'currentSchemeId')?.value
-  const parts = new Map(stores.draft!.values.map(row => [row.part, row]))
-  const body = parts.get('body')?.body
-  const slots = parts.get('slots')
-  const draft = body || slots ? {
-    ...body, savedAt: parts.get('meta')?.savedAt ?? 0,
-    ...(slots?.present && (slots.flowVariants !== undefined ? { flowVariants: slots.flowVariants } : { slots: slots.slots })),
-  } as DamageCalcWorkingDraft : null
   if (current && !sources.has(current)) throw new Error('旧版当前方案不存在 ' + current)
   const pack: OldPack = {
     type: 'zzz-hp-schemes', version, exportedAt: Date.now(), dirs, schemes,
     customSkills: stores.customSkills!.values, skillGroups: stores.customGroups!.values,
-    currentId: sources.get(current)?.key ?? null,
+    currentId: sources.get(current) ?? null,
   }
-  return { pack, draft, sources, quarantine: stores.schemeQuarantine!.values as SchemeQuarantineRecord[] }
+  return { pack, quarantine: stores.schemeQuarantine!.values as SchemeQuarantineRecord[] }
 }
 
 export function convertV6File(pack: OldPack, presetSkills: Skill[], chooseFlow?: typeof chooseV6Flow) {
@@ -96,9 +89,9 @@ export function convertV6File(pack: OldPack, presetSkills: Skill[], chooseFlow?:
   if (pack?.version !== 6 || (pack.customSkills !== undefined && !Array.isArray(pack.customSkills))) {
     throw new Error('请提供明确标注版本 6 且依赖完整的方案包')
   }
-  const directory = buildSkillDirectory(presetSkills, pack.customSkills ?? [])
+  const directory = buildSkillDirectory(presetSkills, [])
   const converted = convertV6SchemePack(pack, { directory, notices, chooseFlow }) as OldPack
-  return { converted, notices, directory, chooseFlow }
+  return { converted, notices }
 }
 
 export async function readUpgradeHistory(version: 6 | 7, storage = getDefaultCalculatorStorage()) {
@@ -111,14 +104,20 @@ export async function originalForDownload(version: 6 | 7, storage = getDefaultCa
   return (await storage.readUpgradeArchive(version))?.backup ?? (await readOriginal(factory, version)).backup
 }
 
-export function upgradeFile(pack: OldPack, presetSkills: Skill[], chooseFlow?: typeof chooseV6Flow) {
-  const intermediate = pack.version === 6 ? convertV6File(pack, presetSkills, chooseFlow) : { converted: pack, notices: [] }
+function convertSavedSchemes(pack: OldPack, presetSkills: Skill[], chooseFlow?: typeof chooseV6Flow) {
+  const intermediate = pack.version === 6 ? convertV6File(pack, presetSkills, chooseFlow) : { converted:pack, notices:[] }
   const result = convertV7SchemePack(intermediate.converted, { presetSkills })
+  result.notices.unshift(...intermediate.notices)
+  return result
+}
+
+export function upgradeFile(pack: OldPack, presetSkills: Skill[], chooseFlow?: typeof chooseV6Flow) {
+  const result = convertSavedSchemes(pack, presetSkills, chooseFlow)
   const { unassigned, skillGroups, rejected } = result
   if (rejected.length && !Object.keys(result.pack.schemes).length) {
     throw new Error('没有可用方案，不生成空白覆盖文件。请保留原文件。' + result.notices.join('；'))
   }
-  return { converted: result.pack as DamageCalcHistoryExport, notices: [...intermediate.notices, ...result.notices],
+  return { converted: result.pack as DamageCalcHistoryExport, notices: result.notices,
     history: unassigned.length || skillGroups.length || rejected.length
       ? serializeOriginalArchive({ type:'zzz-hp-scheme-recovery', unassigned, skillGroups, rejected, original:pack })
       : null }
@@ -132,49 +131,19 @@ export async function previewBrowserUpgrade({
   const previous = await storage.readUpgradeArchive(version)
   if (previous) throw new Error('该来源已执行过升级，请从历史记录取回原件或转换文件副本，避免重复导入')
   const source = decodeSource(original)
-  const input = version === 6 ? convertV6File(source.pack, presetSkills, chooseFlow)
-    : { converted:source.pack, notices:[] as string[], directory:buildSkillDirectory(presetSkills,source.pack.customSkills ?? []) }
-  const notices = input.notices
-  const basis = source.draft && source.sources.get(source.draft.loadedSchemeId)
-  let link = basis && basis.revision > 0 && basis.revision === source.draft?.loadedSchemeRevision ? basis.key : undefined
-  let draft = source.draft
-  if (draft) {
-    if (version === 6) draft = convertV6Entry(draft, { notices, directory:input.directory, chooseFlow }) as DamageCalcWorkingDraft
-    const saved = link ? input.converted.schemes[link] : undefined
-    if (saved && draft.slots === undefined && draft.flowVariants === undefined) {
-      draft.preparation = saved.preparation
-      draft.slots = saved.slots
-      draft.flowVariants = saved.flowVariants
-    }
-    if (draft.panelState == null && saved) draft.panelState = saved.panelState
-    if (!draft.panelState || !Array.isArray(draft.teamSlots)) {
-      draft = null
-      notices.push('草稿资料不完整，仅保留原件')
-    }
-  }
-  const result = convertV7SchemePack(input.converted, { presetSkills, draft })
+  const result = convertSavedSchemes(source.pack, presetSkills, chooseFlow)
   const converted = result.pack as DamageCalcHistoryExport
-  const recovered = result.draft as DamageCalcWorkingDraft | null
-  if (link && !converted.schemes[link]) link = undefined
-  if (recovered) {
-    if (recovered.loadedSchemeId && !link) notices.push('无法确认草稿来源，按独立草稿保留')
-    recovered.loadedSchemeId = ''
-    delete recovered.loadedSchemeRevision
-  }
+  const notices = ['只升级正式方案，不升级旧草稿。未保存的修改请先在旧版另存为方案。', ...result.notices]
   const target = await storage.readFullSnapshot()
   const catalog = await storage.readCatalogSnapshot()
   if (catalog.issues.length) throw new Error('目标目录存在异常，请先核对本机方案库')
   const merge = Boolean(target.draft || target.currentSchemeId || target.schemeList.length ||
     Object.keys(target.directories).length || catalog.quarantinedSchemes.length)
-  notices.push(...result.notices, '待处理方案 ' + result.rejected.length + '，原隔离记录 ' + source.quarantine.length,
-    recovered ? (merge ? '旧草稿仅保存至升级历史，可单独取回' : '恢复旧草稿') : '无可恢复草稿')
   const summary = '待处理方案 ' + result.rejected.length + '，仅留档招式 ' + result.unassigned.length +
     '，历史组 ' + result.skillGroups.length + '，原隔离记录 ' + source.quarantine.length
   const history = serializeOriginalArchive({ type:'zzz-hp-scheme-recovery', version,
     unassigned:result.unassigned, skillGroups:result.skillGroups, rejected:result.rejected,
-    quarantine:source.quarantine, draft:merge ? recovered : null, notices,
-    draftSkillIds:recovered?.customSkills.map(s=>s.id) ?? [],
-    assignments:Object.entries(converted.schemes).map(([key,e])=>({ key, skillIds:e.customSkills.map(s=>s.id) })),
+    quarantine:source.quarantine, notices,
   })
   function transformBatch(changes: CalculatorV4BatchCommitInput): CalculatorV4BatchCommitInput {
     const next = { ...changes, upgradeArchive:{ key:'upgrade-v' + version, backup:original.backup, history },
@@ -182,10 +151,6 @@ export async function previewBrowserUpgrade({
     if (!merge) {
       next.currentSchemeClientKey = converted.currentId ?? undefined
       next.currentSchemeId = converted.currentId ? undefined : null
-      if (recovered) {
-        next.draft = {draft:recovered}
-        next.draftSchemeClientKey = link
-      }
     }
     return next
   }

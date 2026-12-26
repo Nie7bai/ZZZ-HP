@@ -348,7 +348,6 @@ export interface DamageCalcHistoryImportResult {
   errors: string[]
   customSkillCount: number
   renamed: number
-  missingSkillCount: number
   pendingSkillTargetCount?: number
   mode: SchemePackImportMode
   /** 旧导出包没有自建招式字段，覆盖后流程可能变成「招式已删除」 */

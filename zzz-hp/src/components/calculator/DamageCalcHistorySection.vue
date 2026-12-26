@@ -132,7 +132,7 @@ function upgradeBrowser(version: 6 | 7) {
     downloadArchiveJson(upgrade.backup, 'zzz-hp-v' + version + '-originals')
     const action = upgrade.merge
       ? '已有本机数据，将合并方案并保留本机草稿和当前项。'
-      : '本机库为空，将恢复方案、当前项及可用的工作草稿。'
+      : '本机库为空，将导入可升级的正式方案。'
     confirmAlways({
       title: '升级浏览器 v' + version + ' 方案库',
       message: '请关闭旧版页面并确认已下载原件。可升级 ' + upgrade.count + ' 份。' + action +
@@ -142,7 +142,7 @@ function upgradeBrowser(version: 6 | 7) {
     }, () => withUpgradeStatus(async () => {
       const report = await upgrade.commit()
       reportAction(formatImportResult(report) + '。' + upgrade.summary +
-        '。在「更多」中可取回 v' + version + ' 升级历史与原件。请刷新页面读取升级后的方案和草稿。')
+        '。在「更多」中可取回 v' + version + ' 升级历史与原件。请刷新页面读取升级后的方案。')
     }))
   })
 }
@@ -1171,8 +1171,6 @@ function clearLoadedScheme() {
 function pendingImportHint(result: DamageCalcHistoryImportResult): string {
   const pending: string[] = []
   if (result.pendingSkillTargetCount) pending.push(result.pendingSkillTargetCount + ' 条增益的招式目标待补')
-  if (result.missingSkillCount) pending.push('方案库有 ' + result.missingSkillCount + ' 处自建招式引用待补')
-  if (result.missingSkillCount) pending.push('请在对应方案内核对招式来源')
   if (result.isolatedFlowWarnings?.length) {
     pending.unshift(...result.isolatedFlowWarnings, '载入对应方案，在流程列表的「不可用」处导出原文并自行重建')
   }
@@ -1187,7 +1185,8 @@ function formatImportResult(result: DamageCalcHistoryImportResult): string {
   const pendingHint = pendingImportHint(result) + isolatedHint
   if (result.mode === 'merge') {
     const renameHint = result.renamed ? `（其中改名 ${result.renamed}）` : ''
-    return `已合并 ${result.added} 个方案${renameHint}；自建招式 +${result.customSkillCount}${pendingHint}`
+    const skipped = result.skipped ? `；跳过 ${result.skipped} 个同目录同名且内容相同的方案` : ''
+    return `已合并 ${result.added} 个方案${renameHint}${skipped}；自建招式 +${result.customSkillCount}${pendingHint}`
   }
   return `已覆盖导入 ${result.added} 个方案、${result.customSkillCount} 条自建招式${pendingHint}`
 }
@@ -1334,7 +1333,7 @@ function triggerMergeImport() {
   confirmAlways(
     {
       title: '合并导入',
-      message: '加到本机，不删除已有方案及各自的自建招式。重名方案会改成「原名-复制」。',
+      message: '加到本机，不删除已有方案及各自的自建招式。同目录、同名且内容相同的方案会跳过，重名但内容不同的会另存副本。',
       confirmText: '选择文件',
     },
     () => {
@@ -1411,7 +1410,7 @@ function onFilePicked(event: Event) {
       confirmAlways(
         {
           title: '合并导入',
-          message: `即将把「${file.name}」合并进本机。不删除已有方案。重名方案会改成「原名-复制」。${details}`,
+          message: `即将把「${file.name}」合并进本机。不删除已有方案。同目录、同名且内容相同的方案会跳过，重名但内容不同的会另存副本。${details}`,
           confirmText: '合并导入',
           highlight: file.name,
           importPreview: true,

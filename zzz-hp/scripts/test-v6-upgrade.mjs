@@ -62,7 +62,7 @@ async function oldDatabase(factory, clear = false, custom = false, revision = 4,
     save('directories', 'id', { id: 'root', parentId: null, name: '' },
       { id: 'folder', parentId: 'root', name: 'old', createdAt: 1, order: 0 })
     save('schemes', 'id', { id: source.id, parentId: 'folder', entry: current, revision: 4 },
-      ...(version === 7 ? [{id:'second', parentId:'folder', entry:{...current,id:'second',name:'second'},revision:1}] : []))
+      ...(version === 7 ? [{id:'second', parentId:'folder', entry:{...current,id:'second',name:'second',slots:[{flow:[]}]},revision:1}] : []))
     save('schemeList', 'id', { id: source.id, parentId: 'folder' },
       ...(version === 7 ? [{id:'second',parentId:'folder'}] : []))
     save('meta', 'key', { key: 'schemePackVersion', value: version }, { key: 'currentSchemeId', value: source.id })
@@ -104,15 +104,14 @@ for (const merge of [true,false]) for (const clear of [false,true]) {
   const reopened = createCalculatorStorage({ factory })
   const snapshot = await reopened.readFullSnapshot()
   assert.deepEqual(Object.values(snapshot.store.schemes).map(entry => entry.bangbooRefine).sort(), [1])
-  assert.equal(snapshot.draft.savedAt, merge ? 2 : 3)
+  assert.equal(snapshot.draft?.savedAt, merge ? 2 : undefined)
   const saved = Object.values(snapshot.store.schemes).find(entry => entry.name === 'source')
   assert.equal(saved.folder, '/old')
   assert.equal(snapshot.currentSchemeId, merge ? null : saved.id)
-  if (!merge) assert.equal(snapshot.draft.loadedSchemeId, saved.id)
   const history = JSON.parse(await readUpgradeHistory(6, reopened))
-  const recovered = merge ? history.draft : snapshot.draft
-  if (clear) assert.deepEqual(recovered.slots, [])
-  else assert.equal(recovered.slots[0].flow[0].anomalyPowerAgentId, 'bob')
+  assert.equal(history.draft, undefined)
+  assert.ok(preview.notices.some(text=>text.includes('不升级旧草稿')))
+  assert.ok(preview.backup.includes('loadedSchemeRevision'))
   await assert.rejects(previewV6Upgrade({ ...options, storage: reopened }), /已执行/)
   assert.equal((await reopened.readFullSnapshot()).schemeList.length, 1)
   assert.equal(history.quarantine.length, 1)
@@ -147,9 +146,8 @@ for (const merge of [true,false]) for (const clear of [false,true]) {
   storage.close()
   const snapshot = await storage.readFullSnapshot()
   assert.equal(snapshot.schemeList.length,1)
-  const recovered = JSON.parse(await readUpgradeHistory(6,storage)).draft
-  assert.equal(recovered.slots[0].flow[0].skillId, personal.id)
-  assert.equal(recovered.customSkills[0].baseMult,300)
+  assert.equal(JSON.parse(await readUpgradeHistory(6,storage)).draft,undefined)
+  assert.ok(next.backup.includes('loadedSchemeRevision'))
   assert.equal(snapshot.draft.customSkills[0].baseMult,100)
   assert.equal(snapshot.draft.savedAt,2)
   await edit(7)
@@ -170,56 +168,20 @@ const checks = {
     await assert.rejects(() => stale.commit(), /draft|草稿|冲突|版本/)
     storage.close()
   },
-  async '跨版本待补目标只保留来源确认的自建定义'() {
-    const { normalizeExtraGain, extraGainToEffects } = await import('@/utils/extraBuffCalc')
-    const { effectTargetsSkill, setEffectSkillTargets } = await import('@/utils/buffEffect')
-    const effect = { id: 'e', stat: 'atkFlat', kind: 'fixed', value: 50,
-      skillTargets: ['a', personal.id, 'missing'].map(skillId => ({ kind: 'skill', skillId })) }
-    const gain = { id: 'g', name: '限定', applySlot: 'team', sourceSlot: 0, effects: [effect] }
-    const raw = { ...source, panelState: { extraGains: [gain] } }
-    const input = { ...pack, customSkills: [personal], schemes: { old: raw } }
-    const converted = upgradeFile(input, presets).converted
-    const card = normalizeExtraGain(converted.schemes.old.panelState.extraGains[0])
-    const actual = card.effects[0]
-    assert.deepEqual(actual.pendingCustomSkillRefs.map(ref => ref.skillId), [personal.id])
-    const customEvent = { skillId: personal.id, skillSource:'custom' }
-    assert.equal(effectTargetsSkill(extraGainToEffects(card)[0], customEvent), false)
-    actual.value++
-    assert.deepEqual(normalizeExtraGain(card).effects[0].pendingCustomSkillRefs, actual.pendingCustomSkillRefs)
-    setEffectSkillTargets(actual, [{ ...effect.skillTargets[1], skillSource:'custom' }])
-    assert.equal(actual.pendingCustomSkillRefs, undefined)
-    assert.equal(effectTargetsSkill(extraGainToEffects(card)[0], customEvent), true)
-    assert.equal(effectTargetsSkill(extraGainToEffects(card)[0], { ...customEvent, skillSource:'preset' }), false)
-  },
-  async targetBinding() {
-    const { importDamageCalcHistoryIntoStorage, exportDamageCalcHistoryFromStorage } = await import('@/utils/damageCalcHistory')
-    const { createEmptyBuffEffect, effectTargetsSkill } = await import('@/utils/buffEffect')
-    const { normalizeExtraGain } = await import('@/utils/extraBuffCalc')
-    const effect = createEmptyBuffEffect({ id: 'e', value: 50, skillTargets: [{ kind: 'skill', skillId: personal.id }] })
-    const gain = { id: 'g', name: '限定', applySlot: 'team', sourceSlot: 0, effects: [effect] }
-    const raw = { ...source, panelState: { extraGains: [gain] } }
-    const converted = upgradeFile({ ...pack, schemes: { old: raw } }, presets).converted
-    for (const entry of [converted.schemes.old]) {
-      const factory = new IDBFactory()
-      const storage = createCalculatorStorage({ factory })
-      await seedCalculatorStorage(storage, { data: { store: {}, draft:{...base,slots:[],customSkills:[personal],loadedSchemeId:''} } })
-      const result = await importDamageCalcHistoryIntoStorage(JSON.stringify({ ...converted, schemes: { old: entry } }),
-        { storage, presetSkills: presets, mode: 'merge' })
-      assert.deepEqual(result.errors, [])
-      storage.close()
-      const reopened = createCalculatorStorage({ factory })
-      const saved = Object.values((await reopened.readFullSnapshot()).store.schemes)[0]
-      const exported = JSON.parse(await exportDamageCalcHistoryFromStorage({ storage: reopened, presetSkills: presets }))
-      for (const record of [saved, Object.values(exported.schemes)[0]]) {
-        const [actual] = normalizeExtraGain(record.panelState.extraGains[0]).effects
-        assert.equal(effectTargetsSkill(actual, { skillId: personal.id, skillSource:'preset' }), false)
-        assert.equal(actual.skillTargetsPendingReview, true)
-        assert.deepEqual(actual.skillTargets, effect.skillTargets)
-      }
-      assert.equal(result.pendingSkillTargetCount, 1)
-      reopened.close()
+  '旧增益的自建或不明目标不能绑定到新库'() {
+    for (const skillId of [personal.id,'missing']) {
+      const effect = { id:'e',stat:'atkFlat',kind:'fixed',value:50,skillTargets:[{kind:'skill',skillId}] }
+      const raw = { ...source, panelState:{ extraGains:[{id:'g',effects:[effect]}] } }
+      const input = { ...pack,customSkills:[personal],schemes:{old:raw} }
+      assert.throws(() => upgradeFile(input,presets),/没有可用方案/)
+      assert.equal(effect.skillTargets[0].skillSource,undefined)
     }
-    assert.equal(effect.skillTargetsPendingReview, undefined)
+  },
+  '旧自建出招缺定义时不能因另有健康流程就升级该方案'() {
+    const mixed = { ...source, slots:undefined, flowVariants:{ activeId:'one', variants:[
+      variants[0], variant('custom', { ...prepared, skillSource:'custom', skillId:'missing' }),
+    ] } }
+    assert.throws(() => upgradeFile({ ...pack, schemes:{ mixed } }, presets), /旧自建招式/)
   },
   duplicateActive() {
     const twin = { ...variants[1], id: 'one' }
@@ -269,13 +231,20 @@ const checks = {
       db.close()
       const storage = createCalculatorStorage({ factory })
       const opts = { factory, storage, presetSkills: presets }
+      if (part === 'draft') {
+        const preview = await previewV6Upgrade({...opts, chooseFlow(){ assert.fail('不应要求处理旧草稿') }})
+        await preview.commit()
+        assert.equal((await storage.readFullSnapshot()).draft,null)
+        storage.close()
+        continue
+      }
       await assert.rejects(previewV6Upgrade({ ...opts, chooseFlow() { throw new DOMException('取消', 'AbortError') } }), /取消/)
       assert.equal((await storage.readFullSnapshot()).schemeList.length, 0)
       await (await previewV6Upgrade({ ...opts, chooseFlow: () => 'two' })).commit()
       storage.close()
       const reopened = createCalculatorStorage({ factory })
       const snapshot = await reopened.readFullSnapshot()
-      const result = part === 'draft' ? snapshot.draft : Object.values(snapshot.store.schemes)[0]
+      const result = Object.values(snapshot.store.schemes)[0]
       assert.equal(result.flowVariants.activeId, 'two')
       assert.equal(result.flowVariants.variants[3].kind, 'isolated')
       reopened.close()
@@ -288,7 +257,7 @@ const checks = {
       const storage = createCalculatorStorage({ factory })
       if (merge) await seedCalculatorStorage(storage, { data: { store: {}, draft: { ...base, slots: [], savedAt: 2, loadedSchemeId: '' } } })
       const preview = await previewV6Upgrade({ factory, storage, presetSkills: presets })
-      assert.match(preview.notices.join(' '), /草稿资料不完整/)
+      assert.match(preview.notices.join(' '), /不升级旧草稿/)
       await preview.commit()
       assert.equal((await storage.readFullSnapshot()).draft?.savedAt, merge ? 2 : undefined)
       storage.close()
@@ -326,14 +295,13 @@ console.log('v6 upgrade passed')
   storage.close()
   const reopened = createCalculatorStorage({ factory })
   const saved = await reopened.readFullSnapshot()
-  const entry = Object.values(saved.store.schemes).find(s => s.name === source.name)
-  assert.deepEqual(entry.customSkills.map(s => s.id), [personal.id])
-  assert.equal(saved.draft.loadedSchemeId, entry.id)
-  assert.equal(saved.draft.customSkills[0].baseMult, 300)
+  assert.deepEqual(Object.values(saved.store.schemes).map(s=>s.name),['second'])
+  assert.equal(saved.draft,null)
   assert.equal(await reopened.hasUpgradeArchive(6), false)
   assert.equal(await reopened.hasUpgradeArchive(7), true)
   const history = JSON.parse(await readUpgradeHistory(7, reopened))
-  assert.deepEqual(history.unassigned.map(s => s.id), ['unassigned'])
+  assert.deepEqual(history.unassigned.map(s => s.id), [personal.id,'unassigned'])
+  assert.equal(history.rejected.length,1)
   assert.equal(await originalForDownload(7, reopened, factory), preview.backup)
   await assert.rejects(previewBrowserUpgrade({ ...options, storage:reopened }), /已执行/)
   reopened.close()
@@ -345,7 +313,7 @@ console.log('v6 upgrade passed')
     extraGains:[{id:'g', effects:[{id:'e',skillTargets:[ref]}]}],
   }}
   const old = { ...pack, version:7, schemes:{ old:one } }
-  assert.equal(upgradeFile(old, presets).converted.schemes.old.panelState.extraGains[0].effects[0].skillTargetsPendingReview, true)
+  assert.throws(() => upgradeFile(old,presets), /旧自建招式/)
   one.slots[0].flow.push({id:'r',ownerAgentId:'alice',skillId:'absent',skillSource:'custom',count:1})
   assert.throws(() => upgradeFile(old, presets), /没有可用方案/)
 }
@@ -357,6 +325,6 @@ console.log('v6 upgrade passed')
   await seedCalculatorStorage(storage,{data:{store:{},draft:{...base,slots:[],customSkills:[],loadedSchemeId:''}}})
   const preview = await previewBrowserUpgrade({factory,storage,presetSkills:presets,version:7})
   await preview.commit()
-  assert.equal((await storage.readFullSnapshot()).schemeList.length,2)
+  assert.equal((await storage.readFullSnapshot()).schemeList.length,1)
   storage.close()
 }

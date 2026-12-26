@@ -1163,7 +1163,6 @@ export interface CalculatorV4BatchCommitInput {
   currentSchemeClientKey?: string
   /** 将本次选中的实际本机正文连同版本原子写为草稿（用于共用方案）。 */
   draftFromCurrentScheme?: boolean
-  draftSchemeClientKey?: string
   quarantine?: SchemeQuarantineRecord[]
   expected?: ExpectedStorageVersions
   generateId?: () => string
@@ -1455,15 +1454,10 @@ function commitV4IdentityBatchInTransaction(
       if (input.draft.draft === null) {
         clearDraftRecords(tx, draftRevision)
       } else {
-        const origin = input.draftSchemeClientKey === undefined ? undefined
-          : created.find(item => item.clientKey === input.draftSchemeClientKey)
-        if (input.draftSchemeClientKey !== undefined && !origin) {
-          throw new CalculatorV4WriteRejectedError('scheme-missing', '找不到升级草稿关联的方案')
-        }
         const { source } = await writeV4Draft(
           tx,
           identity,
-          origin ? withDraftSchemeBasis(input.draft.draft, origin.entry.id, origin.schemeRevision) : input.draft.draft,
+          input.draft.draft,
           input.draft.writeMode ?? 'full',
           draftRevision,
           draftRead.draft,

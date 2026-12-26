@@ -1,65 +1,54 @@
 import { inspectLocalScheme, requireUsableFlows, schemeEnvelopeIssue, schemeStructureIssue, SCHEME_PACK_VERSION } from './schemeValidation.js'
-import { collectSchemeRefs } from './skillFlowArchive.js'
-import { skillDefinitionFingerprint } from './personalSkill.js'
+import { definitionId, skillReferenceId } from './personalSkill.js'
 
-/** 只在显式升级中读取 v7 共享定义和旧待补证据。 */
-/**
+/** 共享库只用于识别不可安全升级的引用，不向方案分配定义。
  * @param {any} input
- * @param {{presetSkills?: any[], draft?: any}} [options]
+ * @param {{presetSkills?: any[]}} [options]
  */
-export function convertV7SchemePack(input, { presetSkills = [], draft = null } = {}) {
+export function convertV7SchemePack(input, { presetSkills = [] } = {}) {
   if (input?.version !== 7) throw new Error('需要版本 7 的方案文件')
   const { customSkills = [], skillGroups = [], ...body } = input
   const issue = schemeEnvelopeIssue(body)
   if (issue || !Array.isArray(customSkills) || !Array.isArray(skillGroups)) throw new Error(issue || '旧招式目录格式错误')
   const presets = new Set(presetSkills.map(s => s.id))
-  const assigned = new Set()
+  const legacyIds = new Set(customSkills.map(skill => definitionId(skill?.id)).filter(Boolean))
   const notices = []
   const rejected = []
   const schemes = Object.create(null)
-  function allocate(raw, path) {
+  function convertSavedEntry(raw, path) {
     if ('customSkills' in raw || 'skillGroups' in raw) throw new Error('混用新旧定义')
     const entry = structuredClone(raw)
+    entry.customSkills = []
+    const flows = entry.flowVariants?.variants ?? [entry]
+    for (const flow of flows) {
+      if (flow.kind === 'isolated') continue
+      for (const slot of flow.slots ?? []) {
+        for (const row of slot.flow ?? []) {
+          if (row.skillSource === 'custom') throw new Error('出招依赖旧自建招式 ' + row.skillId + '，请自行重建')
+        }
+      }
+    }
     for (const gain of entry.panelState?.extraGains ?? []) {
       for (const effect of gain.effects ?? []) {
-        const previous = effect.pendingCustomSkillRefs
-        if (previous !== undefined) {
-          if (!effect.skillTargetsPendingReview || !Array.isArray(previous)) throw new Error('待补记录无效')
-          effect.pendingCustomSkillRefs = previous.flatMap(ref => {
-            const matches = customSkills.filter(s => s?.id === ref?.skillId)
-            if (matches.length !== 1 || skillDefinitionFingerprint(matches[0]) !== ref.fingerprint) return []
-            return [{ skillId:ref.skillId, skillSource:'custom' }]
-          })
-        }
-        const confirmed = new Set()
-        const pending = effect.skillTargetsPendingReview || effect.effectTemplate?.spec?.conditions?.skillTargetsPendingReview
+        if (effect.pendingCustomSkillRefs !== undefined) throw new Error('增益含旧自建招式引用，请自行核对')
         for (const part of [effect, effect.effectTemplate?.spec?.conditions]) {
           if (!part || !Array.isArray(part.skillTargets)) continue
           for (const target of part.skillTargets) {
             if (target?.kind !== 'skill') continue
-            const id = target.skillId.trim()
-            if (target.skillSource !== undefined) {
-              if (target.skillSource === 'custom' && !pending && customSkills.some(s => s?.id === id)) confirmed.add(id)
-              continue
+            const id = skillReferenceId(target.skillId)
+            if (target.skillSource === 'custom' || (target.skillSource === undefined && legacyIds.has(id))) {
+              throw new Error('增益涉及旧自建招式 ' + id + '，请自行重建')
             }
-            if (customSkills.some(s => s?.id === id)) {
-              target.skillSource = 'custom'
-              if (!pending) confirmed.add(id)
+            if (target.skillSource === undefined) {
+              if (!presets.has(id)) throw new Error('无法确认增益指定的招式 ' + id + '，请自行核对')
+              target.skillSource = 'preset'
             }
-            else if (presets.has(id) && !pending) target.skillSource = 'preset'
-            else effect.skillTargetsPendingReview = true
           }
-        }
-        if (effect.skillTargetsPendingReview && confirmed.size) {
-          effect.pendingCustomSkillRefs = [...confirmed].map(skillId => ({ skillId, skillSource:'custom' }))
         }
       }
     }
-    const refs = collectSchemeRefs([entry], true)
-    entry.customSkills = customSkills.filter(s => s && refs.skillIds.has(s.id))
     const report = inspectLocalScheme(entry, presetSkills)
     requireUsableFlows(report, entry)
-    for (const s of entry.customSkills) assigned.add(s)
     for (const notice of report.notices) notices.push(path + ' ' + notice)
     return report.entry
   }
@@ -67,21 +56,16 @@ export function convertV7SchemePack(input, { presetSkills = [], draft = null } =
     try {
       const error = schemeStructureIssue(entry)
       if (error) throw new Error(error)
-      schemes[key] = allocate(entry, key)
+      schemes[key] = convertSavedEntry(entry, key)
     } catch (error) {
       const reason = String(error)
       rejected.push({ key, reason, entry })
       notices.push(key + ' 保留原件待处理 ' + reason)
     }
   }
-  let convertedDraft = null
-  if (draft) {
-    try { convertedDraft = allocate(draft, '草稿') }
-    catch (error) { notices.push('草稿保留原件待处理 ' + String(error)) }
-  }
-  const unassigned = customSkills.filter(s => !assigned.has(s))
+  const unassigned = customSkills
   if (unassigned.length || skillGroups.length) notices.push('仅留档的招式 ' + unassigned.length + '，历史组 ' + skillGroups.length)
   const pack = { ...body, version:SCHEME_PACK_VERSION, schemes }
   if (pack.currentId && !schemes[pack.currentId]) pack.currentId = null
-  return { pack, draft:convertedDraft, unassigned, skillGroups, notices, rejected }
+  return { pack, unassigned, skillGroups, notices, rejected }
 }

@@ -1,6 +1,6 @@
 import { normalizePersonalSkill, invalidPrivateOwner, skillDefinitionFingerprint, stableJson } from './personalSkill.js'
 import { containsRetiredSkillData } from './skillTargets.js'
-import { buildSkillDirectory, inspectSchemeFlows, collectSchemeRefs, definitionId, groupMemberCount, groupMemberSkillId, normalizeSchemeDefinitions } from './skillFlowArchive.js'
+import { buildSkillDirectory, inspectSchemeFlows, definitionId, groupMemberCount, groupMemberSkillId, normalizeSchemeDefinitions } from './skillFlowArchive.js'
 import { validSlotDiscs, uniqueEquippedDiscs } from './driveDiscRules.js'
 
 export const isSchemeRecord = value => value != null && typeof value === 'object' && !Array.isArray(value)
@@ -342,8 +342,6 @@ export function inspectLocalScheme(entry, presetSkills, options = {}) {
     requireUsableFlows(report, entry)
     const variants = report.entry.flowVariants
     if (variants) variants.variants = variants.variants.filter(v => v.kind === 'editable')
-    const refs = collectSchemeRefs([report.entry], true)
-    report.entry.customSkills = customSkills.filter(s => refs.skillIds.has(s.id))
     const privateKeys = new Set(['rawJson', 'fingerprint', 'backup', 'quarantine', 'dependencies', 'skillGroups', 'customGroups'])
     function checkPublicFields(value) {
       if (!value || typeof value !== 'object') return

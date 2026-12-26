@@ -11,24 +11,21 @@ const entry = name => ({
 test('历史 v6 转换器只输出 v7', () => {
   assert.equal(convertV6SchemePack({type:'zzz-hp-schemes',version:6,schemes:{}}).version,7)
 })
-test('v7 升级分配备用和仅效果引用，独立草稿不挤走历史剩余项', async () => {
-  const pack = {type:'zzz-hp-schemes',version:7,dirs:{},schemes:{'s:/A':entry('A'),'s:/B':entry('B')},
-    customSkills:['x','y','z','unused'].map(skill),skillGroups:[]}
-  const draft = entry('draft')
-  draft.preparation[0][0].skillId='z'
+test('v7 仅准备自建时保留方案，实际增益依赖自建时留原件', async () => {
+  const a = entry('A')
+  a.panelState = {}
+  const pack = {type:'zzz-hp-schemes',version:7,dirs:{},schemes:{'s:/A':a,'s:/B':entry('B')},
+    customSkills:['x','y','unused'].map(skill),skillGroups:[]}
   const frozen = structuredClone(pack)
   const {convertV7SchemePack} = await import('../src/shared/schemeV7Conversion.js')
-  const next = convertV7SchemePack(pack, {presetSkills:[],draft})
+  const next = convertV7SchemePack(pack)
   assert.equal(next.pack.version,8)
   assert.equal('customSkills' in next.pack,false)
-  const [a,b] = Object.values(next.pack.schemes)
-  assert.deepEqual(a.customSkills.map(s=>s.id),['x','y'])
-  assert.deepEqual(next.draft.customSkills.map(s=>s.id),['y','z'])
-  assert.deepEqual(next.unassigned.map(s=>s.id),['unused'])
-  const target = a.panelState.extraGains[0].effects[0].skillTargets[0]
-  assert.equal(target.skillSource,'custom')
-  a.customSkills[0].baseMult = 900
-  assert.equal(b.customSkills[0].baseMult,300)
+  assert.deepEqual(Object.keys(next.pack.schemes),['s:/A'])
+  assert.deepEqual(next.pack.schemes['s:/A'].preparation,[[]])
+  assert.deepEqual(next.pack.schemes['s:/A'].customSkills,[])
+  assert.deepEqual(next.rejected[0].entry,pack.schemes['s:/B'])
+  assert.deepEqual(next.unassigned,pack.customSkills)
   assert.deepEqual(pack,frozen)
 })
 test('目标来源不能被同号官方定义替代', () => {

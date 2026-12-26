@@ -103,7 +103,6 @@ try {
   const empty = { prepared: [], flow: [] }
   editor.props.slots = [empty]
   for (const [label, slot, gains, location] of [
-    ['准备', { ...empty, prepared: [{ id: 'p', ...reference }] }, [], /准备/],
     ['其他流程', { ...empty, flow: [row] }, [], /流程|出招/],
     ['增益', empty, [{ effects: [{ skillTargets: [{ kind: 'skill', skillId: id }] }] }], /增益/],
   ]) {
@@ -115,6 +114,7 @@ try {
     check(label + '引用时指出位置', location.test(vm.libraryWriteHint), true)
     vm.closeConfirm()
   }
+  empty.prepared.push({id:'p',...reference})
   editor.props.allFlowSlots = [empty]
   editor.props.extraGains = []
   await nextTick()
@@ -123,6 +123,7 @@ try {
   check('仅其他方案引用时不提示跨方案影响', vm.pendingConfirm.message.includes('已存甲'), false)
   await vm.pendingConfirm.onConfirm()
   assert.equal(store.findSkill(id), null)
+  assert.deepEqual(editor.props.slots[0].prepared, [])
   check('删除自建定义不清除本机覆盖', resolveSkillNote(id), '旧本机备注')
   check('删除当前定义后已存甲仍可解析', (await readSavedSkill())?.baseMult, 300)
 

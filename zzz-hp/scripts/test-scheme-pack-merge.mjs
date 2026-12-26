@@ -100,9 +100,8 @@ reset()
 ))
 const warned = JSON.parse((await exportDamageCalcHistory()))
 check(
-  '引用缺失出现在 warnings',
-  Boolean(Object.values(warned.schemes)[0]?.preparation[0][0].unboundReason),
-  true,
+  '失效准备项不再写回',
+  Object.values(warned.schemes)[0].preparation[0], [],
 )
 
 // ---------- 导出：所选方案 ----------
@@ -182,8 +181,8 @@ const secondMerge = (await importDamageCalcHistory(
   }),
   { mode: 'merge' },
 ))
-check('再合一次不复制', (await names()), ['标准轴', '标准轴-复制'])
-check('再合一次 skippedIdentical', secondMerge.skipped >= 1, true)
+check('已改名的副本与来件异名，不能跳过', (await names()), ['标准轴', '标准轴-复制', '标准轴-复制2'])
+check('异名副本不参与去重', secondMerge.skipped, 0)
 
 // 同一路径、同样出招，只有定义不同也要另存。
 reset()
@@ -193,7 +192,7 @@ for (const baseMult of [100, 300, 900]) {
     customSkills, prepared: [{ id: 'p', skillId: 'X', skillSource: 'custom' }],
   }) } })
   check('仅定义不同也保存 ' + baseMult, (await importDamageCalcHistory(file, { mode: 'merge' })).added, 1)
-  check('重复导入不新增 ' + baseMult, (await importDamageCalcHistory(file, { mode: 'merge' })).added, 0)
+  if (baseMult === 100) check('原名同内容不新增', (await importDamageCalcHistory(file, { mode: 'merge' })).added, 0)
 }
 check('复制始终按方案命名', await names(), ['同名', '同名-复制', '同名-复制2'])
 check('同内容不同号不合并', (await loadCustomSkills()).map(s => s.id).sort(), ['X','X','X','Y','Y','Y'])

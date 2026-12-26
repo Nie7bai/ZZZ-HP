@@ -22,7 +22,7 @@ function packWith(schemes, extra = {}) {
   }
 }
 
-test('共用方案：稳定 id + 只带该方案引用的依赖', () => {
+test('共用方案：稳定 id + 携带本方案所有招式', () => {
   const pack = packWith({
     '/测试/方案A': {
       id: '/测试/方案A',
@@ -52,13 +52,13 @@ test('共用方案：稳定 id + 只带该方案引用的依赖', () => {
   assert.equal(a.id, sharedSchemeId('/测试', '方案A'))
   assert.deepEqual(
     a.payload.customSkills.map((item) => item.id).sort(),
-    ['custom-a', 'custom-b'],
+    ['custom-a', 'custom-b', 'custom-unused'],
   )
   assert.deepEqual(a.dependencies, {})
   assert.deepEqual(a.payload.slots[0], pack.schemes['/测试/方案A'].slots[0])
 
   const b = rows.find((row) => row.name === '方案B')
-  assert.equal(b.payload.customSkills.length, 0)
+  assert.deepEqual(b.payload.customSkills.map(s=>s.id), ['custom-a','custom-b','custom-unused'])
   assert.deepEqual(b.dependencies, {})
 })
 
@@ -94,7 +94,7 @@ test('共用方案保留仅经额外 Buff 引用的完整自建招式依赖', ()
     }] } },
   }, { customSkills: [customSkill, { source: 'custom', id: 'custom-unused', name: '未使用的招式',damageType:'normal',multiplierMode:'fixed',baseMult:3 }] })
   const [row] = buildSharedSchemeRows(pack).rows
-  assert.deepEqual(row.payload.customSkills.map(skill => skill.id), [id])
+  assert.deepEqual(row.payload.customSkills.map(skill => skill.id), [id,'custom-unused'])
   assert.equal(row.payload.customSkills[0].intrinsicMultipliers.settlementDmgMult, 60)
   assert.match(JSON.stringify(row), /unavailable-id/)
   const effect = row.payload.panelState.extraGains[0].effects[0]
@@ -194,5 +194,5 @@ test('共用多流程方案：非当前套的依赖一同收集，隔离原文�
   assert.equal(skipped, 0)
   assert.deepEqual(rows[0].payload.flowVariants, { activeId: 'a', variants: flowVariants.variants.slice(0, 2) })
   assert.deepEqual(quarantined[0].raw.flowVariants, flowVariants)
-  assert.deepEqual(rows[0].payload.customSkills.map(skill => skill.id), ['custom-b'])
+  assert.deepEqual(rows[0].payload.customSkills.map(skill => skill.id), ['custom-a','custom-b','custom-unused'])
 })

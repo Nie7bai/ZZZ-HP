@@ -52,7 +52,7 @@ function appendPreparation(list, item, where, notices, directory, owner) {
     return
   }
   const issue = incompatiblePreparation(item)
-  if (issue && !item.unboundReason) {
+  if (issue) {
     notices.push(where + ' ' + issue + '，仅保留在原件')
     return
   }
@@ -61,19 +61,19 @@ function appendPreparation(list, item, where, notices, directory, owner) {
   const alias = typeof item.alias === 'string' ? item.alias : undefined
   const reason = item.unboundReason != null ? String(item.unboundReason) || '原件未绑定'
     : directory && resolveSkillReference(item, directory.lookup, owner).reason
-  const previous = !reason && list.find(row => !row.unboundReason && row.skillId === skillId && row.skillSource === skillSource)
+  if (reason) return
+  const previous = list.find(row => row.skillId === skillId && row.skillSource === skillSource)
   if (previous) {
     if ((previous.alias || '') !== (alias || '')) notices.push(where + ' 别名冲突，保留首次出现的别名')
     return
   }
-  if (reason) notices.push(where + ' 未绑定 ' + reason)
   let id = item.id
   for (let suffix = 2; list.some(row => row.id === id); suffix++) id = item.id + '-' + suffix
-  list.push({ id, skillId, skillSource, ...(alias != null && { alias }), ...(reason && { unboundReason: reason }) })
+  list.push({ id, skillId, skillSource, ...(alias != null && { alias }) })
 }
 
 /**
- * 只在明确的 v6 升级入口调用。每套解析成功后才可把备用项并入方案。
+ * 只在明确的 v6 升级入口调用。每套解析成功后才可把准备项并入方案。
  * @param {object} entry
  * @param {{ notices?: string[], chooseFlow?: Function, directory?: ReturnType<typeof import('./skillFlowArchive.js').buildSkillDirectory> }} [options]
  */
@@ -96,7 +96,8 @@ export function convertV6Entry(entry, { notices = [], directory, chooseFlow } = 
       const candidate = { ...raw, slots: converted }
       const checked = normalizeFlowVariantArchive({ activeId: raw.id, variants: [candidate] }).variants[0]
       if (checked.kind === 'isolated') throw new Error(checked.reason)
-      if (directory) {
+      // 自建出招统一交给 v7 → v8 的整份方案检查，不能先按缺失定义隔离单套流程。
+      if (directory && !converted.some(slot => slot.flow.some(row => row.skillSource === 'custom'))) {
         const report = inspectFlowReferences(converted, entry.teamSlots, directory.lookup)
         if (report.reason) throw new Error(report.reason)
       }
@@ -118,7 +119,7 @@ export function convertV6Entry(entry, { notices = [], directory, chooseFlow } = 
       while (preparation.length <= i) preparation.push([])
       const seen = new Set()
       for (const item of slot.prepared ?? []) {
-        if (identifier(item?.id) && seen.has(item.id)) notices.push(label + ' 槽位 ' + (i + 1) + ' 备用项编号重复 ' + item.id + '，请核对原件')
+        if (identifier(item?.id) && seen.has(item.id)) notices.push(label + ' 槽位 ' + (i + 1) + ' 准备项编号重复 ' + item.id + '，请核对原件')
         seen.add(item?.id)
         appendPreparation(preparation[i], item, label + ' 槽位 ' + (i + 1) + ' 准备项 ' + item?.id,
           notices, directory, entry.teamSlots?.[i]?.agentId)

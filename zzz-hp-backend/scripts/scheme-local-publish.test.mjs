@@ -77,7 +77,7 @@ test('整包 A、B 同号异义，发布与下载分别保留倍率、备注和�
   }
 })
 
-test('按条裁剪未用定义和隔离原文，保留备用、非当前套零次数和仅增益引用', async t => {
+test('保留未用定义，剔除隔离原文，保留备用、非当前套零次数和仅增益引用', async t => {
   const rows = mockPublication(t)
   const ids = ['buff', 'reserve', 'zero']
   const entry = scheme('A', [...ids.map(id => skill(id)), skill('unused', 1, '私人备注')], {
@@ -92,8 +92,9 @@ test('按条裁剪未用定义和隔离原文，保留备用、非当前套零�
   await importSharedSchemes(pack(entry))
   for (const records of [rows, await listSharedSchemes()]) {
     assert.equal(records.length, 1)
-    assert.doesNotMatch(JSON.stringify(records), /unused|私人备注|隔离秘密|rawJson/)
-    assert.deepEqual(records[0].payload.customSkills?.map(s => s.id).sort(), ids)
+    assert.doesNotMatch(JSON.stringify(records), /隔离秘密|rawJson/)
+    assert.deepEqual(records[0].payload.customSkills?.map(s => s.id).sort(), [...ids, 'unused'].sort())
+    assert.equal(records[0].payload.customSkills.find(s=>s.id==='unused').note, '私人备注')
   }
 })
 

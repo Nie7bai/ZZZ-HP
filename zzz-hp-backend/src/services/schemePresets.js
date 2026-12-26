@@ -1,5 +1,5 @@
 import { currentSkillDefinitionsFromRows } from './skillLibraryService.js'
-import { collectSchemeRefs, definitionId } from '../shared/skillFlowArchive.js'
+import { collectCatalogSkillIds, definitionId } from '../shared/skillFlowArchive.js'
 import { schemePresetIndex } from '../shared/schemeValidation.js'
 
 export function parseMembers(raw) {
@@ -33,7 +33,7 @@ export async function readPresetSkills(db, ids, { lock = false } = {}) {
 
 export async function readSchemePresets(db, packs, entries, options) {
   function idsFor(field) {
-    const ids = field === 'customSkills' ? collectSchemeRefs(entries, true).skillIds : new Set()
+    const ids = field === 'customSkills' ? collectCatalogSkillIds(entries) : new Set()
     for (const pack of packs) {
       if (!Array.isArray(pack?.[field])) continue
       for (const row of pack[field]) {

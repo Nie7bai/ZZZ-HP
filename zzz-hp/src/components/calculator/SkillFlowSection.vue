@@ -601,7 +601,7 @@ const libraryEmptyText = computed(() => {
   return '当前筛选没有招式。'
 })
 
-const preparedColHint = '每个招式只准备一次，可反复加入流程。移除或清空不影响出招。单次预览按当前角色、非失衡计算，不含行级设置，不计入总伤。'
+const preparedColHint = '准备列表只用于筛选常用招式。每招只准备一次，可反复加入流程。清空或移除失效项不影响出招。单次预览按当前角色、非失衡计算，不含行级设置，不计入总伤。'
 const unpreparedFilteredCount = computed(
   () => librarySkills.value.filter((skill) => !preparedBySkillId.value.has(skill.id)).length,
 )
@@ -1572,9 +1572,6 @@ function skillRefPlaces(skillId: string): string[] {
   const teamSize = props.teamSlots.length || 3
   for (const [index, slot] of (props.allFlowSlots ?? slots.value).entries()) {
     const position = '队伍第 ' + (index % teamSize + 1) + ' 位'
-    if (slot.prepared?.some(item => !item.unboundReason && item.skillSource === 'custom' && item.skillId === skillId)) {
-      places.add(position + '的准备列表')
-    }
     slot.flow.forEach((item, row) => {
       if (item.skillSource === 'custom' && item.skillId === skillId) {
         const name = props.flowNames?.[Math.floor(index / teamSize)]
@@ -1607,6 +1604,10 @@ function deleteCustomSkill(skill: Skill) {
     () => {
       if (generation !== props.flowGeneration || blocked()) return
       buffStore.removeCustomSkillDoc(skill.id)
+      slots.value = slots.value.map(slot => ({
+        ...slot,
+        prepared: slot.prepared.filter(item => item.skillSource !== 'custom' || item.skillId !== skill.id),
+      }))
     },
   )
 }
