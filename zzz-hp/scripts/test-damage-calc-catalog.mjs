@@ -120,7 +120,7 @@ const seedStore = {
   },
 }
 
-const catalogSkills = [{ id: 'skill-a', source: 'custom', name: '招式', damageType: 'normal' }]
+const catalogSkills = [{ id: 'only-gain', source: 'custom', name: '增益目标', damageType: 'normal' }, { id: 'skill-a', source: 'custom', name: '招式', damageType: 'normal' }]
 
 async function seedCatalogSkills(storage) {
   await storage.commitSchemeIdentityBatchV4({

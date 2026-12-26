@@ -127,7 +127,7 @@ test('v6 原件变更、写入失败均回滚，重试升级保留停用状态�
     assert.equal(row.version, 7)
     assert.equal(row.enabled, !!index)
     assert.equal(row.dependencies.customSkills.length, index ? 0 : 1)
-    assert.deepEqual(row.payload.slots[0].flow, [{ id: 'r', count: 1, skillId: index ? 's' : 'local', skillSource: index ? 'preset' : 'custom', triggerAgentId: 'a' }])
+    assert.deepEqual(row.payload.slots[0].flow, [{ id: 'r', count: 1, skillId: index ? 's' : 'local', skillSource: index ? 'preset' : 'custom', ownerAgentId: 'a', triggerAgentId: 'a' }])
   }
   await assert.rejects(upgradeV6SharedSchemes(current.revision), /未覆盖/)
   assert.deepEqual(await listSharedSchemes({ enabledOnly: false }), records)
@@ -151,4 +151,30 @@ test('旧共用方案活动套损坏须选择健康套，选择前不发布整�
   assert.equal(archive.activeId, 'good')
   assert.deepEqual(archive.variants.map(v => v.id), ['good'])
   assert.deepEqual(db.recovery.flowVariants.variants[0], bad)
+})
+
+test('空表导入保留原组 ID，多组失败整批回滚', async t => {
+  const { importCalculatorBuffSnapshot } = await import('../src/services/calculatorBuffSnapshotService.js')
+  const rows = new Map()
+  let staged
+  const query = async (sql, args) => {
+    if (sql.includes('FROM calculator_skills')) return [[{ id: 'a', name: 'a', agent_id: 'a', damage_type: 'normal',
+      multiplier_mode: 'fixed', base_mult: 1, multiplier_correction_percent: 100, is_polar_disorder: 0 }]]
+    if (sql.includes('FROM `character`')) return [[{ element: '火' }]]
+    if (sql.includes('FROM calculator_skill_groups WHERE')) return [[...staged.values()].filter(row => row.id === args[0])]
+    if (sql.startsWith('INSERT INTO calculator_skill_groups')) {
+      const [agent_id, name, note, members, id] = args
+      if (id === 'fail') throw Error('注入第二组失败')
+      staged.set(id, { id, name, agent_id, note, members })
+    }
+    return [[]]
+  }
+  t.mock.method(pool, 'query', query)
+  t.mock.method(pool, 'getConnection', async () => ({ query, beginTransaction() { staged = new Map(rows) },
+    commit() { for (const [k,v] of staged) rows.set(k,v) }, rollback() { staged = null }, release() {} }))
+  const skillGroups = ['first','fail'].map(id => ({ ...group, id }))
+  await assert.rejects(importCalculatorBuffSnapshot({ skillGroups }), /注入第二组失败/)
+  assert.equal(rows.size, 0)
+  await importCalculatorBuffSnapshot({ skillGroups: skillGroups.slice(0,1) })
+  assert.deepEqual([...rows.keys()], ['first'])
 })

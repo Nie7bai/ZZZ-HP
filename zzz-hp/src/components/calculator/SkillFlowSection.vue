@@ -665,7 +665,7 @@ function agentFullName(agentId: string | null | undefined) {
 
 /** 异常类才有胶囊；未选为空；异放等预设了触发者则显示「→安」 */
 function agentPairText(entry: FlowEntry, skill: Skill) {
-  const actors = eventParticipants(entry, entry.ownerAgentId)
+  const actors = eventParticipants(entry, currentAgentId.value)
   if (!skillNeedsDualAgents(skill.damageType)) return ''
   const left = agentShortName(actors.anomalyPowerAgentId)
   const right = agentShortName(actors.triggerAgentId)
@@ -676,7 +676,7 @@ function agentPairText(entry: FlowEntry, skill: Skill) {
 }
 
 function agentPairTitle(entry: FlowEntry, skill: Skill) {
-  const actors = eventParticipants(entry, entry.ownerAgentId)
+  const actors = eventParticipants(entry, currentAgentId.value)
   if (!skillNeedsDualAgents(skill.damageType)) return ''
   const left = agentFullName(actors.anomalyPowerAgentId)
   const right = agentFullName(actors.triggerAgentId)
@@ -853,7 +853,7 @@ const detailSkipReason = computed(() => {
 
 const detailAgentTriggerId = computed(() => {
   const entry = detailFlowRow.value
-  return entry ? eventParticipants(entry, entry.ownerAgentId).triggerAgentId : currentAgentId.value
+  return entry ? eventParticipants(entry, currentAgentId.value).triggerAgentId : currentAgentId.value
 })
 
 /** 格子、来源和实际角色来自同一正式详情。 */
@@ -1329,7 +1329,7 @@ function flowSkipReason(entry: FlowEntry): string | null {
   if (!ref.skill) return ref.reason
   const hit = props.hits?.find((item) => item.id === entry.id)
   if (!hit) {
-    const actors = eventParticipants(entry, entry.ownerAgentId)
+    const actors = eventParticipants(entry, currentAgentId.value)
     return dualAgentHintForAgents(ref.skill, actors.anomalyPowerAgentId, actors.triggerAgentId)
   }
   return getHitSkipReason(hit, { teamSlots: props.teamSlots, agents: props.agents })
@@ -2599,7 +2599,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
                     :pop-mult="flowSkill(entry) ? skillMultText(flowSkill(entry)!, hitCalcResults?.[id]) : ''"
                     :pop-mult-label="skillMultLabel(hitCalcResults?.[id])"
                     :pop-mult-source="flowSkill(entry) ? skillMultSourceText(flowSkill(entry)!, hitCalcResults?.[id]) : undefined"
-                    :warn="flowSkill(entry) ? anomalyTriggerMultHint(flowSkill(entry)!, eventParticipants(entry, entry.ownerAgentId).triggerAgentId) : null"
+                    :warn="flowSkill(entry) ? anomalyTriggerMultHint(flowSkill(entry)!, eventParticipants(entry, currentAgentId).triggerAgentId) : null"
                     :count="entry.count"
                     :stagger="resolveFlowStaggerPhase(entry) === 'stagger'"
                     :dtype="flowSkill(entry) ? damageTypeLabel(flowSkill(entry)!.damageType) : ''"
@@ -2800,7 +2800,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
                         )
                       "
                     >
-                      <option value="">默认（{{ agentFullName(detailFlowRow.ownerAgentId) || detailFlowRow.ownerAgentId }}）</option>
+                      <option value="">默认（{{ agentFullName(currentAgentId) || currentAgentId }}）</option>
                       <option v-if="detailFlowRow.anomalyPowerAgentId && !teamAgentOptions.some(agent => agent.id === detailFlowRow?.anomalyPowerAgentId)"
                         :value="detailFlowRow.anomalyPowerAgentId" disabled>已离队（{{ detailFlowRow.anomalyPowerAgentId }}）</option>
                       <option v-for="agent in teamAgentOptions" :key="agent.id" :value="agent.id">
@@ -2819,7 +2819,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
                         )
                       "
                     >
-                      <option value="">默认（{{ agentFullName(detailFlowRow.ownerAgentId) || detailFlowRow.ownerAgentId }}）</option>
+                      <option value="">默认（{{ agentFullName(currentAgentId) || currentAgentId }}）</option>
                       <option v-if="detailFlowRow.triggerAgentId && !teamAgentOptions.some(agent => agent.id === detailFlowRow?.triggerAgentId)"
                         :value="detailFlowRow.triggerAgentId" disabled>已离队（{{ detailFlowRow.triggerAgentId }}）</option>
                       <option v-for="agent in teamAgentOptions" :key="agent.id" :value="agent.id">

@@ -2102,7 +2102,7 @@ async function applyWorkingState(entry: {
       ? normalizeFlowVariantArchive(cloneDraftAsPlainJson(entry.flowVariants))
       : normalizeSingleFlow(pickSlotsToRestore(entry, entry.fallbackSlots))
     const inspected = calculatorBuffStore.skillTargetCatalogReady
-      ? inspectSchemeFlows({teamSlots:entry.teamSlots,flowVariants:archive,preparation:entry.preparation}, calculatorBuffStore.skillDirectory)
+      ? inspectSchemeFlows({panelState:entry.panelState,teamSlots:entry.teamSlots,flowVariants:archive,preparation:entry.preparation}, calculatorBuffStore.skillDirectory)
       : null
     const prepared = inspected?.entry.preparation ?? entry.preparation
     flowSwitchNotice.value = inspected
@@ -2134,7 +2134,7 @@ async function applyWorkingState(entry: {
     const applyPanelSnapshot = (isRestoreReplay = false) => {
       if (!entry.panelState) return
       const panelState = {
-        ...entry.panelState,
+        ...(inspected?.entry.panelState ?? entry.panelState),
         externalPanel: resetSchemeExcludedPanelFields({
           ...entry.panelState.externalPanel,
         }),
