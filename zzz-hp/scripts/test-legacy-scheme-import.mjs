@@ -315,4 +315,32 @@ function legacyDraft() {
   storage.close()
 }
 
+// 8) 缺版本、未知版本与预设组同号冲突不写入
+{
+  const storage = makeStorage('legacy-invalid')
+  const options = { storage, mode: 'replace', presetSkills, presetGroups, presetAgents, convertLegacy: true }
+  const missingVersion = legacyPack()
+  delete missingVersion.version
+  const missing = await previewSchemeImport(JSON.stringify(missingVersion), options)
+  assert.ok(missing.errors.length > 0, '缺版本不应按旧版转换')
+  const unknownVersion = legacyPack({}, { version: 9 })
+  const unknown = await previewSchemeImport(JSON.stringify(unknownVersion), options)
+  assert.ok(unknown.errors.length > 0, '未知版本不应按旧版转换')
+  const conflict = legacyPack(undefined, {
+    skillGroups: [{
+      ...presetGroups[0],
+      members: [
+        { skillId: 'preset-skill', order: 0, count: 9, includeInFlow: true },
+        { skillId: 'custom-old', order: 1, count: 2, includeInFlow: true },
+      ],
+    }],
+  })
+  const conflictPreview = await previewSchemeImport(JSON.stringify(conflict), options)
+  assert.match(conflictPreview.errors.join(), /与当前预设技能组定义冲突：preset-group/)
+  const result = await importDamageCalcHistoryIntoStorage(JSON.stringify(conflict), options)
+  assert.ok(result.errors.length > 0)
+  assert.equal(result.added, 0)
+  storage.close()
+}
+
 console.log('旧版方案包兼容导入专项测试通过')

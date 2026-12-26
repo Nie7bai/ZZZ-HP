@@ -1,6 +1,6 @@
-import { schemeStructureIssue, inspectSchemeDefinitions } from './schemeValidation.js'
+import { schemeStructureIssue, inspectSchemeDefinitions, presetDefinitionConflicts, schemePresetIndex, normalizedGroupMembers } from './schemeValidation.js'
 import { convertV6Entry } from './schemeV6Conversion.js'
-import { buildSkillDirectory } from './skillFlowArchive.js'
+import { buildSkillDirectory, definitionId } from './skillFlowArchive.js'
 
 const isObj = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const arr = (value) => (Array.isArray(value) ? value : [])
@@ -82,18 +82,25 @@ function recoveryToLegacy(raw) {
   }
 }
 
-/** 是否是导入入口应当先转换的旧版文件：旧版本方案包或浏览器旧档原件。 */
+const LEGACY_SCHEME_PACK_VERSIONS = new Set([3, 4, 5])
+const LEGACY_ARCHIVE_SOURCE = 'zzz-hp-calculator-storage'
+
+/** 是否是导入入口应当先转换的旧版文件：显式旧版本方案包或旧浏览器原件。 */
 export function isLegacySchemeDocument(raw) {
   if (!isObj(raw)) return false
   // 隔离记录导出的 recovery 带 entries/tables，不是旧浏览器原件，不能当旧版转换。
   if (raw.type === 'zzz-hp-scheme-recovery') {
     // v6 原库备份走独立的 v6 升级入口，不按旧版浏览器原件处理。
     if (raw.version === 6 || raw.source === 'zzz-hp-calculator-schemes-v6') return false
-    return isObj(raw.localStorage) || isObj(raw.database)
+    if (raw.entries !== undefined || raw.tables !== undefined) return false
+    return raw.source === LEGACY_ARCHIVE_SOURCE && (isObj(raw.localStorage) || isObj(raw.database))
   }
   if (raw.type !== 'zzz-hp-schemes') return false
-  const version = Number(raw.version)
-  return !Number.isFinite(version) || version < 6
+  return typeof raw.version === 'number' && LEGACY_SCHEME_PACK_VERSIONS.has(raw.version)
+}
+
+function legacyGroupMembersKey(group) {
+  return JSON.stringify(normalizedGroupMembers(group.members, true))
 }
 
 function normalizeGroups(groups) {
@@ -464,7 +471,8 @@ export function convertLegacySchemeInput(raw, options = {}) {
   const agentProfession = new Map(
     agentProfessionCandidate.map((agent) => [String(agent.id), String(agent.profession ?? '')]),
   )
-  const presetGroupIds = new Set(presetGroups.map((group) => String(group.id)))
+  const presetIndex = schemePresetIndex([], presetGroups)
+  const presetGroupIds = new Set(presetIndex.groups.keys())
 
   const customSkills = arr(legacy.customSkills).filter(isObj).map((rawSkill) => {
     const skill = clone(rawSkill)
@@ -485,9 +493,23 @@ export function convertLegacySchemeInput(raw, options = {}) {
     ? buildSkillDirectory(options.presetSkills, customSkills)
     : undefined
   const rawGroups = arr(legacy.skillGroups).filter(isObj)
-  const groups = normalizeGroups([...presetGroups, ...rawGroups])
+  const groupConflicts = new Set(presetDefinitionConflicts({ customSkills: [], skillGroups: rawGroups }, presetIndex).groups)
+  for (const group of rawGroups) {
+    const id = definitionId(group.id)
+    const preset = presetIndex.groups.get(id)
+    if (preset && legacyGroupMembersKey(group) !== legacyGroupMembersKey(preset)) groupConflicts.add(id)
+  }
+  if (groupConflicts.size) {
+    return {
+      converted: false,
+      notices: [],
+      error: '与当前预设技能组定义冲突：' + [...groupConflicts].join('、'),
+    }
+  }
+  const customRawGroups = rawGroups.filter((group) => !presetGroupIds.has(definitionId(group.id)))
+  const groups = normalizeGroups([...presetGroups, ...customRawGroups])
   // 旧包里重复携带的预设组交给新版预设目录，不再作为自建组写入；自定义组保留。
-  const customGroups = rawGroups.filter((group) => !presetGroupIds.has(text(group.id)))
+  const customGroups = customRawGroups
 
   const schemes = {}
   const skipped = []
@@ -602,5 +624,5 @@ export function convertLegacySchemeInput(raw, options = {}) {
   if (skipped.length) {
     notices.push(`以下旧方案无法自动转换，已跳过：${skipped.slice(0, 5).join('；')}${skipped.length > 5 ? ' 等' : ''}`)
   }
-  return { converted: true, pack, notices }
+  return { converted: true, pack, notices, skipped: [...skipped] }
 }

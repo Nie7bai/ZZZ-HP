@@ -81,6 +81,40 @@ test('旧版转换：v6 与隔离追溯包不参与转换', () => {
   assert.equal(convertLegacySchemeInput(quarantine).converted, false)
 })
 
+test('旧版转换：仅显式旧版本号与旧浏览器原件来源参与转换', () => {
+  for (const version of [3, 4, 5]) {
+    assert.equal(isLegacySchemeDocument({ type: 'zzz-hp-schemes', version, schemes: {} }), true, String(version))
+  }
+  for (const version of [undefined, null, 0, 1, 2, 6, 7, '4', 4.5, Number.NaN]) {
+    assert.equal(isLegacySchemeDocument({ type: 'zzz-hp-schemes', version, schemes: {} }), false, String(version))
+  }
+  const recovery = {
+    type: 'zzz-hp-scheme-recovery', source: 'zzz-hp-calculator-storage',
+    localStorage: {}, database: { version: 2, stores: {} },
+  }
+  assert.equal(isLegacySchemeDocument(recovery), true)
+  assert.equal(isLegacySchemeDocument({ ...recovery, source: undefined }), false)
+  assert.equal(isLegacySchemeDocument({ ...recovery, source: 'other' }), false)
+  assert.equal(isLegacySchemeDocument({ ...recovery, entries: [] }), false)
+  assert.equal(isLegacySchemeDocument({ ...recovery, tables: [] }), false)
+  assert.equal(isLegacySchemeDocument({ ...recovery, version: 6 }), false)
+  assert.equal(isLegacySchemeDocument({ ...recovery, source: 'zzz-hp-calculator-schemes-v6' }), false)
+})
+
+test('旧版转换：包内预设组与当前预设定义冲突时停止转换', () => {
+  const conflictingMembers = [
+    [{ skillId: 'custom-old-p', order: 0, count: 3, includeInFlow: true }, { skillId: 'custom-old', order: 1, count: 2, includeInFlow: true }],
+    [{ skillId: 'custom-old', order: 0, count: 1, includeInFlow: true }, { skillId: 'custom-old-p', order: 1, count: 2, includeInFlow: true }],
+    [{ skillId: 'custom-old-p', order: 0, count: 1, includeInFlow: false }, { skillId: 'custom-old', order: 1, count: 2, includeInFlow: true }],
+  ]
+  for (const members of conflictingMembers) {
+    const pack = legacyPack(undefined, { skillGroups: [{ ...presetGroups[0], members }] })
+    const result = convertLegacySchemeInput(pack, { presetGroups, presetAgents: [{ id: 'claret', profession: '锋御' }] })
+    assert.equal(result.converted, false)
+    assert.match(result.error, /与当前预设技能组定义冲突：preset-group/)
+  }
+})
+
 test('旧版转换：旧方案包展开技能组、清理退役字段并映射职业伤害类型', () => {
   const result = convertLegacySchemeInput(legacyPack(), { presetGroups, presetAgents: [{ id: 'claret', profession: '锋御' }] })
   assert.equal(result.converted, true)
@@ -108,7 +142,7 @@ test('旧版转换：旧方案包展开技能组、清理退役字段并映射�
 
 test('旧版转换：localStorage 与旧 IndexedDB stores 都能取出方案和旧工作草稿', () => {
   const fromLocal = convertLegacySchemeInput({
-    type: 'zzz-hp-scheme-recovery',
+    type: 'zzz-hp-scheme-recovery', source: 'zzz-hp-calculator-storage',
     localStorage: {
       'zzz-hp-damage-calc-history': JSON.stringify({ version: 4, dirs: { '/旧目录': { createdAt: 1, order: 0 } }, schemes: { 's:/旧目录/旧方案': legacyScheme() } }),
       'zzz-hp-skill-library-custom': JSON.stringify(customSkills),
@@ -124,7 +158,7 @@ test('旧版转换：localStorage 与旧 IndexedDB stores 都能取出方案和�
   assert.ok(fromLocal.notices.some((line) => line.includes('旧工作草稿已另存为新版方案')))
 
   const fromStores = convertLegacySchemeInput({
-    type: 'zzz-hp-scheme-recovery',
+    type: 'zzz-hp-scheme-recovery', source: 'zzz-hp-calculator-storage',
     localStorage: {},
     database: {
       version: 2,

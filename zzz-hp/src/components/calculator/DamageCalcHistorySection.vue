@@ -3,7 +3,7 @@ import InfoTip from '@/components/common/InfoTip.vue'
 import SchemeLegacyUpgradeDialog from '@/components/calculator/SchemeLegacyUpgradeDialog.vue'
 import SchemeTeamDetails from '@/components/calculator/SchemeTeamDetails.vue'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
-import { chooseV6Flow, convertV6File, previewV6Upgrade } from '@/utils/calculatorV6Upgrade'
+import { chooseV6Flow, convertV6File, exportV6Original, previewV6Upgrade } from '@/utils/calculatorV6Upgrade'
 import {
   detectLegacyArchiveSources,
   downloadArchiveJson,
@@ -138,8 +138,9 @@ function upgradePresets() {
 
 function upgradeV6Browser() {
   return withUpgradeStatus(async () => {
+    // 先原样下载 v6 原件，预检失败（损坏、缺表等）时用户仍能取回原件恢复。
+    downloadArchiveJson(await exportV6Original(), 'zzz-hp-v6-originals')
     const upgrade = await previewV6Upgrade({ ...upgradePresets(), chooseFlow: chooseV6Flow })
-    downloadArchiveJson(upgrade.backup, 'zzz-hp-v6-originals')
     const action = upgrade.merge
       ? '已有本机数据，将合并方案并保留本机草稿和当前项。'
       : '本机库为空，将恢复方案、当前项及可用的工作草稿。'

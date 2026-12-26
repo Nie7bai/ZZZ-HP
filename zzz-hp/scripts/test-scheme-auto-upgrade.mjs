@@ -212,4 +212,113 @@ function legacyScheme() {
   storage.close()
 }
 
+// 5) v6 自动升级后，未转换的更早旧版原件不能标记为已迁移
+{
+  resetMarkers()
+  const factory = new IDBFactory()
+  const storage = createCalculatorStorage({ factory, databaseName: 'auto-upgrade-v6-legacy-' + Date.now() })
+  const source = {
+    id: 'old', name: 'v6 旧方案', folder: '', order: 0, savedAt: 1,
+    teamSlots: [{ agentId: 'claret', rank: 0, wengineId: 'none', wengineRefine: 1, twoPieceDriveDiscId: 'none', fourPieceDriveDiscId: 'none' }],
+    activeSlot: 0, selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'panel', panelState: {},
+    slots: [{
+      prepared: [{ id: 'p', skillId: 'preset-skill', skillSource: 'preset' }],
+      flow: [{ id: 'r', preparedId: 'p', count: 1 }],
+    }],
+  }
+  const open = factory.open(V6_DATABASE, 1)
+  open.onupgradeneeded = () => {
+    const db = open.result
+    const save = (name, keyPath, ...rows) => {
+      const store = db.createObjectStore(name, { keyPath })
+      for (const row of rows) store.add(row)
+    }
+    save('directories', 'id', { id: 'root', parentId: null, name: '' })
+    save('schemes', 'id', { id: 'old', parentId: 'root', entry: source, revision: 1 })
+    save('schemeList', 'id', { id: 'old', parentId: 'root' })
+    save('customSkills', 'id')
+    save('customGroups', 'id')
+    save('schemeQuarantine', 'id')
+    save('schemeQuarantineList', 'id')
+    save('draft', 'part')
+    save('meta', 'key', { key: 'schemePackVersion', value: 6 })
+  }
+  await new Promise((resolve, reject) => {
+    open.onsuccess = resolve
+    open.onerror = () => reject(open.error)
+  })
+  open.result.close()
+
+  const values = {
+    [CALCULATOR_LEGACY_STORAGE_KEYS.schemeStore]: JSON.stringify({
+      version: 4, dirs: { '/旧目录': { createdAt: 1, order: 0 } },
+      schemes: { 's:/旧目录/旧方案': legacyScheme() },
+    }),
+    [CALCULATOR_LEGACY_STORAGE_KEYS.customSkills]: JSON.stringify(customSkills),
+    [CALCULATOR_LEGACY_STORAGE_KEYS.customSkillGroups]: '[]',
+  }
+  const options = {
+    storage,
+    factory,
+    getLegacyItem: (key) => values[key] ?? null,
+    readPresetSkills: async () => presetSkills,
+    readPresetGroups: async () => [],
+    readPresetAgents: async () => presetAgents,
+  }
+  const result = await autoUpgradeLegacySchemeLibrary(options)
+  assert.equal(result?.upgraded, false, result?.message)
+  assert.match(result.message, /已自动升级 v6 方案库/)
+  assert.match(result.message, /旧版原件未转换/)
+  const snapshot = await storage.readFullSnapshot()
+  assert.equal(Object.keys(snapshot.store.schemes).length, 1, '只导入 v6 方案，不自动合并更早原件')
+
+  let catalogReady = false
+  let customRevision = 0
+  storage.attachSkillCatalog(() => ({ ready: catalogReady, presetSkills, customRevision }))
+  customRevision = (await storage.readCustomSkillsAndGroups()).customCatalogRevision
+  catalogReady = true
+  const checked = await checkCalculatorStorage({ ...options, readPresetSkills: async () => presetSkills })
+  assert.match(checked.notice, /旧档.*不兼容/)
+  assert.equal(checked.dismissible, false)
+  assert.ok(!checked.notice.includes('已转换迁移'), checked.notice)
+  storage.close()
+}
+
+// 6) 旧版转换有方案被跳过时，不自动导入也不标记完成
+{
+  resetMarkers()
+  const factory = new IDBFactory()
+  const storage = createCalculatorStorage({ factory, databaseName: 'auto-upgrade-skipped-' + Date.now() })
+  const badScheme = {
+    ...legacyScheme(),
+    id: 's:/旧目录/坏方案', name: '坏方案',
+    slots: [{
+      prepared: [{ id: 'p-bad', skillGroupId: 'missing-group', skillSource: 'preset' }],
+      flow: [{ id: 'r-bad', ownerAgentId: 'claret', preparedId: 'p-bad', count: 1 }],
+    }, { prepared: [], flow: [] }, { prepared: [], flow: [] }],
+  }
+  const values = {
+    [CALCULATOR_LEGACY_STORAGE_KEYS.schemeStore]: JSON.stringify({
+      version: 4, dirs: { '/旧目录': { createdAt: 1, order: 0 } },
+      schemes: { 's:/旧目录/旧方案': legacyScheme(), 's:/旧目录/坏方案': badScheme },
+    }),
+    [CALCULATOR_LEGACY_STORAGE_KEYS.customSkills]: JSON.stringify(customSkills),
+    [CALCULATOR_LEGACY_STORAGE_KEYS.customSkillGroups]: '[]',
+  }
+  const options = {
+    storage,
+    factory,
+    getLegacyItem: (key) => values[key] ?? null,
+    readPresetSkills: async () => presetSkills,
+    readPresetGroups: async () => [],
+    readPresetAgents: async () => presetAgents,
+  }
+  const result = await autoUpgradeLegacySchemeLibrary(options)
+  assert.equal(result?.upgraded, false, result?.message)
+  assert.match(result.message, /已跳过/)
+  assert.match(result.message, /坏方案/)
+  assert.equal(Object.keys((await storage.readFullSnapshot()).store.schemes).length, 0, '有跳过时不导入部分结果')
+  storage.close()
+}
+
 console.log('方案库自动升级测试通过')

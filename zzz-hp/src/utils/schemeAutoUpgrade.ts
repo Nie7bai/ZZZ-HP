@@ -66,13 +66,16 @@ export async function autoUpgradeLegacySchemeLibrary(
         }
       }
       markLegacyAutoUpgradeDone('v6')
-      // v6 已是最新一代旧库；更早的旧版原件不再自动并入，只提醒可备份/清理。
-      if (sources.hasLegacy) markLegacyAutoUpgradeDone('legacy')
       const detail = upgrade.notices.length ? `（${upgrade.notices.slice(0, 4).join('；')}）` : ''
-      return {
-        upgraded: true,
-        message: `已自动升级 v6 方案库：处理 ${upgrade.count} 份方案${detail}。v6 原件仍保留，可在「方案库 → 更多 → 旧版方案升级…」取回。`,
+      const v6Message = `已自动升级 v6 方案库：处理 ${upgrade.count} 份方案${detail}。v6 原件仍保留，可在「方案库 → 更多 → 旧版方案升级…」取回。`
+      if (sources.hasLegacy) {
+        // 更早的旧版原件尚未转换，不能标记为已迁移，也不能当作无问题提示关闭。
+        return {
+          upgraded: false,
+          message: `${v6Message} 浏览器里还有更早的旧版原件未转换，核对前请勿清理旧档；可在「方案库 → 更多 → 旧版方案升级…」处理。`,
+        }
       }
+      return { upgraded: true, message: v6Message }
     } catch (error) {
       return {
         upgraded: false,
@@ -101,7 +104,20 @@ export async function autoUpgradeLegacySchemeLibrary(
       options.readPresetAgents(),
     ])
     const conversion = convertLegacySchemeInput(raw, { presetSkills, presetGroups, presetAgents })
-    if (conversion.error || !conversion.converted || !conversion.pack) return null
+    if (conversion.error) {
+      return {
+        upgraded: false,
+        message: `检测到旧版方案库，自动转换未完成：${conversion.error}。旧原件保持原样，可在「方案库 → 更多 → 旧版方案升级…」中核对处理。`,
+      }
+    }
+    if (!conversion.converted || !conversion.pack) return null
+    const skipped = conversion.skipped ?? []
+    if (skipped.length) {
+      return {
+        upgraded: false,
+        message: `检测到旧版方案库，自动转换未完成：以下旧方案无法自动转换，已跳过：${skipped.slice(0, 5).join('；')}${skipped.length > 5 ? ` 等 ${skipped.length} 份` : ''}。未导入任何方案，旧原件保持原样，请在「方案库 → 更多 → 旧版方案升级…」中核对处理。`,
+      }
+    }
     const report = await importDamageCalcHistoryIntoStorage(JSON.stringify(conversion.pack), {
       storage,
       mode: 'merge',
