@@ -185,7 +185,6 @@ export type AffixExternalFixedParts = {
   fixedDefPercent: number
   critRate: number
   critDmg: number
-  sharpenCritDmgBonus: number
   dmgBonus: number
   reduceDefense: number
   penRate: number
@@ -243,7 +242,6 @@ export function buildAffixExternalFixedParts(
     fixedDefPercent: externalPercents.defPercent,
     critRate: sub.critRate + agentBase.critRate + wengineAdvanced.critRate + twoPieceMods.critRate + mainStats.critRate,
     critDmg: sub.critDmg + agentBase.critDmg + wengineAdvanced.critDmg + twoPieceMods.critDmg + mainStats.critDmg,
-    sharpenCritDmgBonus: agentBase.sharpenCritDmgBonus ?? 0,
     dmgBonus: agentBase.dmgBonus + twoPieceMods.dmgBonus + mainStats.dmgBonus,
     reduceDefense: twoPieceMods.reduceDefense,
     penRate: agentBase.penRate + wengineAdvanced.penRate + twoPieceMods.penRate + mainStats.penRate,
@@ -339,7 +337,7 @@ function projectAffixPanel(
     critDmg: roundPanelValue(
       parts.critDmg + affixStatTotal(counts.critDmg, valuePerCount.critDmg),
     ),
-    sharpenCritDmgBonus: roundPanelValue(parts.sharpenCritDmgBonus),
+    sharpenCritDmgBonus: 0,
     dmgBonus: roundPanelValue(parts.dmgBonus),
     ignoreDefense: 0,
     reduceDefense: roundPanelValue(parts.reduceDefense),

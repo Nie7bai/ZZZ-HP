@@ -74,6 +74,17 @@ assert.equal(loadoutProblem({ ...ctx, panelContext, mainBaseExternalPanel: round
 assert.match(loadoutProblem({ ...ctx, panelContext, mainBaseExternalPanel: inconsistent },
   { ...source, affixDerivedPanel: inconsistent }), /不一致/)
 
+// 锋御基础锐爆只参与最终面板/展示，不写进局外推导基准；旧词条导入面板（0）不能被判定为不一致。
+const fengyuBase = { ...basePanel, sharpenCritDmgBonus: 150 }
+const fengyuInputs = { ...inputs, agents: [{ id: slot.agentId, basePanel: fengyuBase }] }
+const fengyuComputed = computeExternalPanelFromAffixes({ ...ctx, agentBase: fengyuBase, affixCounts: counts })
+assert.equal(fengyuComputed.sharpenCritDmgBonus, 0)
+assert.equal(firstPanelDifference(fengyuComputed, computed), undefined)
+assert.equal(loadoutProblem(
+  { ...ctx, agentBase: fengyuBase, panelContext: { ...panelContext, agents: fengyuInputs.agents }, mainBaseExternalPanel: computed },
+  { ...inputs.overrideAffix, active: 'affixDerived', affixDerivedPanel: computed },
+), '', '锋御基础锐爆不触发当前配装与已保存面板不一致')
+
 // 主属性与游戏截断保留原语义，不能把接近下一整数的异常掌控上舍。
 assert.equal(applyPanelDeltas({ ...base, anomalyControl: 99.99996 }, { anomalyControl: 1 }, { anomalyControl: 0 }).anomalyControl, 99)
 assert.equal(roundPanelValue(99.123456), roundCalc(99.123456))

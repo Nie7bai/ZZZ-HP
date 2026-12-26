@@ -20,7 +20,7 @@ import {
 import { buildGenericPanelSkillContext } from '../src/utils/resolvedHit.ts'
 import { EMPTY_BANGBOO_DOC } from '../src/utils/panelImportConvertBaked.ts'
 import { computeExternalPanelFromTeamSlot } from '../src/utils/affixPanelCalc.ts'
-import { externalPreviewFields } from '../src/utils/teamPanelPreview.ts'
+import { externalPreviewFields, withBaseSharpenForDisplay } from '../src/utils/teamPanelPreview.ts'
 
 const data = readJson(BUFFS_JSON)
 let passed = 0
@@ -184,7 +184,7 @@ const defenseGlobal = buildGlobalPanelContext(defenseCtx, null, 0)
 const defenseFinal = computePanelStages(panel(), defenseGlobal).finalBreakdown.finalPanel
 check('锐化减防 20 不进全局面板', defenseFinal.reduceDefense === 0, String(defenseFinal.reduceDefense))
 
-console.log('\n[6] 锋御局外面板显示初始锐爆伤害')
+console.log('\n[6] 锋御局外面板显示初始锐爆伤害（只补展示，不写回推导基准）')
 for (const [agent, name] of [[SUNBRINGER, '挽昼'], [CLARET, '克拉蕾']]) {
   const external = computeExternalPanelFromTeamSlot({
     slot: slot(agent.id),
@@ -192,7 +192,9 @@ for (const [agent, name] of [[SUNBRINGER, '挽昼'], [CLARET, '克拉蕾']]) {
     wengines: [],
     driveDiscs: [],
   })
-  check(`${name} 词条推导局外锐爆 = 基础 150`, external.sharpenCritDmgBonus === 150, String(external.sharpenCritDmgBonus))
+  check(`${name} 词条推导基准锐爆仍为 0`, external.sharpenCritDmgBonus === 0, String(external.sharpenCritDmgBonus))
+  const shown = withBaseSharpenForDisplay(external, agent.profession, agent.basePanel.sharpenCritDmgBonus)
+  check(`${name} 局外展示补到基础 150`, shown.sharpenCritDmgBonus === 150, String(shown.sharpenCritDmgBonus))
   check(`${name} 局外展示含锐爆字段`, externalPreviewFields(agent.profession).some((field) => field.key === 'sharpenCritDmgBonus'))
 }
 const normalExternal = computeExternalPanelFromTeamSlot({

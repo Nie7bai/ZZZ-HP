@@ -194,10 +194,9 @@ const displayDerivedExternal = computed(() => {
 /** 锋御的初始锐爆伤害只读展示：旧面板没存值时回落到角色基础值。 */
 const externalSharpenDisplay = computed<number | null>(() => {
   if (agent.value?.profession !== '锋御') return null
-  if (isAffixMode.value) {
-    return displayDerivedExternal.value?.sharpenCritDmgBonus ?? agent.value.basePanel.sharpenCritDmgBonus
-  }
-  const value = externalPanel.value.sharpenCritDmgBonus
+  const value = isAffixMode.value
+    ? displayDerivedExternal.value?.sharpenCritDmgBonus
+    : externalPanel.value.sharpenCritDmgBonus
   return typeof value === 'number' && Number.isFinite(value) && value > 0
     ? value
     : agent.value.basePanel.sharpenCritDmgBonus
