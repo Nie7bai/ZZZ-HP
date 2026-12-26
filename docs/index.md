@@ -3,6 +3,7 @@
 ## 项目政策
 
 - [项目政策说明](./policies/index.md)：稳定的协作、发布、质量和安全规则。
+- [架构设计与验收规范](./policies/architecture.md)
 - [Git 协作与发布政策](./policies/git-workflow.md)：分支、提交、PR、合并和发版规则的唯一事实来源。
 
 ## Cursor Skills
