@@ -110,13 +110,13 @@ watch(
           return
         case 'conflict':
           recordsConflict = true
-          recordSaveError.value = '另一标签页已更新伤害记录，本页改动没有覆盖它。请先备份本页 JSON，再读取最新存档。'
+          recordSaveError.value = '伤害记录已变化，本页改动未覆盖存档。请先备份本页 JSON，再读取最新存档。'
           break
         case 'unreadable':
           recordSaveError.value = '原有伤害记录包含不可读取的内容，未覆盖原始存档。'
           break
         case 'unavailable':
-          recordSaveError.value = '当前浏览器无法安全协调跨标签页写入，改动仅留在本页；请备份 JSON。'
+          recordSaveError.value = '无法安全写入伤害记录，改动仅留在本页，请备份 JSON。'
           break
         default:
           recordSaveError.value = '浏览器未能保存伤害记录，当前页仍可查看；刷新前请备份 JSON。'

@@ -30,7 +30,7 @@ import {
 } from '@/utils/damageCalcCatalog'
 import { StorageVersionConflictError, getDefaultCalculatorStorage, CalculatorV4WriteRejectedError } from '@/utils/calculatorStorage'
 import type { CatalogDraftUnlink, ExpectedStorageVersions, SchemeListEntry } from '@/utils/calculatorStorage'
-import type { SchemeSaveConflictView, SchemeSaveOutcome } from '@/types/schemeLibraryBridge'
+import type { SchemeSaveOutcome } from '@/types/schemeLibraryBridge'
 import { useMaskClose } from '@/composables/useMaskClose'
 import {
   baseName,
@@ -44,7 +44,6 @@ import {
 
 import { schemeQuarantineReasonLabel } from '@/utils/schemeQuarantine'
 
-/** 方案包导入 / 共用方案结果：成功时带数据层报告，冲突时保留所选内容等待再次提交 */
 interface SchemePackOutcome {
   ok: boolean
   message?: string
@@ -52,12 +51,6 @@ interface SchemePackOutcome {
   reusedExisting?: boolean
   sharedPresetName?: string
   kind?: 'import' | 'shared'
-  conflict?: boolean
-}
-
-interface SchemePackConflictView {
-  message: string
-  readOnly?: boolean
 }
 
 const props = defineProps<{
@@ -75,10 +68,6 @@ const props = defineProps<{
   overwriteScheme: (id: string, expectedSchemeRevision: number, expected?: ExpectedStorageVersions) => Promise<SchemeSaveOutcome>
   /** 按 ID 读取一份 IDB 正文并应用 */
   loadScheme: (id: string) => Promise<SchemeSaveOutcome>
-  /** 覆盖版本冲突：保留同一次写入，提供重新读取与明确重试 */
-  saveConflict?: SchemeSaveConflictView | null
-  retrySaveConflict?: () => Promise<SchemeSaveOutcome>
-  reloadSaveConflict?: () => Promise<void>
   /** 等父组件刷新一次 IDB 目录快照（整理 / 目录操作成功后调用） */
   refreshCatalog: () => Promise<void>
   /** 清空当前页面配置；等 IndexedDB 当前引用实际更新成功后才清空内存 */
@@ -88,10 +77,9 @@ const props = defineProps<{
   importSchemePack: (request: { json: string; mode: 'replace' | 'merge'; expected: ExpectedStorageVersions }) => Promise<SchemePackOutcome>
   /** 使用共用方案：父页面统一协调，数据层一次提交选中项与标记 */
   useSharedSchemePreset: (preset: SharedSchemeDoc) => Promise<SchemePackOutcome>
-  /** 导入 / 共用方案冲突后按提示版本明确再次提交 */
   retrySchemePack: () => Promise<SchemePackOutcome>
-  /** 导入 / 共用方案版本冲突视图（保留所选文件或预设） */
-  packConflict?: SchemePackConflictView | null
+  hasUnsavedChanges?: boolean
+  packReadError?: string
 }>()
 
 const emit = defineEmits<{
@@ -406,7 +394,7 @@ const renamingFolderValue = ref('')
 // ============ 目录 / 方案变更统一执行（await IndexedDB 提交，成功后刷新一次）============
 function describeCatalogFailure(error: unknown): string {
   if (error instanceof StorageVersionConflictError) {
-    return '方案库已被其他标签页更新，已刷新当前目录，请确认最新内容后重新操作'
+    return '方案库已变化，已刷新当前目录，请确认最新内容后重新操作'
   }
   return error instanceof Error && error.message ? error.message : '方案库写入失败'
 }
@@ -472,12 +460,12 @@ async function runCatalogMutation(
     void refreshStorageEstimate()
     formMessage.value = result.changed
       ? describeSuccess(result)
-      : '未发生变化（可能已被其他标签页更新）'
+      : '未发生变化（可能已变化）'
     return result
   } catch (error) {
     if ((error instanceof StorageVersionConflictError || error instanceof CalculatorV4WriteRejectedError) && !(await reloadCatalogSnapshot())) {
       // 冲突后重读失败：明确要求手动刷新，避免继续用旧展示版本重试
-      formMessage.value = '操作失败：方案库已被其他标签页更新，请点「刷新目录」读取最新版本后重新操作'
+      formMessage.value = '操作失败：方案库已变化，请点「刷新目录」读取最新版本后重新操作'
       return null
     }
     formMessage.value = `操作失败：${describeCatalogFailure(error)}`
@@ -504,7 +492,7 @@ function openModal() {
   sharedSearch.value = ''
   void refreshStorageEstimate()
   void loadSharedSchemes()
-  // 打开即重读目录快照：其他标签页的改动在这里生效，展示版本与数据库保持一致
+  // 打开即重读目录快照：同步已提交的改动，展示版本与数据库保持一致
   return reloadCatalogSnapshot()
 }
 
@@ -623,17 +611,11 @@ function useSharedScheme(preset: SharedSchemeDoc) {
   })
 }
 
-/** 导入 / 共用方案结果的统一展示；冲突时保留所选文件或预设，等待明确再次提交 */
 function applyPackOutcome(
   outcome: SchemePackOutcome,
   kind: 'import' | 'shared',
   presetName?: string,
 ) {
-  if (outcome.conflict) {
-    formMessage.value =
-      outcome.message || '本机存档已被其他标签页更新，所选内容仍保留，请确认后再次提交'
-    return
-  }
   const report = outcome.report
   if (!outcome.ok || !report || report.errors.length) {
     formMessage.value = report?.errors.length
@@ -653,11 +635,10 @@ function applyPackOutcome(
   formMessage.value = formatImportResult(report)
 }
 
-/** 冲突后按提示里的实际版本再次提交；仍冲突则更新提示并继续保留所选内容 */
-async function handleRetryPackConflict() {
+async function retryPackRead() {
   if (packBusy.value) return
   packBusy.value = true
-  formMessage.value = props.packConflict?.readOnly ? '正在读取已提交的存档…' : '正在再次提交…'
+  formMessage.value = '正在读取已提交的存档…'
   try {
     const outcome = await props.retrySchemePack()
     applyPackOutcome(outcome, outcome.kind ?? 'import')
@@ -753,19 +734,19 @@ async function saveActiveScheme() {
     return
   }
   const entry = loadedEntry()
-  if (!entry || props.saveConflict?.id === entry.id) {
+  if (!entry) {
     if (!modalOpen.value) void openModal()
-    formMessage.value = entry && props.saveConflict ? props.saveConflict.message : '当前方案不可用，请刷新目录或保存为新方案'
+    formMessage.value = '当前方案不可用，请刷新目录或保存为新方案'
     return
   }
   overwriteEntry(entry)
 }
 
 function overwriteEntry(entry: SchemeListEntry) {
-  if (props.arcade && saving.value) return
+  if (saving.value) return
   const id = entry.id
   const name = entry.name || '该方案'
-  const updateCurrent = props.arcade && id === props.activeEntryId
+  const updateCurrent = id === props.activeEntryId
   // 卡片点击时冻结目标 ID 与界面展示的正文版本；确认期间的位置/正文变化由事务核对。
   const expected = displayedSchemeExpected(id)
   const expectedSchemeRevision = props.catalogSnapshot?.schemeRevisions[id] ?? 0
@@ -784,31 +765,16 @@ function overwriteEntry(entry: SchemeListEntry) {
       formMessage.value = updateCurrent ? '正在更新…' : '正在覆盖…'
       try {
         const result = await props.overwriteScheme(id, expectedSchemeRevision, expected)
-        if (!result.ok && props.arcade && !modalOpen.value) void openModal()
+        if (!result.ok && !modalOpen.value) void openModal()
         reportAction(result.message || (result.ok ? '已覆盖' : '覆盖失败'))
       } catch (error) {
+        if (!modalOpen.value) void openModal()
         reportAction(describeCatalogFailure(error))
       } finally {
         overwriting.value = false
       }
     },
   )
-}
-
-async function handleReloadConflict() {
-  formMessage.value = '正在重新读取…'
-  try {
-    await props.reloadSaveConflict?.()
-    formMessage.value = '已重新读取，确认后点「重试保存」。'
-  } catch (error) {
-    formMessage.value = describeCatalogFailure(error)
-  }
-}
-
-async function handleRetryConflict() {
-  formMessage.value = '正在重试保存…'
-  const result = (await props.retrySaveConflict?.()) ?? { ok: false, message: '没有待重试的覆盖' }
-  formMessage.value = result.message || (result.ok ? '已覆盖' : '覆盖失败')
 }
 
 // ============ 方案操作 ============
@@ -1629,18 +1595,12 @@ defineExpose({
           </button>
         </header>
 
-        <!-- 需要后续操作的冲突仍保留独立的重试入口。 -->
-        <div v-if="packConflict || saveConflict" class="history-message-slot">
-          <div v-if="packConflict" class="scheme-conflict-banner">
-            <p>{{ packConflict.message }}</p>
-            <button type="button" class="save-btn" :disabled="packBusy" @click="handleRetryPackConflict">
-              {{ packConflict.readOnly ? '重试读取' : '再次提交' }}
+        <div v-if="packReadError" class="history-message-slot">
+          <div class="scheme-read-error">
+            <p>{{ packReadError }}</p>
+            <button type="button" class="save-btn" :disabled="packBusy" @click="retryPackRead">
+              重试读取
             </button>
-          </div>
-          <div v-if="saveConflict" class="scheme-conflict-banner">
-            <p>{{ saveConflict.message }}</p>
-            <button type="button" class="save-btn" @click="handleReloadConflict">重新读取</button>
-            <button type="button" class="save-btn" @click="handleRetryConflict">重试保存</button>
           </div>
         </div>
 
@@ -1695,10 +1655,10 @@ defineExpose({
               class="save-btn scheme-save-new"
               :disabled="(arcade ? saving : creatingItem) || !catalogSnapshot"
               @click="saveCurrent"
-            >保存为新方案</button>
+            >{{ hasUnsavedChanges && !activeEntryId ? '● 保存为新方案' : '保存为新方案' }}</button>
             <button v-if="arcade" type="button" class="save-btn scheme-update"
               :disabled="saving || !activeEntryId" :title="activeEntryId ? quickSaveTitle : '请先加载或保存方案'"
-              @click="saveActiveScheme">更新当前方案</button>
+              @click="saveActiveScheme">{{ hasUnsavedChanges && activeEntryId ? '● 更新当前方案' : '更新当前方案' }}</button>
           </template>
           <button type="button" class="save-btn scheme-manage" :class="{ active: manageMode }" @click="toolbarMenu?.removeAttribute('open'); toggleManage()">
             {{ manageMode ? '退出整理模式' : '整理模式' }}
@@ -2347,7 +2307,7 @@ defineExpose({
   gap: 0.35rem;
 }
 
-.scheme-conflict-banner {
+.scheme-read-error {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2361,7 +2321,7 @@ defineExpose({
   color: #f2c79b;
 }
 
-.scheme-conflict-banner p {
+.scheme-read-error p {
   margin: 0;
   flex: 1 1 100%;
 }

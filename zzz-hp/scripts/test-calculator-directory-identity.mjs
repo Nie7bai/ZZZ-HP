@@ -1,11 +1,9 @@
 import { fixtureSlot, withFixtureCatalog } from './_seedCalculatorStorage.mjs'
-import { bindVueFunctions } from './_vueSetupHarness.mjs'
 import assert from 'node:assert/strict'
 import { IDBFactory } from 'fake-indexeddb'
 import {
   createCalculatorStorage,
   StorageVersionConflictError,
-  CalculatorV4WriteRejectedError,
 } from '../src/utils/calculatorStorage.ts'
 import {
   renameCatalogFolder,
@@ -395,32 +393,10 @@ for (const version of [1, 2, 3, 4]) {
 }
 
 {
-  const name = 'K14-页面重试'
+  const name = 'K14-过期覆盖'
   const { a, b } = pair(name)
   const id = await populate(a)
-  const schemeSaveConflict = { value: null }
   const catalogSnapshot = { value: await a.readCatalogSnapshot() }
-  const historyMessage = { value: '' }
-  const { applySchemeConflict, reloadSchemeSaveConflict, retrySchemeSaveConflict } = bindVueFunctions(
-    new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
-    ['applySchemeConflict', 'reloadSchemeSaveConflict', 'retrySchemeSaveConflict'],
-    {
-      schemeSaveConflict,
-      catalogSnapshot,
-      historyMessage,
-      StorageVersionConflictError,
-      CalculatorV4WriteRejectedError,
-      catalogExpectedFromSnapshot,
-      refreshCatalogSnapshot: async () => {
-        catalogSnapshot.value = await a.readCatalogSnapshot()
-      },
-      runWorkspaceChange: operation => operation(),
-      captureWorkingDraft: () => null,
-      cloneDraftAsPlainJson: structuredClone,
-      savedDraftRevision: 1,
-      overwriteCatalogSchemeV4: (input) => overwriteCatalogSchemeV4({ ...input, storage: a }),
-    },
-  )
   const body = entry('甲', '', 7)
   const expected = catalogExpectedFromSnapshot(catalogSnapshot.value)
   await renameCatalogScheme({ storage: b, path: id, name: '乙' })
@@ -432,20 +408,8 @@ for (const version of [1, 2, 3, 4]) {
     expectedSchemeRevision: 1,
   }).catch((e) => e)
   assert.ok(err instanceof StorageVersionConflictError)
-  applySchemeConflict(id, '甲', 1, body, err)
-  assert.equal((await retrySchemeSaveConflict()).ok, false)
-  await reloadSchemeSaveConflict()
-  assert.match(schemeSaveConflict.value.view.message, /极性紊乱\/乙/)
-  await renameCatalogScheme({ storage: b, path: id, name: '丙' })
-  const before = await raw(name)
-  assert.equal((await retrySchemeSaveConflict()).ok, false)
-  assert.deepEqual(await raw(name), before)
-  await reloadSchemeSaveConflict()
-  assert.equal((await retrySchemeSaveConflict()).ok, true)
-  const saved = await b.readScheme(id)
-  assert.equal(saved.entry.name, '丙')
-  assert.equal(saved.entry.panelState.enemyInput.level, 7)
+  assert.equal((await b.readScheme(id)).entry.name, '乙')
   a.close()
   b.close()
-  console.log('PASS K14 页面覆盖重试需重新确认，不能丢失位置依据')
+  console.log('PASS K14 过期覆盖不能改变新名称')
 }

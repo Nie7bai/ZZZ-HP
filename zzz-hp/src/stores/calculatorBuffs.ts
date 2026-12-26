@@ -540,9 +540,6 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     }
   }
 
-  async function retryLocalArchive(): Promise<void> {
-    await initializeLocalArchive(true)
-  }
 
   async function loadAll(force = false) {
     if (loaded.value && !force) {
@@ -874,7 +871,6 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     localArchiveNotice,
     legacyArchiveSource,
     initializeLocalArchive,
-    retryLocalArchive,
     loading,
     loaded,
     error,

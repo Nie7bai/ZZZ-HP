@@ -9,7 +9,6 @@ import { seedCalculatorStorage } from './_seedCalculatorStorage.mjs'
  * 运行：npx vite-node scripts/test-scheme-pack-storage.mjs
  */
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
-import { packConflictExpected } from '../src/utils/schemePackRetry.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { reactive } from 'vue'
 const {
@@ -377,7 +376,7 @@ console.log('[4] 整库写冲突：按显式版本拒绝并保留原状，按现
 }
 
 
-console.log('[4B] 覆盖重试跨目录和草稿版本：不认可未出现在提示中的修改')
+console.log('[4B] 重复尝试覆盖时重新读取完整快照，验证目录和草稿任一过期都拒写')
 for (const firstScope of ['store', 'draft']) {
   const secondScope = firstScope === 'store' ? 'draft' : 'store'
   const storage = makeStorage()
@@ -404,11 +403,11 @@ for (const firstScope of ['store', 'draft']) {
     const after = await storage.readFullSnapshot()
     check(firstScope + ' 先改：冲突后库和草稿未被覆盖', JSON.stringify(after) === JSON.stringify(frozen) && after.draftRevision === lastDraftChange)
     if (!(conflict instanceof StorageVersionConflictError)) break
-    expected = packConflictExpected(expected, conflict)
+    expected = { storeRevision: after.storeRevision, draftRevision: after.draftRevision }
     if (index === 3) {
       const final = await importDamageCalcHistoryIntoStorage(candidate, { mode: 'replace', storage, expected })
       const latest = await storage.readFullSnapshot()
-      check(firstScope + ' 先改：三次确认后可完成合法覆盖', !final.errors.length && latest.draft === null && !!byPath(latest, 's:/新'))
+      check(firstScope + ' 先改：重新读取后可完成合法覆盖', !final.errors.length && latest.draft === null && !!byPath(latest, 's:/新'))
     }
   }
 }

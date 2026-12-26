@@ -77,7 +77,7 @@ try {
   async function readSavedSkill() {
     const { entry } = await storage.readScheme(savedId)
     const skills = entry.customSkills
-    return skills.find(skill => skill.id === entry.slots[0].flow[0].skillId)
+    return skills.find(skill => skill.id === (entry.slots ?? entry.flowVariants.variants[0].slots)[0].flow[0].skillId)
   }
   assert.equal((await readSavedSkill()).baseMult, 300)
   setSkillNoteOverride(id, '旧本机备注')
@@ -145,8 +145,8 @@ try {
   page = mountVueSetup(pageUrl, {
     plugins: [pinia], imports: pageImports,
     expose: ['onCatalogItemsDeleted', 'saveHistoryEntry', 'overwriteHistoryEntry', 'catalogSnapshot', 'refreshCatalogSnapshot',
-      'retrySchemeSaveConflict', 'reloadSchemeSaveConflict', 'restoreWorkingState', 'loadHistoryEntry', 'resetPageSchemeConfig', 'hits', 'captureWorkingDraft',
-      'captureSchemeEntry', 'persistWorkingDraftNow', 'panelCalcSectionRef', 'draftSaveWarning', 'activeHistoryId'],
+      'restoreWorkingState', 'loadHistoryEntry', 'resetPageSchemeConfig', 'hits', 'captureWorkingDraft',
+      'captureSchemeEntry', 'persistWorkingDraftNow', 'panelCalcSectionRef', 'draftSaveWarning', 'activeHistoryId', 'hasUnsavedChanges', 'discardWorkspaceChanges'],
   })
   const model = page.vm
   let panel = entry.panelState
@@ -241,10 +241,6 @@ try {
   const overwritten = await model.overwriteHistoryEntry(savedId)
   await firstWrite.pending
   check('N1 本页在途写入与覆盖不会发生版本冲突', overwritten.ok, true)
-  if (!overwritten.ok) {
-    await model.reloadSchemeSaveConflict()
-    await model.retrySchemeSaveConflict()
-  }
   await model.restoreWorkingState()
   check('N2 覆盖成功后重开不恢复较旧编辑', model.hits[0]?.skill.baseMult, 900)
   await model.loadHistoryEntry(savedId)
@@ -255,30 +251,74 @@ try {
   check('N1 另存也等待本页在途写入', created.ok, true)
 
   await model.loadHistoryEntry(savedId)
-  const record = await storage.readScheme(savedId)
-  await storage.overwriteSchemeV4({schemeId:savedId, entry:record.entry,expectedSchemeRevision:record.revision})
-  editing(750)
-  check('真实正文冲突仍须确认', (await model.overwriteHistoryEntry(savedId)).ok, false)
+  for (const failDraft of [true, false]) {
+    await model.refreshCatalogSnapshot()
+    await model.loadHistoryEntry(savedId)
+    editing(500)
+    await model.persistWorkingDraftNow()
+    const current = await storage.readScheme(savedId)
+    await storage.overwriteSchemeV4({schemeId:savedId,entry:current.entry,expectedSchemeRevision:current.revision})
+    if (failDraft) storage.saveWorkingDraftV4 = async () => { throw Error('draft full') }
+    editing(700)
+    check('过期更新被拒绝', (await model.overwriteHistoryEntry(savedId)).ok, false)
+    editing(800)
+    await model.persistWorkingDraftNow()
+    storage.saveWorkingDraftV4 = save
+    await model.refreshCatalogSnapshot()
+    check('刷新目录不能认领新正文', (await model.overwriteHistoryEntry(savedId)).ok, false)
+    const saved = await model.saveHistoryEntry({name:'独立副本'+failDraft,folder:'',expected:{},
+      expectedFolderRevision:model.catalogSnapshot.folderRevisions['']})
+    assert.ok(saved.ok, saved.message)
+    await model.restoreWorkingState()
+    check('AE3/4 只保留重新明确保存的编辑', model.hits[0].skill.baseMult,800)
+    check('AE4 重开后正常更新',(await model.overwriteHistoryEntry(model.activeHistoryId)).ok,true)
+  }
+  await model.loadHistoryEntry(savedId)
+  editing(400)
+  const foreign = model.captureWorkingDraft()
+  foreign.customSkills[0].baseMult = 987
+  await storage.saveWorkingDraftV4({draft:foreign, expectedDraftRevision:(await storage.readVersion()).draftRevision})
   await model.persistWorkingDraftNow()
-  await model.reloadSchemeSaveConflict()
-  check('确认后覆盖成功', (await model.retrySchemeSaveConflict()).ok, true)
-  check('N2 重试成功也须作废本页旧草稿', (await storage.readWorkingDraft()).draft, null)
+  const get = IDBObjectStore.prototype.get
+  const failBody = function(k) {
+    if (this.name==='draft' && k==='body') throw Error('draft read failed')
+    return get.call(this,k)
+  }
+  IDBObjectStore.prototype.get = failBody
+  try { await model.restoreWorkingState() } finally { IDBObjectStore.prototype.get = get }
+  check('AE2 未读版本不能授权覆盖', (await model.overwriteHistoryEntry(savedId)).ok, false)
+  check('AE2 保留未读草稿',(await storage.readWorkingDraft()).draft?.customSkills[0].baseMult,987)
   await model.restoreWorkingState()
-  check('N2 重试后下一次正常覆盖', (await model.overwriteHistoryEntry(savedId)).ok, true)
-
-  const latest = await storage.readScheme(savedId)
-  await storage.overwriteSchemeV4({schemeId:savedId,entry:latest.entry,expectedSchemeRevision:latest.revision})
-  editing(700)
-  check('N2 第二次正文冲突', (await model.overwriteHistoryEntry(savedId)).ok, false)
-  editing(800)
+  await model.loadHistoryEntry(savedId)
+  editing(300)
+  assert.ok((await model.overwriteHistoryEntry(savedId)).ok)
+  assert.equal((await readSavedSkill()).baseMult,300)
+  panel={...panel,extraGains:[{effects:[{effectTemplate:'bad-template'}]}]}
   await model.persistWorkingDraftNow()
-  await model.reloadSchemeSaveConflict()
-  check('N2 继续编辑后允许确认之前的正文', (await model.retrySchemeSaveConflict()).ok, true)
-  const later = await storage.readRestoreSnapshot()
-  check('N2 重试只提交确认内容，保留后续编辑',
-    [later.scheme.customSkills[0].baseMult,later.draft?.customSkills[0].baseMult],[700,800])
+  const select=storage.selectSchemeV4
+  storage.selectSchemeV4=async()=>{throw Error('selection failed')}
+  try{
+    assert.equal((await model.loadHistoryEntry(secondId)).ok,false)
+    check('AE1 失败后禁止乙正文挂到甲',model.activeHistoryId===savedId && model.hits[0]?.skill.baseMult===900,false)
+  }finally{storage.selectSchemeV4=select}
+  panel=entry.panelState
+  await model.loadHistoryEntry(savedId)
+  editing(430)
+  await model.persistWorkingDraftNow()
+  editing(300)
+  await model.persistWorkingDraftNow()
+  check('AE9 改回原值解除标志',model.hasUnsavedChanges,false)
   await model.restoreWorkingState()
-  check('N2 重开恢复后续编辑', model.hits[0]?.skill.baseMult, 800)
+  check('AE9 重开不复活中间值',[model.hits[0]?.skill.baseMult,model.hasUnsavedChanges],[300,false])
+  editing(420)
+  await model.persistWorkingDraftNow()
+  await nextTick()
+  check('AE9 暂存不等于保存',model.hasUnsavedChanges,true)
+  {
+    assert.ok((await model.discardWorkspaceChanges()).ok)
+    await model.restoreWorkingState()
+    check('AE11 恢复原版且无残留', [model.hits[0]?.skill.baseMult, model.hasUnsavedChanges],[(await readSavedSkill()).baseMult,false])
+  }
 
   await model.loadHistoryEntry(secondId)
   editing(700)
@@ -290,7 +330,11 @@ try {
       if(this.name==='draft' && args[0].part==='body') throw Error('draft quota')
       return put.apply(this,args)
     }
+    IDBObjectStore.prototype.get = failBody
+    const removed = await deleteCatalogItems({storage,targets:[{kind:'scheme',id:savedId}]}).catch(()=>null)
+    check('AE5 删除无关方案不读正文',Boolean(removed),true)
     const deleted=await deleteCatalogItems({storage,targets:[{kind:'scheme',id:secondId}]}).catch(()=>null)
+    IDBObjectStore.prototype.get = get
     check('N5 删除不重写草稿正文', Boolean(deleted), true)
     if (deleted) model.onCatalogItemsDeleted(deleted.deletedSchemeIds, deleted.draftUnlink)
     const retained=await storage.readWorkingDraft()
@@ -300,12 +344,21 @@ try {
     const reopened = await storage.readRestoreSnapshot()
     check('N5 只写流程后重开仍然解绑', [reopened.draft.loadedSchemeId, reopened.draft.loadedSchemeRevision], ['',undefined])
     await model.restoreWorkingState()
+    check('AE14 解绑状态重开后仍可说明原因', reopened.detached, true)
   } finally {IDBObjectStore.prototype.put=put}
   panel={...panel,extraGains:[{effects:[{effectTemplate:'bad-template'}]}]}
   await model.persistWorkingDraftNow()
   const reset=await model.resetPageSchemeConfig().catch(()=>null)
   check('N4 无法捕获原编辑仍可清空',reset?.ok,true)
   panel=entry.panelState
+  const applyPanel = model.panelCalcSectionRef.loadSnapshot
+  model.panelCalcSectionRef.loadSnapshot = () => {throw Error('panel replay failed')}
+  const broken = await model.resetPageSchemeConfig()
+  check('AE10 已提交后回放失败',broken.ok,false)
+  model.panelCalcSectionRef.loadSnapshot=applyPanel
+  check('AE10 待读回不能再次提交',(await model.resetPageSchemeConfig()).ok,false)
+  await model.restoreWorkingState()
+  check('AE10 重读真正恢复空白',model.hits.length,0)
   check('N4 后续操作不被锁死',(await model.resetPageSchemeConfig()).ok,true)
 } finally {
   page?.unmount()

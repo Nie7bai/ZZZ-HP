@@ -34,3 +34,13 @@ export function resolveDraftWriteMode(
   if (slotsSame) return 'body-only'
   return 'full'
 }
+/** 只比较业务配置，查看槽位的外置面板已由 slotPanels 记录。 */
+export function businessContent(draft: DamageCalcWorkingDraft) {
+  const { savedAt: _time, activeSlot: _view, loadedSchemeId: _id, loadedSchemeRevision: _revision,
+    envBuffChecks: _checks, panelState, ...config } = draft
+  const { externalPanel: _viewPanel, ...panel } = panelState ?? {}
+  return JSON.stringify({ ...config, panel }, (_, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+      : value)
+}

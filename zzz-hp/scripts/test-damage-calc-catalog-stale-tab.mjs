@@ -223,9 +223,9 @@ console.log('[6] 仅命中实际 ID 的删除会解绑，无关目录与方案�
   const scheduled = []
   const persisted = { loadedSchemeId: id, loadedSchemeRevision: 2 }
   const { onCatalogItemsDeleted } = bindVueFunctions(
-    new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), ['onCatalogItemsDeleted'],
+    new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), ['onCatalogItemsDeleted','unlinkWorkspace'],
     {
-      activeHistoryId, savedDraftRevision: 4, lastPersistedDraft: persisted,
+      activeHistoryId, hasUnsavedChanges: {value:false}, formalContent:'', emptyContent:'', sourceRemoved:false, savedDraftRevision: 4, lastPersistedDraft: persisted,
       setEditorBasis: (...args) => scheduled.push(args),
       cancelPendingDraftSaves: () => {}, clearDraftSaveTimer: () => {},
       schedulePersistWorkingDraft: () => scheduled.push('persist'),
@@ -238,21 +238,17 @@ console.log('[6] 仅命中实际 ID 的删除会解绑，无关目录与方案�
     JSON.stringify(scheduled) === JSON.stringify([['', null], 'persist']))
 }
 
-console.log('[7] 当前日常草稿仅保护草稿版本，明确重试遇到新冲突须再确认')
+console.log('[7] 当前日常草稿仅保护草稿版本，冲突不覆盖')
 {
-  const draftSaveConflict = { value: null }
   const draftSaveWarning = { value: '' }
   const { reportDraftWriteFailure } = bindVueFunctions(
     new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), ['reportDraftWriteFailure'],
-    { draftSaveConflict, draftSaveWarning, StorageVersionConflictError },
+    { draftSaveWarning, StorageVersionConflictError },
   )
   const draft = { scope: 'draft', key: '', expected: 1, actual: 2 }
   reportDraftWriteFailure(new StorageVersionConflictError([draft]))
   reportDraftWriteFailure(new StorageVersionConflictError([{ ...draft, actual: 3 }]))
-  check('普通自动保存不借用新版号', draftSaveConflict.value[0].actual === 2)
-  reportDraftWriteFailure(new StorageVersionConflictError([{ ...draft, expected: 2, actual: 3 }]), true)
-  check('确认失败会显示新草稿版本并提示重新确认', draftSaveConflict.value[0].actual === 3 &&
-    draftSaveWarning.value.includes('再次变化'))
+  check('自动保存遇到过期版本拒绝覆盖', draftSaveWarning.value.includes('未覆盖'))
 }
 
 console.log(`\n结果：${passed} 通过，${failed} 失败`)

@@ -187,14 +187,14 @@ check(
 )
 
 console.log('[3] 方案载入与草稿恢复')
-const legacyLoadStart = page.indexOf('async function loadHistoryEntry(id: string)')
+const legacyLoadStart = page.indexOf('async function loadHistoryEntry(id: string')
 const stableLoadStart = page.indexOf('async function loadHistoryEntryV4(')
 const overwriteStart = page.indexOf('async function overwriteHistoryEntry(')
 const stableLoad = page.slice(stableLoadStart, legacyLoadStart)
 check(
   '源码：唯一日常载入入口把方案 id 与来源版本交给正文校验后的切换步骤',
   stableLoadStart >= 0 && legacyLoadStart > stableLoadStart && overwriteStart > legacyLoadStart
-    && stableLoad.includes('await applyWorkingState({ ...draftFromScheme(record.entry, record.revision) }, { id, revision: record.revision })')
+    && stableLoad.includes('applyWorkingState({ ...draft }, { id, revision: record.revision })')
     && /const inspected = inspectLocalScheme[\s\S]*?if \(selection\) applyWorkingSelection\(selection\)/.test(page),
 )
 check(
@@ -258,7 +258,7 @@ const overwriteSchemeSource = /async function overwriteHistoryEntry\([\s\S]*?\n}
 check(
   '源码：方案保存/覆盖等事务成功才提示成功，失败保留编辑并报错',
   /await createCatalogSchemeV4\([\s\S]*?已保存[\s\S]*?} catch[\s\S]*?保存失败/.test(saveSchemeSource) &&
-    /await overwriteCatalogSchemeV4\([\s\S]*?已用当前配置覆盖[\s\S]*?} catch[\s\S]*?applySchemeConflict\(/.test(overwriteSchemeSource),
+    /await overwriteCatalogSchemeV4\([\s\S]*?已用当前配置覆盖[\s\S]*?} catch[\s\S]*?error instanceof StorageVersionConflictError/.test(overwriteSchemeSource),
 )
 const historyPage = readFileSync(
   new URL('../src/components/calculator/DamageCalcHistorySection.vue', import.meta.url),
@@ -483,7 +483,7 @@ console.log('[8] 写入范围：单行流程改动走 slots-only，无变化不�
   )
   check(
     '源码：冲突后普通 autosave 不刷新重试基准',
-    page.includes('if (wasConfirmation || !draftSaveConflict.value) draftSaveConflict.value = error.conflicts'),
+    !page.includes('wasConfirmation'),
   )
 }
 

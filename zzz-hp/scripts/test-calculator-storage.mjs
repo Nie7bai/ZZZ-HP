@@ -421,8 +421,13 @@ console.log('[15c] 打开或恢复时发现新增损坏，仅隔离目标')
     await storage.readScheme(ids.B) === null && !!await storage.readScheme(ids.C)
     && await storage.readCurrentSchemeId() === ids.A
     && JSON.stringify(await storage.readWorkingDraft()) === JSON.stringify(before))
+  const notices=[]
+  storage.observeSchemeIsolation((ids,unlink)=>notices.push({ids,unlink}))
   await corrupt(ids.A)
   const restored = await storage.readRestoreSnapshot()
+  check('AE5 隔离已提交后通知编辑页精确的解绑结果', notices.length===1 &&
+    notices[0].ids[0]===ids.A && notices[0].unlink.previousDraftRevision===before.revision &&
+    notices[0].unlink.draftRevision===restored.draftRevision)
   check('已载入项损坏时解除引用，草稿正文保留，不恢复损坏方案',
     restored.currentSchemeId === null && restored.scheme === null && restored.draft?.loadedSchemeId === ''
     && restored.draft.teamSlots[0]?.agentId === 'a' && restored.draftRevision === before.revision + 1)
@@ -580,6 +585,23 @@ console.log('[20] v4 跨页草稿首次写入、确认重试与来源身份')
   })
   check('首次自动保存认原 UUID，不会错绑占用旧名的新方案', wrote.loadedSchemeId === id &&
     (await a.readRestoreSnapshot()).scheme.name === '改名')
+  const request = req => new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+  const raw = await request(factory.open(databaseName))
+  const meta = () => request(raw.transaction('draft').objectStore('draft').get('meta'))
+  const old = await meta()
+  check('AE14 首次落盘记录真实来源', old.sourceId === id)
+  delete old.sourceId
+  await request(raw.transaction('draft','readwrite').objectStore('draft').put(old))
+  const repaired = await a.readRestoreSnapshot()
+  check('AE14 旧草稿摘要由正文补齐，版本不变', (await meta()).sourceId === id && repaired.draftRevision === wrote.draftRevision)
+  await request(raw.transaction('draft','readwrite').objectStore('draft').put({...old, detached:true}))
+  const detached = await a.readRestoreSnapshot()
+  check('AE14 历史解绑不可因当前选中项重绑', (await meta()).sourceId === null &&
+    !detached.scheme && !detached.draft.loadedSchemeId)
+  raw.close()
   const otherDraft = await b.saveWorkingDraftV4({
     draft: draft({ loadedSchemeId: replacement.entry.id, savedAt: 5200 }),
     expectedDraftRevision: wrote.draftRevision,

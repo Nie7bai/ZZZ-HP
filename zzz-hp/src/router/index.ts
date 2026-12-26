@@ -1,3 +1,4 @@
+import { installWorkspaceGuard } from '@/utils/calculatorWorkspaceLock'
 import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from '../views/HomeView.vue'
 import { useCrisisAssaultCompareStore } from '../stores/crisisAssaultCompare'
@@ -201,6 +202,8 @@ router.beforeEach(async (to) => {
     query: { redirect: to.fullPath },
   }
 })
+
+installWorkspaceGuard(router)
 
 router.afterEach((to, from, failure) => {
   if (
