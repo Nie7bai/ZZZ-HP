@@ -191,7 +191,7 @@ export async function checkCalculatorStorage({
   }
   try {
     if (typeof factory.databases === 'function' && (await factory.databases()).some(db => db.name === V6_DATABASE)) {
-      notice += ' 检测到 v6 方案库，尚未自动读取或导入。可在「方案库 → 更多」取回原件并升级。'
+      notice += ' 检测到 v6 方案库，可在「方案库 → 更多」取回原件并升级。'
     }
   } catch (error) {
     notice += ' 无法确认 v6 方案库状态，请在「方案库 → 更多」重试取回。' + String(error)

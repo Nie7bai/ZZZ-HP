@@ -53,8 +53,13 @@ function legacyScheme() {
     readPresetGroups: async () => [],
     readPresetAgents: async () => presetAgents,
   }
+  let catalogReady = false
+  let customRevision = 0
+  storage.attachSkillCatalog(() => ({ ready: catalogReady, presetSkills, customRevision }))
   const checked = await checkCalculatorStorage({ ...options, readPresetSkills: async () => presetSkills })
   assert.equal(checked.status, 'ready')
+  customRevision = (await storage.readCustomSkillsAndGroups()).customCatalogRevision
+  catalogReady = true
   const result = await autoUpgradeLegacySchemeLibrary(options)
   assert.equal(result?.upgraded, true, result?.message)
   assert.match(result.message, /已自动转换旧版方案库并导入/)

@@ -471,6 +471,8 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   let customCatalogReloadGeneration = 0
   /** 当前页面目录对应的自建目录版本；旧读取不得覆盖更高版本 */
   let appliedCustomCatalogRevision = -1
+  /** 初始化旧档期间先读入一次自建目录，允许自动升级写入新版库 */
+  let customCatalogLoaded = false
 
   function applyLocalAgent(doc: AgentBuffDoc, previousId = doc.id) {
     const index = agents.value.findIndex((item) => item.id === previousId)
@@ -524,6 +526,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     // 目录版本单调递增；延迟返回的旧读取不能推翻已应用的新版本。
     if (catalog.customCatalogRevision < appliedCustomCatalogRevision) return
     appliedCustomCatalogRevision = catalog.customCatalogRevision
+    customCatalogLoaded = true
     customSkills.value = catalog.customSkills
     customSkillGroups.value = catalog.customGroups
     invalidateBuffCatalogCache()
@@ -558,9 +561,12 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
           },
         })
         if (generation !== localArchiveGeneration) return
+        // 先读入当前自建目录，自动升级写入新版库时目录才算已核实
+        applyCustomCatalog(await readCustomCatalogFromIndexedDb())
+        if (generation !== localArchiveGeneration) return
         const presetLoader = async () => {
           await ensureLoaded()
-          if (!skillTargetCatalogReady.value) throw new Error('预设目录尚未核实')
+          if (!skillTargetCatalogReady.value) throw new Error('预设目录尚未核实，请重新加载')
         }
         const autoUpgrade = await autoUpgradeLegacySchemeLibrary({
           async readPresetSkills() {
@@ -742,7 +748,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   const skillDirectory = computed(() =>
     buildSkillDirectory(presetSkills.value, customSkills.value, conflicts.value.skills))
   const detachSkillCatalog = getDefaultCalculatorStorage().attachSkillCatalog(() => ({
-    ready: skillTargetCatalogReady.value && localArchiveReady.value,
+    ready: skillTargetCatalogReady.value && customCatalogLoaded,
     presetSkills: presetSkills.value,
     customRevision: appliedCustomCatalogRevision,
   }))
