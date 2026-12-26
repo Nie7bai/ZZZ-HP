@@ -141,8 +141,8 @@ assert.equal(panel('奥菲丝&「鬼火」', 1, '小心脚下').resPen, 0)
 const billy = panel('比利', 4, '清场时间')
 assert.equal(billy.critRate, 47)
 assert.equal(billy.dmgBonus, 0)
-// 爱芮 2 影当前快照的无视防御只限定异放（直伤不再触发）
-assert.equal(hit('爱芮', 2).result.effectiveDefense, 1000)
+// 爱芮 2 影：8% 无视防御覆盖直伤与异放，16% 只覆盖异放
+assert.equal(hit('爱芮', 2).result.effectiveDefense, 920)
 assert.equal(hit('爱芮', 2, { kind: 'anomalyRelease' }).result.effectiveDefense, 760)
 assert.equal(hit('爱芮', 2, { kind: 'disorder' }).result.effectiveDefense, 1000)
 // 在「啮咬」生效时，简本人的直伤与全队强击各享受一次无视防御。
@@ -169,8 +169,7 @@ for (const part of ['火力镇压·一段', '冲刺攻击：火力镇压']) {
 
 // 使用实际招式 ID，避免只核对标签或只检查待补标志被清除。
 for (const [name, rank, part, field, value] of [
-  // 爱芮 6 影当前快照只限定终结技（以太），强化普攻协同不再命中
-  ['爱芮', 6, '强化蓄力攻击伤害倍率（协同）', 'dmgBonus', 0],
+  ['爱芮', 6, '强化蓄力攻击伤害倍率（协同）', 'dmgBonus', 40],
   ['爱芮', 6, '绝对音准·一段蓄力攻击', 'dmgBonus', 0],
   ['爱芮', 6, '元气百分百', 'dmgBonus', 40],
   ['克拉蕾', 4, '锻星·三段连续斩击', 'dmgBonus', 20],
