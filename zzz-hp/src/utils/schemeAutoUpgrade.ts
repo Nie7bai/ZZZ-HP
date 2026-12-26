@@ -25,12 +25,11 @@ function errorText(error: unknown) {
 
 function hasNoSavedSchemes(snapshot: {
   schemeList?: unknown[]
-  store?: { schemes?: Record<string, unknown>; dirs?: Record<string, unknown> }
+  store?: { schemes?: Record<string, unknown> }
 }) {
   return (
     (snapshot.schemeList?.length ?? 0) === 0 &&
-    Object.keys(snapshot.store?.schemes ?? {}).length === 0 &&
-    Object.keys(snapshot.store?.dirs ?? {}).length === 0
+    Object.keys(snapshot.store?.schemes ?? {}).length === 0
   )
 }
 
@@ -38,8 +37,8 @@ function hasNoSavedSchemes(snapshot: {
  * 新库为空时自动把浏览器里的旧方案迁入新版库，免去手动取回原件再导入。
  *
  * - 原库 / 旧 localStorage 都保持原样，不自动删除；
- * - 目标库已有方案或目录时不做自动合并，留给「方案库 → 更多 → 旧版方案升级…」里的手动入口；
- *   只有草稿 / 自建招式 / 当前项时仍按合并方式自动升级，保留这些内容。
+ * - 目标库已有方案时不做自动合并，留给「方案库 → 更多 → 旧版方案升级…」里的手动入口；
+ *   只有目录 / 草稿 / 自建招式 / 当前项时仍按合并方式自动升级，保留这些内容。
  */
 export async function autoUpgradeLegacySchemeLibrary(
   options: LegacySchemeAutoUpgradeOptions,

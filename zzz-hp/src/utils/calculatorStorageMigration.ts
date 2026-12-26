@@ -213,7 +213,11 @@ export async function checkCalculatorStorage({
   }
   try {
     if (typeof factory.databases === 'function' && (await factory.databases()).some(db => db.name === V6_DATABASE)) {
-      notice += ' 检测到 v6 方案库，可在「方案库 → 更多 → 旧版方案升级…」中升级。'
+      const saved = await storage.readFullSnapshot().catch(() => null)
+      const hasSchemes = (saved?.schemeList.length ?? 0) > 0 || Object.keys(saved?.store.schemes ?? {}).length > 0
+      notice += hasSchemes
+        ? ' 检测到浏览器仍保留 v6 方案库原件；新版库已有方案，如需合并可在「方案库 → 更多 → 旧版方案升级…」处理。'
+        : ' 检测到 v6 方案库，可在「方案库 → 更多 → 旧版方案升级…」中升级。'
     }
   } catch (error) {
     notice += ' 无法确认 v6 方案库状态，请在「方案库 → 更多 → 旧版方案升级…」中重试。' + String(error)
