@@ -271,7 +271,7 @@ watch([blockKey, index], ([id], [oldId]) => {
         <button type="button" aria-haspopup="dialog" @click="editBlock">编辑块</button>
       </header>
       <div class="buff-description">
-        <p ref="note"><template v-if="block.note">{{ excerpt.text }}<mark v-if="excerpt.mark">{{ excerpt.mark }}</mark>{{ excerpt.after }}</template><span v-else>暂无备注，可在「编辑块」中补充说明。</span></p>
+        <p ref="note"><BuffNoteParagraphs v-if="block.note" :text="block.note" :highlight="excerpt.mark" /><span v-else>暂无备注，可在「编辑块」中补充说明。</span></p>
         <button type="button" class="buff-expand" aria-haspopup="dialog" aria-label="查看完整备注与说明"
           @click="dialog = 'notes'"><ArcadeIcon name="expand" :size="16" /></button>
       </div>
