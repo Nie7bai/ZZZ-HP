@@ -12,6 +12,11 @@ import {
   type AffixLibraryEntryTarget,
 } from '@/utils/affixLibrary'
 import { AFFIX_VALUE_PER_COUNT } from '@/utils/affixPanelCalc'
+import {
+  DRIVE_DISC_SLOT_4_OPTIONS,
+  DRIVE_DISC_SLOT_5_OPTIONS,
+  DRIVE_DISC_SLOT_6_OPTIONS,
+} from '@/utils/affixDriveDiscConfig'
 import type { AffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import {
   evaluateAffixCounts,
@@ -72,6 +77,15 @@ export interface AffixBenefitSeries {
   cappedAt: boolean[]
 }
 
+export interface AffixBenefitCurrentTotal {
+  /** 当前已投入的副词条与主属性合计档数 */
+  rolls: number
+  /** 当前全部词条合计带来的总伤增量（相对移除全部当前词条） */
+  damageDelta: number
+  /** 当前全部词条合计的收益率（%） */
+  percentDelta: number
+}
+
 export interface AffixBenefitTable {
   /** 基线总伤（当前分配） */
   baselineDamage: number
@@ -80,6 +94,8 @@ export interface AffixBenefitTable {
   evaluatedCount: number
   /** 逐档收益曲线（用于折线图），按最大收益率取前 N 条 */
   series: AffixBenefitSeries[]
+  /** 当前词条总收益 */
+  currentTotal: AffixBenefitCurrentTotal
 }
 
 /**
@@ -227,7 +243,21 @@ export function computeAffixBenefitTable(input: AffixBenefitInput): AffixBenefit
         maxCurveSeries: Math.max(1, Math.round(input.maxCurveSeries ?? 6)),
       })
 
-  return { baselineDamage, rows, evaluatedCount: entries.length, series }
+  return {
+    baselineDamage,
+    rows,
+    evaluatedCount: entries.length,
+    series,
+    currentTotal: currentTotalAffixBenefit(
+      input,
+      ctx,
+      baseCounts,
+      basePanelDeltas,
+      valuePerCount,
+      baseExtraGains,
+      baselineDamage,
+    ),
+  }
 }
 
 /**
@@ -363,6 +393,65 @@ function currentEntryDamageDelta(
   withoutDeltas[field] = (withoutDeltas[field] ?? 0) - currentRolls * entry.perRoll
   const evaluated = evaluateAffixCounts(ctx, baseCounts, withoutDeltas, valuePerCount, baseExtraGains)
   return baselineDamage - metricOf(evaluated)
+}
+
+function addCurrentMainStatRemoval(
+  removal: Record<string, number>,
+  currentMainStats: Partial<AffixDriveDiscMainStats> | undefined,
+  slotKey: keyof AffixDriveDiscMainStats,
+  options: readonly { id: string; value: number }[],
+): number {
+  const id = currentMainStats?.[slotKey]
+  const option = id ? options.find((item) => item.id === id) : undefined
+  if (!option) return 0
+  const field = option.id === 'externalAtkPercent'
+    ? 'atkPercent'
+    : option.id === 'externalHpPercent'
+      ? 'hpPercent'
+      : option.id === 'externalDefPercent'
+        ? 'defPercent'
+        : option.id
+  removal[field] = (removal[field] ?? 0) - option.value
+  return 1
+}
+
+function currentTotalAffixBenefit(
+  input: AffixBenefitInput,
+  ctx: OptimalEvalContext,
+  baseCounts: AffixCounts,
+  basePanelDeltas: AffixDeltaMap | undefined,
+  valuePerCount: AffixValuePerCount,
+  baseExtraGains: ExtraBuffGain[] | undefined,
+  baselineDamage: number,
+): AffixBenefitCurrentTotal {
+  const removal: Record<string, number> = { ...(basePanelDeltas ?? {}) }
+  let rolls = 0
+  const counts = input.currentCounts
+  if (counts) {
+    for (const key of Object.keys(AFFIX_VALUE_PER_COUNT) as (keyof AffixCounts)[]) {
+      const count = Number(counts[key] ?? 0)
+      if (!Number.isFinite(count) || count <= 0) continue
+      removal[key] = (removal[key] ?? 0) - count * AFFIX_VALUE_PER_COUNT[key]
+      rolls += count
+    }
+  }
+  rolls += addCurrentMainStatRemoval(removal, input.currentMainStats, 'slot4MainStat', DRIVE_DISC_SLOT_4_OPTIONS)
+  rolls += addCurrentMainStatRemoval(removal, input.currentMainStats, 'slot5MainStat', DRIVE_DISC_SLOT_5_OPTIONS)
+  rolls += addCurrentMainStatRemoval(removal, input.currentMainStats, 'slot6MainStat', DRIVE_DISC_SLOT_6_OPTIONS)
+  if (rolls <= 0) return { rolls: 0, damageDelta: 0, percentDelta: 0 }
+  const evaluated = evaluateAffixCounts(
+    ctx,
+    baseCounts,
+    removal as AffixDeltaMap,
+    valuePerCount,
+    baseExtraGains,
+  )
+  const damageDelta = baselineDamage - metricOf(evaluated)
+  return {
+    rolls,
+    damageDelta,
+    percentDelta: baselineDamage > 0 ? (damageDelta / baselineDamage) * 100 : 0,
+  }
 }
 
 function bumpEntryCounts(

@@ -948,6 +948,15 @@ console.log('\n[10] 当前词条收益（与新增档收益可切换）')
     `${crit?.currentDamageDelta} vs ${expected}`,
   )
   check('当前词条收益率 > 0', crit != null && crit.currentPercentDelta > 0, String(crit?.currentPercentDelta))
+  const total = currentTable.currentTotal
+  check('当前词条总档数 = 副词条 12 档 + 主属性 3 档', total.rolls === 15, String(total.rolls))
+  check(
+    '当前词条总收益 = 移除全部当前词条后的伤害差',
+    total.damageDelta > 0 && total.percentDelta > 0 &&
+      Math.abs(total.damageDelta - expected) > 0 &&
+      Math.abs(total.percentDelta - (total.damageDelta / currentTable.baselineDamage) * 100) < 1e-6,
+    `${total.damageDelta} / ${total.percentDelta}%`,
+  )
   const mainTable = computeAffixBenefitTable({
     ctx,
     baseCounts,
@@ -961,7 +970,9 @@ console.log('\n[10] 当前词条收益（与新增档收益可切换）')
   const withoutCurrent = computeAffixBenefitTable({ ctx, baseCounts, entries: library, rollsPerStep: 1 })
   check(
     '未提供当前词条时当前收益全为 0',
-    withoutCurrent.rows.every((row) => row.currentRolls === 0 && row.currentDamageDelta === 0),
+    withoutCurrent.rows.every((row) => row.currentRolls === 0 && row.currentDamageDelta === 0) &&
+      withoutCurrent.currentTotal.rolls === 0 &&
+      withoutCurrent.currentTotal.damageDelta === 0,
   )
 }
 

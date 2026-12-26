@@ -502,6 +502,20 @@ try {
   assert.ok(view.one('.ag-no-rows'))
   await click('.ag-actions button', '清除筛选')
   assert.equal(view.all('.benefit-row').length, 2)
+  await view.setProps({
+    mode: 'current',
+    table: {
+      ...table,
+      currentTotal: { rolls: 5, damageDelta: 1234, percentDelta: 12.34 },
+      rows: table.rows.map((row, index) => ({
+        ...row, currentRolls: index === 0 ? 5 : 0,
+        currentDamageDelta: index === 0 ? 1234 : 0,
+        currentPercentDelta: index === 0 ? 12.34 : 0,
+        currentWeight: index === 0 ? 1 : 0,
+      })),
+    },
+  })
+  assert.match(view.one('.current-total-line').textContent, /当前词条总收益.*1,234.*12\.34%.*5 档/)
   assert.equal(localStorage.getItem('zzz-hp-affix-benefit-col-widths'), widths)
   localStorage.removeItem('zzz-hp-affix-benefit-col-widths')
   console.log('1E 配装 UI 通过 · 页签、覆盖层、经典版、属性提示、分配单位、权重筛选和列宽隔离')

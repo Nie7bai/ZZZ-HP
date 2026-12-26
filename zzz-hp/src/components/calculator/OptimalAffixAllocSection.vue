@@ -3507,37 +3507,37 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
       <template v-else>
         <template v-if="analysisTab === 'benefits'">
           <div :class="workspace ? 'ag-panel ag-benefits' : 'ag-contents'">
-            <div :class="workspace ? 'ag-head' : 'ag-contents'">
-              <template v-if="workspace">
-                <h3><i><ArcadeIcon name="stat" :size="19" /></i>词条收益</h3>
-                <InfoTip label="词条收益说明" :items="[
-                  analysisTabs[0].hint,
-                  '当前词条收益按词条导入的当前档数，计算已投入词条各自带来的伤害增量。',
-                  '同效果条目合并显示，不影响计算。筛选后，权重以当前可见的最高正收益为 1.000。',
-                  '拖动表头分隔线调整列宽，双击恢复单列宽度。',
-                ]" />
-                <span class="ag-context">{{ mainAgent?.name }} · {{ sourceLabel }}</span>
-              </template>
+            <div v-if="workspace" class="ag-head">
+              <h3><i><ArcadeIcon name="stat" :size="19" /></i>词条收益</h3>
+              <InfoTip label="词条收益说明" :items="[
+                analysisTabs[0].hint,
+                '当前词条收益按词条导入的当前档数，显示每条已投入词条的收益以及全部当前词条的总收益。',
+                '同效果条目合并显示，不影响计算。筛选后，权重以当前可见的最高正收益为 1.000。',
+                '拖动表头分隔线调整列宽，双击恢复单列宽度。',
+              ]" />
+              <span class="ag-context">{{ mainAgent?.name }} · {{ sourceLabel }}</span>
+            </div>
+            <div :class="workspace ? 'benefit-controls' : 'ag-contents'">
               <h3 v-if="!workspace" class="block-title">全词条收益</h3>
               <div class="benefit-step-row">
-                <span class="ctl-label">收益口径</span>
-                <button
-                  type="button"
-                  class="chip"
-                  :class="{ active: affixBenefitMode === 'new' }" :aria-pressed="affixBenefitMode === 'new'"
-                  @click="affixBenefitMode = 'new'"
-                >
-                  新增词条收益
-                </button>
-                <button
-                  type="button"
-                  class="chip"
-                  :class="{ active: affixBenefitMode === 'current' }" :aria-pressed="affixBenefitMode === 'current'"
-                  @click="affixBenefitMode = 'current'"
-                >
-                  当前词条收益
-                </button>
+                <div class="benefit-mode-switch" role="group" aria-label="收益口径">
+                  <button
+                    type="button"
+                    :aria-pressed="affixBenefitMode === 'new'"
+                    @click="affixBenefitMode = 'new'"
+                  >
+                    新增词条收益
+                  </button>
+                  <button
+                    type="button"
+                    :aria-pressed="affixBenefitMode === 'current'"
+                    @click="affixBenefitMode = 'current'"
+                  >
+                    当前词条收益
+                  </button>
+                </div>
                 <template v-if="affixBenefitMode === 'new'">
+                  <span class="benefit-step-divider" aria-hidden="true" />
                   <span v-if="!workspace" class="ctl-label">收益评估档位</span>
                   <button
                     v-for="step in [1, 4, 6, 10]"
@@ -6886,12 +6886,84 @@ th {
   border-radius: 999px;
 }
 
+.benefit-controls {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.55rem 1.1rem;
+  border-bottom: 1px solid var(--arc-rule, #d5dae3);
+}
+
 .benefit-step-row {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
   margin-bottom: 0.4rem;
+}
+
+.benefit-controls .benefit-step-row {
+  margin-bottom: 0;
+}
+
+.benefit-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid #4b5563;
+  border-radius: 999px;
+  background: #1a1e24;
+  flex: none;
+}
+
+.benefit-mode-switch button {
+  border: 0;
+  border-radius: 999px;
+  padding: 0.34rem 0.85rem;
+  background: transparent;
+  color: #c6ced9;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 750;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.benefit-mode-switch button[aria-pressed="true"] {
+  background: #e5ad00;
+  color: #17181a;
+}
+
+.benefit-mode-switch button:hover:not([aria-pressed="true"]) {
+  color: #fff;
+}
+
+.benefit-step-divider {
+  width: 1px;
+  height: 1.15rem;
+  background: var(--arc-rule, #4b5563);
+  opacity: 0.65;
+  flex: none;
+}
+
+:global([data-theme='light']) .benefit-controls {
+  border-bottom-color: #d5dae3;
+}
+
+:global([data-theme='light']) .benefit-mode-switch {
+  background: #eef0f3;
+  border-color: #c5ccd6;
+}
+
+:global([data-theme='light']) .benefit-mode-switch button {
+  color: #49515c;
+}
+
+:global([data-theme='light']) .benefit-mode-switch button[aria-pressed="true"] {
+  color: #17181a;
 }
 
 .ctl-spacer {

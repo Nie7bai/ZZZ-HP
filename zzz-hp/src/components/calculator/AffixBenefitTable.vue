@@ -422,6 +422,16 @@ function formatWeight(value: number) {
           >）
         </span>
       </p>
+      <div v-if="mode === 'current'" class="current-total-line">
+        <span class="current-total-label">当前词条总收益</span>
+        <strong :class="table.currentTotal.damageDelta > 0 ? 'pos' : table.currentTotal.damageDelta < 0 ? 'neg' : ''">
+          {{ formatDelta(table.currentTotal.damageDelta) }}
+        </strong>
+        <span :class="table.currentTotal.percentDelta > 0 ? 'pos' : table.currentTotal.percentDelta < 0 ? 'neg' : ''">
+          {{ formatPercent(table.currentTotal.percentDelta) }}
+        </span>
+        <small>共 {{ formatCurrentRolls(table.currentTotal.rolls) }} 档，相对移除当前已投入词条</small>
+      </div>
       <p v-if="!arcade && !visibleRows.length" class="hint">
         当前筛选下没有条目。点「清除筛选」看全部。
       </p>
@@ -677,6 +687,41 @@ td.neg {
   color: var(--calc-muted, #6b7280);
   font-weight: 500;
   white-space: nowrap;
+}
+
+.current-total-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.7rem;
+  margin: 0.35rem 0 0.55rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--calc-border, #d5dae3);
+  border-radius: 0.45rem;
+  background: color-mix(in srgb, var(--calc-surface, #ffffff) 82%, transparent);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.current-total-label {
+  font-weight: 800;
+}
+
+.current-total-line strong {
+  font-size: 1rem;
+}
+
+.current-total-line small {
+  color: var(--calc-muted, #6b7280);
+  font-size: 0.78rem;
+}
+
+.current-total-line .pos {
+  color: #1f7a47;
+}
+
+.current-total-line .neg {
+  color: #b42318;
 }
 
 .benefit-row {
