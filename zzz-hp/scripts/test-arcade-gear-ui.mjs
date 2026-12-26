@@ -506,7 +506,7 @@ try {
     mode: 'current',
     table: {
       ...table,
-      currentTotal: { rolls: 5, damageDelta: 1234, percentDelta: 12.34 },
+      currentTotal: { rolls: 5, mainStatCount: 3, damageDelta: 1234, percentDelta: 12.34 },
       rows: table.rows.map((row, index) => ({
         ...row, currentRolls: index === 0 ? 5 : 0,
         currentDamageDelta: index === 0 ? 1234 : 0,
@@ -518,7 +518,7 @@ try {
       })),
     },
   })
-  assert.match(view.one('.current-total-line').textContent, /全部当前词条合计.*1,234.*12\.34%.*5 档/)
+  assert.match(view.one('.current-total-line').textContent, /全部当前词条合计.*1,234.*12\.34%.*5 档副词条 \+ 3 项主属性/)
   assert.match(view.one('.benefit-table thead').textContent, /当前这一档的伤害增量/)
   assert.match(view.one('.benefit-row td').textContent, /当前第 5 档/)
   assert.match(labels('.benefit-row td')[2], /1,234/)

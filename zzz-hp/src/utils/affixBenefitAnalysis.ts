@@ -84,9 +84,11 @@ export interface AffixBenefitSeries {
 }
 
 export interface AffixBenefitCurrentTotal {
-  /** 当前已投入的副词条与主属性合计档数 */
+  /** 当前已投入的副词条合计档数（不含 4/5/6 主属性） */
   rolls: number
-  /** 当前全部词条合计带来的总伤增量（相对移除全部当前词条） */
+  /** 参与合计的主属性项数（4/5/6 号位各至多 1 项） */
+  mainStatCount: number
+  /** 当前全部词条合计带来的总伤增量（相对移除全部当前词条与主属性） */
   damageDelta: number
   /** 当前全部词条合计的收益率（%） */
   percentDelta: number
@@ -458,10 +460,13 @@ function currentTotalAffixBenefit(
       rolls += count
     }
   }
-  rolls += addCurrentMainStatRemoval(removal, input.currentMainStats, 'slot4MainStat', DRIVE_DISC_SLOT_4_OPTIONS)
-  rolls += addCurrentMainStatRemoval(removal, input.currentMainStats, 'slot5MainStat', DRIVE_DISC_SLOT_5_OPTIONS)
-  rolls += addCurrentMainStatRemoval(removal, input.currentMainStats, 'slot6MainStat', DRIVE_DISC_SLOT_6_OPTIONS)
-  if (rolls <= 0) return { rolls: 0, damageDelta: 0, percentDelta: 0 }
+  const mainStatCount =
+    addCurrentMainStatRemoval(removal, input.currentMainStats, 'slot4MainStat', DRIVE_DISC_SLOT_4_OPTIONS) +
+    addCurrentMainStatRemoval(removal, input.currentMainStats, 'slot5MainStat', DRIVE_DISC_SLOT_5_OPTIONS) +
+    addCurrentMainStatRemoval(removal, input.currentMainStats, 'slot6MainStat', DRIVE_DISC_SLOT_6_OPTIONS)
+  if (rolls <= 0 && mainStatCount <= 0) {
+    return { rolls: 0, mainStatCount: 0, damageDelta: 0, percentDelta: 0 }
+  }
   const evaluated = evaluateAffixCounts(
     ctx,
     baseCounts,
@@ -472,6 +477,7 @@ function currentTotalAffixBenefit(
   const damageDelta = baselineDamage - metricOf(evaluated)
   return {
     rolls,
+    mainStatCount,
     damageDelta,
     percentDelta: baselineDamage > 0 ? (damageDelta / baselineDamage) * 100 : 0,
   }

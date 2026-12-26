@@ -961,7 +961,8 @@ console.log('\n[10] 当前词条收益（与新增档收益可切换）')
   )
   check('当前词条收益率 > 0', crit != null && crit.currentPercentDelta > 0, String(crit?.currentPercentDelta))
   const total = currentTable.currentTotal
-  check('当前词条总档数 = 副词条 12 档 + 主属性 3 档', total.rolls === 15, String(total.rolls))
+  check('当前词条总档数只统计副词条（12 档，不含主属性）', total.rolls === 12, String(total.rolls))
+  check('主属性项数另计（4/5/6 共 3 项）', total.mainStatCount === 3, String(total.mainStatCount))
   check(
     '当前词条总收益 = 移除全部当前词条后的伤害差',
     total.damageDelta > 0 && total.percentDelta > 0 &&
@@ -984,6 +985,7 @@ console.log('\n[10] 当前词条收益（与新增档收益可切换）')
     '未提供当前词条时当前收益全为 0',
     withoutCurrent.rows.every((row) => row.currentRolls === 0 && row.currentDamageDelta === 0 && row.currentTotalDamageDelta === 0) &&
       withoutCurrent.currentTotal.rolls === 0 &&
+      withoutCurrent.currentTotal.mainStatCount === 0 &&
       withoutCurrent.currentTotal.damageDelta === 0,
   )
 }

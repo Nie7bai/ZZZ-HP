@@ -452,7 +452,7 @@ function formatWeight(value: number) {
         <span :class="table.currentTotal.percentDelta > 0 ? 'pos' : table.currentTotal.percentDelta < 0 ? 'neg' : ''">
           {{ formatPercent(table.currentTotal.percentDelta) }}
         </span>
-        <small>共 {{ formatCurrentRolls(table.currentTotal.rolls) }} 档，相对移除当前已投入词条</small>
+        <small>共 {{ formatCurrentRolls(table.currentTotal.rolls) }} 档副词条<template v-if="table.currentTotal.mainStatCount > 0"> + {{ table.currentTotal.mainStatCount }} 项主属性</template>，相对移除当前已投入词条</small>
       </div>
       <p v-if="!arcade && !visibleRows.length" class="hint">
         {{ mode === 'current'
