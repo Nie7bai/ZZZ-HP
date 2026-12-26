@@ -11,6 +11,7 @@ import pool from '../../src/config/db.js'
 import { upsertAgent } from '../../src/services/calculatorBuffService.js'
 import { upsertDamageEventMode } from '../../src/services/damageEventModeService.js'
 import { SHARED_SCHEME_TABLE, importSharedSchemes, listSharedSchemes, preflightSharedSchemes } from '../../src/services/sharedSchemeService.js'
+import { convertV6SchemePack } from '../../src/shared/schemeV6Conversion.js'
 import { migrateSkillCatalogue } from '../../src/shared/skillFormulaMigration.js'
 import { convertSnapshot } from '../migrate-damage-zone-config.mjs'
 import { upgradeCalculatorDatabase } from '../upgrade-calculator-db.mjs'
@@ -295,7 +296,9 @@ test('网页新建方案的毫秒排序值在合并、替换、预检和读取�
   useTestConnection(t, db)
   const order = 1798000032501
   const entry = { ...sharedEntry, id: 'local', order, savedAt: order + 1, slots: [{ prepared: [], flow: [] }] }
-  const pack = { type: 'zzz-hp-schemes', version: 6, dirs: {}, schemes: { local: entry }, customSkills: [], skillGroups: [] }
+  const original = { type: 'zzz-hp-schemes', version: 6, dirs: {}, schemes: { local: entry }, customSkills: [], skillGroups: [] }
+  await assert.rejects(importSharedSchemes(original), /版本 6/)
+  const pack = convertV6SchemePack(original)
   for (const mode of ['merge', 'replace']) {
     const result = await importSharedSchemes(pack, { mode })
     assert.equal(result.imported, 1)
@@ -304,4 +307,18 @@ test('网页新建方案的毫秒排序值在合并、替换、预检和读取�
     assert.equal(row.sortOrder, order)
     assert.equal(row.payload.order, order)
   }
+  const skill = { id: 'local-a', name: 'A', damageType: 'normal', multiplierMode: 'fixed', baseMult: 300 }
+  const effect = { id: 'e', skillTargets: [skill.id, 'missing'].map(skillId => ({ kind: 'skill', skillId })) }
+  pack.customSkills = [skill]
+  pack.schemes.local.panelState = { extraGains: [{ id: 'g', effects: [effect] }] }
+  await importSharedSchemes(pack, { mode: 'replace' })
+  const before = await listSharedSchemes()
+  const saved = before[0].payload.panelState.extraGains[0].effects[0]
+  assert.equal(saved.skillTargetsPendingReview, true)
+  assert.deepEqual(saved.pendingCustomSkillRefs.map(ref => ref.skillId), [skill.id])
+  assert.equal(before[0].dependencies.customSkills[0].baseMult, 300)
+  await db.query(`CREATE TRIGGER fail_replace BEFORE INSERT ON ${SHARED_SCHEME_TABLE}
+    FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'simulated import failure'`)
+  await assert.rejects(importSharedSchemes(pack, { mode: 'replace' }), /simulated import failure/)
+  assert.deepEqual(await listSharedSchemes(), before)
 }))

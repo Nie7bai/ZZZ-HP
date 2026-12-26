@@ -10,7 +10,7 @@ import {
 function packWith(schemes, extra = {}) {
   return {
     type: 'zzz-hp-schemes',
-    version: 6,
+    version: 7,
     schemes: Object.fromEntries(Object.entries(schemes).map(([key, entry]) => [key, {
       id: key, teamSlots: [{agentId:'owner'}], panelState: {}, savedAt: 1, ...entry,
     }])),
@@ -35,12 +35,8 @@ test('共用方案：稳定 id + 只带该方案引用的依赖', () => {
       folder: '/测试',
       slots: [
         {
-          prepared: [
-            { id: 'p1', skillId: 'custom-a', skillSource: 'custom' },
-            { id: 'p3', skillId: 'custom-b', skillSource: 'custom' },
-          ],
-          flow: [{ id: 'r', preparedId: 'p1', count: 1, editorGroupId: 'g' },
-            { id: 'r2', preparedId: 'p3', count: 1, editorGroupId: 'g' }],
+          flow: [{ id: 'r', skillId: 'custom-a', skillSource: 'custom', count: 1, editorGroupId: 'g' },
+            { id: 'r2', skillId: 'custom-b', skillSource: 'custom', count: 1, editorGroupId: 'g' }],
         },
       ],
     },
@@ -48,7 +44,7 @@ test('共用方案：稳定 id + 只带该方案引用的依赖', () => {
       id: '/方案B',
       name: '方案B',
       folder: '',
-      slots: [{ prepared: [{ id: 'p3', skillId: 'lib-skill', skillSource: 'preset' }] }],
+      preparation: [[{ id: 'p3', skillId: 'lib-skill', skillSource: 'preset' }]],
     },
   })
 
@@ -83,8 +79,8 @@ test('共用方案：同目录同名条目 id 不冲突', () => {
 })
 
 test('共用方案：非方案库导出包直接拒绝', () => {
-  assert.throws(() => buildSharedSchemeRows({ type: 'other',version:6, schemes: {} }), /不兼容/)
-  assert.throws(() => buildSharedSchemeRows({ type: 'zzz-hp-schemes',version:6, schemes: {} }), /没有方案/)
+  assert.throws(() => buildSharedSchemeRows({ type: 'other',version:7, schemes: {} }), /不兼容/)
+  assert.throws(() => buildSharedSchemeRows({ type: 'zzz-hp-schemes',version:7, schemes: {} }), /没有方案/)
 })
 
 test('共用方案：sharedSchemeId 对目录/名称稳定', () => {
@@ -105,6 +101,15 @@ test('共用方案保留仅经额外 Buff 引用的完整自建招式依赖', ()
   const [row] = buildSharedSchemeRows(pack).rows
   assert.deepEqual(row.dependencies.customSkills, [customSkill])
   assert.match(JSON.stringify(row), /unavailable-id/)
+  const effect = row.payload.panelState.extraGains[0].effects[0]
+  assert.equal(effect.skillTargetsPendingReview, true)
+  assert.deepEqual(effect.pendingCustomSkillRefs.map(ref => ref.skillId), [id])
+  const stale = structuredClone(pack)
+  stale.schemes['/仅 Buff'].panelState.extraGains[0].effects = [effect]
+  stale.customSkills[0].baseMult = 777
+  const [again] = buildSharedSchemeRows(stale).rows
+  assert.deepEqual(again.dependencies.customSkills, [])
+  assert.equal(again.payload.panelState.extraGains[0].effects[0].skillTargetsPendingReview, true)
 })
 
 function spyOnImportTransaction(t, { failOnInsert = 0 } = {}) {
@@ -115,21 +120,21 @@ function spyOnImportTransaction(t, { failOnInsert = 0 } = {}) {
     async beginTransaction() { calls.push('begin') },
     async query(sql, params) {
       if (/^SELECT .* FROM calculator_(skills|skill_groups) WHERE id IN/.test(sql)) return [[]]
-      if (/\bFROM calculator_shared_scheme_v6 FOR UPDATE\s*$/.test(sql)) {
+      if (/\bFROM calculator_shared_scheme_v7 FOR UPDATE\s*$/.test(sql)) {
         calls.push('lock old schemes')
-        return [[{ id: 'old',format_version:6, name: 'old', payload_json: '{"id":"old","name":"old","slots":[],"teamSlots":[],"panelState":{},"savedAt":1}' }]]
+        return [[{ id: 'old',format_version:7, name: 'old', payload_json: '{"id":"old","name":"old","slots":[],"teamSlots":[],"panelState":{},"savedAt":1}' }]]
       }
-      if (/FROM calculator_shared_scheme_v6 WHERE id IN \(\?, \?\) FOR UPDATE/.test(sql)) {
+      if (/FROM calculator_shared_scheme_v7 WHERE id IN \(\?, \?\) FOR UPDATE/.test(sql)) {
         assert.deepEqual(params, [...params].sort())
         assert.equal(new Set(params).size, 2)
         calls.push('lock merge targets')
         return [[]]
       }
-      if (/^DELETE FROM calculator_shared_scheme_v6$/.test(sql.trim())) {
+      if (/^DELETE FROM calculator_shared_scheme_v7$/.test(sql.trim())) {
         calls.push('delete old schemes')
         return [{ affectedRows: 1 }]
       }
-      assert.match(sql, /^INSERT INTO calculator_shared_scheme_v6/)
+      assert.match(sql, /^INSERT INTO calculator_shared_scheme_v7/)
       const name = params[1]
       calls.push(`insert ${name}`)
       if (++inserts === failOnInsert) throw problem
@@ -140,7 +145,7 @@ function spyOnImportTransaction(t, { failOnInsert = 0 } = {}) {
     release() { calls.push('release') },
   }
   t.mock.method(pool, 'query', async (sql) => {
-    assert.match(sql, /CREATE TABLE IF NOT EXISTS calculator_shared_scheme_v6/,
+    assert.match(sql, /CREATE TABLE IF NOT EXISTS calculator_shared_scheme_v7/,
       '只有建表预检查可以使用连接池；写入必须使用同一事务连接')
     return [[]]
   })
@@ -182,14 +187,14 @@ test('共用多流程方案：非当前套的依赖一同收集，隔离原文�
   const flowVariants = {
     activeId: 'a',
     variants: [
-      { id: 'a', name: '主方案', kind: 'editable', slots: [{ prepared: [], flow: [] }] },
-      { id: 'b', name: '试验', kind: 'editable', slots: [{ prepared: [{ id: 'pb', skillId: 'custom-b', skillSource: 'custom' }], flow: [] }] },
+      { id: 'a', name: '主方案', kind: 'editable', slots: [{ flow: [] }] },
+      { id: 'b', name: '试验', kind: 'editable', slots: [{ flow: [{ id: 'pb', skillId: 'custom-b', skillSource: 'custom', count: 1 }] }] },
       { id: 'c', name: '损坏', kind: 'isolated', reason: '无效', rawJson },
     ],
   }
   const { rows, skipped, quarantined } = buildSharedSchemeRows(packWith({
-    '/测试': { name: '测试', teamSlots: [], flowVariants },
-  }, { version: 6 }))
+    '/测试': { name: '测试', flowVariants },
+  }, { version: 7 }))
   assert.equal(skipped, 0)
   assert.deepEqual(rows[0].payload.flowVariants, { activeId: 'a', variants: flowVariants.variants.slice(0, 2) })
   assert.deepEqual(quarantined[0].raw.flowVariants, flowVariants)

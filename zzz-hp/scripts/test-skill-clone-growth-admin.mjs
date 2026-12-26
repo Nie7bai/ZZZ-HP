@@ -88,10 +88,10 @@ try {
   function settleFlow(skillIds, repeatedIds = []) {
     const prepared = skillIds.map(skillId => ({ id: 'prepare-' + skillId, skillId, skillSource: 'preset' }))
     const flow = prepared.map(item => ({
-      id: 'flow-' + item.id, preparedId: item.id, count: 1, staggerPhase: 'normal',
+      id: 'flow-' + item.id, skillId: item.skillId, skillSource: item.skillSource, count: 1, staggerPhase: 'normal',
     }))
     for (const id of repeatedIds) {
-      flow.push({ id: 'repeat-' + id, preparedId: 'prepare-' + id, count: 1, staggerPhase: 'normal', editorGroupId: 'mixed-clones' })
+      flow.push({ id: 'repeat-' + id, skillId: id, skillSource: 'preset', count: 1, staggerPhase: 'normal', editorGroupId: 'mixed-clones' })
     }
     const { hits, missingSkillIds } = resolveFlow({
       slots: [{ prepared, flow }], teamSlots, skillTalentLevelsByAgent, findSkill: store.findSkill,

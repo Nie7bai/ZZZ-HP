@@ -195,6 +195,7 @@ export function createEmptyBuffEffect(
             ),
     skillTargets: overrides.skillTargets != null || skillTargetsPendingReview ? skillTargets : undefined,
     skillTargetsPendingReview: skillTargetsPendingReview ? true : undefined,
+    pendingCustomSkillRefs: skillTargetsPendingReview ? overrides.pendingCustomSkillRefs : undefined,
     elementFilter: overrides.elementFilter ?? 'all',
     kind: overrides.kind ?? 'fixed',
     stat,
@@ -225,6 +226,7 @@ export function setEffectSkillTargets(effect: BuffEffect, targets: BuffSkillTarg
   if (targets.length > 0 && normalized.length === 0) return
   effect.skillTargets = normalized
   effect.skillTargetsPendingReview = undefined
+  delete effect.pendingCustomSkillRefs
 }
 
 /** 旧扁平 mods → fixed effects */
@@ -1034,6 +1036,7 @@ export function normalizeBuffEffect(value: unknown, blockNote = ''): BuffEffect 
       ? (entry.skillTargets as BuffSkillTarget[])
       : undefined,
     skillTargetsPendingReview: entry.skillTargetsPendingReview === true ? true : undefined,
+    pendingCustomSkillRefs: Array.isArray(entry.pendingCustomSkillRefs) ? entry.pendingCustomSkillRefs : undefined,
     elementFilter: normalizeElementFilter(entry.elementFilter),
     kind,
     stat: normalizeStat(entry.stat),

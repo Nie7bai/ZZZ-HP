@@ -1,5 +1,5 @@
-import { collectSchemeRefs as collectReferences } from '@shared/skillFlowArchive.js'
-import { allEditableSchemeSlots, normalizeStoredFlows } from './skillFlowVariants'
+import { boundTargetIds, collectSchemeRefs as collectReferences } from '@shared/skillFlowArchive.js'
+import { normalizeStoredFlows } from './skillFlowVariants'
 /**
  * 方案包：收集引用、招式/组指纹、合并改写。
  * 不读写 localStorage；IO 在 damageCalcHistory.ts。
@@ -9,9 +9,9 @@ import type {
   DamageCalcHistoryEntry,
   DamageCalcWorkingDraft,
 } from '@/types/damageCalcHistory'
-import { groupFingerprint, skillDefinitionFingerprint } from '@shared/schemeValidation.js'
-import { stableJson } from '@shared/personalSkill.js'
-import { createCustomSkillGroupId, normalizeSkillGroup } from '@/utils/skillGroup'
+import { groupFingerprint } from '@shared/schemeValidation.js'
+import { stableJson, skillDefinitionFingerprint } from '@shared/personalSkill.js'
+import { normalizeSkillGroup } from '@/utils/skillGroup'
 
 const SCHEME_KEY_PREFIX = 's:'
 
@@ -89,12 +89,11 @@ export function collectSchemeRefs(schemes: Record<string, DamageCalcHistoryEntry
   return { skillIds, customSkillIds, presetSkillIds }
 }
 
-function mintGroupId(agentId: string, used: Set<string>): string {
-  let id = createCustomSkillGroupId(agentId || 'all')
-  let n = 0
-  while (used.has(id)) {
-    id = `${createCustomSkillGroupId(agentId || 'all')}-${n++}`.slice(0, 64)
-  }
+// 仅用于保留导入包里的历史资料，不能通过此路径创建可编辑的组。
+function reserveArchiveGroupId(used: Set<string>): string {
+  let suffix = used.size
+  while (used.has('archived-group-' + suffix)) suffix++
+  const id = 'archived-group-' + suffix
   used.add(id)
   return id
 }
@@ -124,6 +123,7 @@ export function mergeCustomSkills(
   local: Skill[],
   incoming: Skill[],
   presetIds: ReadonlySet<string> = new Set(),
+  reservedReferences: Iterable<string> = [],
 ): {
   skills: Skill[]
   idMap: Record<string, string>
@@ -133,7 +133,7 @@ export function mergeCustomSkills(
 } {
   const idMap: Record<string, string> = Object.create(null) as Record<string, string>
   const byId = new Map(local.map((item) => [item.id, item]))
-  const reservedIds = new Set([...presetIds, ...incoming.map((skill) => skill.id.trim())])
+  const reservedIds = new Set([...presetIds, ...reservedReferences, ...incoming.map((skill) => skill.id.trim())])
   const selectedIds = new Set<string>()
   const next = [...local]
   const privateGroupIds = new Set<string>()
@@ -213,7 +213,7 @@ export function mergeCustomGroups(input: {
       continue
     }
     if (used.has(incomingId)) {
-      const newId = mintGroupId(group.agentId, used)
+      const newId = reserveArchiveGroupId(used)
       const written = { ...group, id: newId, source: 'custom' as const }
       next.push(written)
       byId.set(newId, written)
@@ -246,17 +246,25 @@ function rewriteEffectSkillTargets(
 ): BuffEffect {
   const targets = effect?.skillTargets
   if (!Array.isArray(targets)) return effect
+  const bound = boundTargetIds(effect)
   let changed = false
   const next = targets.map((target) => {
     const record = target as { kind?: unknown; skillId?: unknown }
     if (record?.kind !== 'skill') return target
     const oldId = String(record.skillId ?? '')
+    if (!bound.has(oldId.trim())) return target
     const newId = mapId(skillIdMap, oldId)
     if (newId === oldId) return target
     changed = true
     return { ...record, skillId: newId }
   })
-  return changed ? { ...effect, skillTargets: next as BuffEffect['skillTargets'] } : effect
+  if (!changed) return effect
+  return {
+    ...effect, skillTargets: next as BuffEffect['skillTargets'],
+    pendingCustomSkillRefs: effect.pendingCustomSkillRefs?.map(ref => ({
+      ...ref, skillId: mapId(skillIdMap, ref.skillId),
+    })),
+  }
 }
 
 /** 换号同步方案额外 Buff 的指定招式目标；效果 ID、顺序、类型项与待补标记保持原值。 */
@@ -283,13 +291,13 @@ function rewritePanelExtraGains(
 }
 
 
-export function rewriteScheme(
-  entry: DamageCalcHistoryEntry,
+export function rewriteScheme<T extends DamageCalcHistoryEntry | DamageCalcWorkingDraft>(
+  entry: T,
   skillIdMap: Record<string, string>,
-): DamageCalcHistoryEntry {
+): T {
   const scheme = normalizeStoredFlows(entry, { skillIdMap })
-  if (scheme.flowVariants === undefined) scheme.slots ??= []
-  scheme.panelState = rewritePanelExtraGains(entry.panelState, skillIdMap)
+  if ('name' in entry && scheme.flowVariants === undefined) scheme.slots ??= []
+  if (entry.panelState) scheme.panelState = rewritePanelExtraGains(entry.panelState, skillIdMap)
   return scheme
 }
 
@@ -313,6 +321,6 @@ export function groupsForCustomStore(groups: SkillGroup[], presetIds: Set<string
 }
 
 export function countUnboundPreparations(entries: DamageCalcHistoryEntry[]) {
-  return entries.reduce((count, entry) => count + allEditableSchemeSlots(entry).reduce(
-    (total, slot) => total + slot.prepared.filter(item => item.unboundReason).length, 0), 0)
+  return entries.reduce((count, entry) => count + (entry.preparation ?? []).reduce(
+    (total, items) => total + items.filter(item => item.unboundReason).length, 0), 0)
 }

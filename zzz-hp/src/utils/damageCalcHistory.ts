@@ -1,4 +1,4 @@
-import { buildSkillDirectory, definitionId, inspectSchemeFlows } from '@shared/skillFlowArchive.js'
+import { buildSkillDirectory, definitionId, inspectSchemeFlows, reservedSkillReferences } from '@shared/skillFlowArchive.js'
 import { selectionStructureIssue, presetDefinitionIssue, privateSkillOwnerIssue, schemePresetIndex, inspectSchemeDefinitions, inspectSchemePack, schemeVersionIssue } from '@shared/schemeValidation.js'
 import { inspectStoredFlows, normalizeStoredFlows } from './skillFlowVariants'
 import { projectLocalSchemesForExchange } from './calculatorSchemeExchangeProjection'
@@ -29,6 +29,7 @@ import {
   parseSkillGroupList,
   rewriteScheme,
   schemeContentFingerprint,
+  skillFingerprint,
   uniqueSchemeName,
 } from '@/utils/schemePack'
 import { containsRetiredSkillData, RETIRED_SKILL_DATA_MESSAGE, stripInertRetiredSkillFields } from '@/utils/retiredSkillFormat'
@@ -434,14 +435,12 @@ function resolveImportedLoadedId(store: SchemeStore, requested?: string | null):
 function isolatedFlowWarnings(entries: DamageCalcHistoryEntry[]) {
   const warnings: string[] = []
   for (const entry of entries) {
-    for (const variant of entry.flowVariants?.variants ?? [{kind:'editable' as const, slots:entry.slots ?? [], name:'流程 1'}]) {
-      if (variant.kind === 'editable') {
-        for (const [index, slot] of variant.slots.entries()) {
-          for (const item of slot.prepared ?? []) if (item.unboundReason) {
-            warnings.push(`方案「${entry.name}」流程「${variant.name}」槽位 ${index+1} 的备用项 ${item.id} 未绑定，须重选。${item.unboundReason}`)
-          }
-        }
+    for (const [index, items] of (entry.preparation ?? []).entries()) {
+      for (const item of items) if (item.unboundReason) {
+        warnings.push(`方案「${entry.name}」槽位 ${index+1} 的备用项 ${item.id} 未绑定，须重选。${item.unboundReason}`)
       }
+    }
+    for (const variant of entry.flowVariants?.variants ?? []) {
       if (variant.kind !== 'isolated') continue
       const reason = variant.reason || '原因未知，请导出原文核对'
       warnings.push(`方案「${schemePath(entry.folder, entry.name)}」的流程「${variant.name}」已隔离。${reason}`)
@@ -727,7 +726,7 @@ function prepareMergedCatalog(
 
 type SchemeMergeMatchV4 =
   | { kind: 'added'; clientKey: string }
-  | { kind: 'identical'; ids: string[] }
+  | { kind: 'identical'; entries: DamageCalcHistoryEntry[] }
 
 interface MergedPackPreparationV4 {
   createdSchemes: CalculatorV4BatchCreateSchemeInput[]
@@ -807,7 +806,7 @@ function prepareMergedPackV4(
     if (identicalEntries.length) {
       matchesByIncomingKey.set(rawKey, {
         kind: 'identical',
-        ids: identicalEntries.map((item) => item.id).filter(Boolean),
+        entries: identicalEntries,
       })
       skippedIdentical++
       continue
@@ -892,6 +891,7 @@ function v4BatchHasMutations(changes: CalculatorV4BatchCommitInput): boolean {
 }
 
 interface ParsedImportPack {
+  incomingSkills: Skill[]
   presetSkills: Skill[]
   incomingGroups: SkillGroup[]
   schemes: Record<string, DamageCalcHistoryEntry>
@@ -931,6 +931,9 @@ function packExpectedVersions(
 }
 
 export interface DamageCalcHistoryStorageImportOptions extends ImportDamageCalcHistoryOptions {
+  /** 升级草稿与普通方案同时分配招式编号，之后才判断是否需要单独恢复。 */
+  recovery?: { key: string; matches: (map: Record<string, string>) => boolean }
+  transformBatch?: (changes: CalculatorV4BatchCommitInput) => CalculatorV4BatchCommitInput
   /** 测试或隔离环境用的独立存储；缺省用共享实例 */
   storage?: CalculatorStorage
   /** 页面冲突后按用户看到的版本明确重试 */
@@ -969,7 +972,7 @@ function prepareImportPack(
   snapshot: CalculatorStorageSnapshot,
   { presetGroups = [], presetSkills = [] }: ImportDamageCalcHistoryOptions,
 ): (ParsedImportPack & { rejected: RejectedImportScheme[]; original: Record<string, unknown>
-  incomingSkills: Skill[]; skillMerge?: ReturnType<typeof mergeCustomSkills> }) |
+  skillMerge?: ReturnType<typeof mergeCustomSkills> }) |
   { error: DamageCalcHistoryImportResult } {
   const presets = schemePresetIndex(presetSkills, presetGroups)
   const formatError = definitions.issue || definitions.skillConflict || presetDefinitionIssue(definitions, presets)
@@ -1012,7 +1015,8 @@ function prepareImportPack(
     return { error: emptyImportResult(rejected.map(row =>
       row.sourceKey + ' ' + (row.detail || schemeQuarantineReasonLabel(row.reason))), mode) }
   }
-  const skillMerge = mode === 'merge' ? mergeCustomSkills(snapshot.customSkills, incoming.skills, presets.skills) : undefined
+  const skillMerge = mode === 'merge' ? mergeCustomSkills(snapshot.customSkills, incoming.skills, presets.skills,
+    reservedSkillReferences(Object.values(schemes))) : undefined
   const data = original as unknown as DamageCalcHistoryExport
   return { schemes, incomingGroups: supplied, dirs: { ...data.dirs }, currentId: data.currentId,
     hasGroups: data.skillGroups !== undefined, sourceSchemeCount: entries.length, rejected, original,
@@ -1026,13 +1030,14 @@ function importPresetGroupIds({ presetGroups = [] }: ImportDamageCalcHistoryOpti
 function verifyMappedDependencies(entry: DamageCalcHistoryEntry, directory: ReturnType<typeof buildSkillDirectory>) {
   const checked = inspectSchemeFlows(entry, directory)
   if (checked.blockingReason) return checked.blockingReason
+  if (checked.targetNotices.length) return checked.targetNotices.join('；')
   // 原来已隔离的套或未绑定的备用项不参与改号后的依赖核验。
   for (const [index, report] of checked.reports.entries()) {
     if (entry.flowVariants?.variants[index]?.kind === 'isolated') continue
     if (report.reason) return report.reason
-    for (const ref of report.spare) {
-      if (ref.reason && !ref.item.unboundReason) return ref.where + ' ' + ref.reason
-    }
+  }
+  for (const ref of checked.spare) {
+    if (!ref.item.unboundReason) return ref.where + ' ' + ref.reason
   }
   return ''
 }
@@ -1050,6 +1055,12 @@ function prepareIncomingMerge(pack: ParsedImportPack, skillMerge: ReturnType<typ
   })
   if ('error' in result) return result
   const destination = buildSkillDirectory(pack.presetSkills, result.skills)
+  const byId = new Map(result.skills.map(skill => [skill.id, skill]))
+  for (const skill of pack.incomingSkills) {
+    const mapped = byId.get(skillMerge.idMap[skill.id]!)
+    if (!mapped || skillFingerprint(mapped) !== skillFingerprint(skill))
+      return { error: emptyImportResult(['换号后自建招式定义不一致 ' + skill.id], 'merge') }
+  }
   for (const { entry } of result.createdSchemes) {
     const problem = verifyMappedDependencies(entry, destination)
     if (problem) return { error: emptyImportResult([problem], 'merge') }
@@ -1083,6 +1094,7 @@ export async function exportQuarantinedScheme(
 
 /** IndexedDB 合并/覆盖导入入口：隔离记录和正常变更一起提交，事务失败原样抛给 UI */
 export interface SchemeImportPreview {
+  recoverySkipped?: boolean
   expected: ExpectedStorageVersions
   notices: string[]
   errors: string[]
@@ -1114,6 +1126,8 @@ async function runSchemeImport(
   if (document.definitions.issue) return emptyImportResult([document.definitions.issue], mode)
   const storage = options.storage ?? getDefaultCalculatorStorage()
   const snapshot = await storage.readFullSnapshot()
+  if (options.recovery && options.expected?.draftRevision !== snapshot.draftRevision)
+    return emptyImportResult(['本机草稿已变化，请重新预检'], mode)
   if (preview && options.expected) {
     const seen = options.expected
     if (seen.storeRevision != null && seen.storeRevision !== snapshot.storeRevision)
@@ -1131,6 +1145,15 @@ async function runSchemeImport(
   }
   const parsed = prepareImportPack(document, mode, snapshot, options)
   if ('error' in parsed) return parsed.error
+  if (parsed.skillMerge && options.recovery) {
+    const { key, matches } = options.recovery
+    if (!Object.hasOwn(parsed.schemes, key)) return emptyImportResult(['草稿无法安全恢复，请核对原件'], mode)
+    if (preview) preview.expected.draftRevision = snapshot.draftRevision
+    if (matches(parsed.skillMerge.idMap)) {
+      delete parsed.schemes[key]
+      if (preview) preview.recoverySkipped = true
+    }
+  }
   const quarantine = quarantineRecordsForImport(parsed)
   const quarantinedCount = quarantine.length || undefined
   if (preview) for (const rejected of parsed.rejected) {
@@ -1150,10 +1173,20 @@ async function runSchemeImport(
   if (parsed.skillMerge) {
     const prepared = prepareIncomingMerge(parsed, parsed.skillMerge, snapshot, presetGroupIds)
     if ('error' in prepared) return prepared.error
-    if (preview) return prepared.report
-    const changes = buildMergedV4BatchInput(prepared, snapshot, quarantine)
+    if (preview) {
+      if (options.recovery && !preview.recoverySkipped) {
+        const match = prepared.matchesByIncomingKey.get(options.recovery.key)
+        const row = match?.kind === 'identical' ? match.entries[0] :
+          prepared.createdSchemes.find(item => item.clientKey === match?.clientKey)?.entry
+        if (row) preview.notices.push('源草稿' + (match?.kind === 'identical' ? '复用同内容方案' : '恢复为') +
+          '「' + row.folder + '/' + row.name + '」，原关联请查阅 v6 原件。')
+      }
+      return prepared.report
+    }
+    const batch = buildMergedV4BatchInput(prepared, snapshot, quarantine)
+    const changes = options.transformBatch?.(batch) ?? batch
     const previousStoreRevision = snapshot.storeRevision
-    const committedStoreRevision = v4BatchHasMutations(changes)
+    const committedStoreRevision = options.recovery || v4BatchHasMutations(changes)
       ? (await storage.commitSchemeIdentityBatchV4({
         ...changes,
         presetSkills: options.presetSkills,
@@ -1225,7 +1258,7 @@ async function runSchemeImport(
     changes.customGroups = customCatalogChangeSet(snapshot.customGroups, prepared.groups)
   }
   const committed = await storage.commitSchemeIdentityBatchV4({
-    ...changes,
+    ...(options.transformBatch?.(changes) ?? changes),
     presetSkills: options.presetSkills,
     expected: packExpectedVersions(snapshot, options.expected, 'replace'),
   })
@@ -1261,9 +1294,7 @@ async function useSharedSchemeIntoStorageV4(input: {
   const match = incomingKey === undefined ? undefined : prepared.matchesByIncomingKey.get(incomingKey)
   const addedMatch = match?.kind === 'added' ? match : undefined
   const identical = match?.kind === 'identical'
-    ? match.ids
-      .map((id) => snapshot.store.schemes[id])
-      .filter((row): row is DamageCalcHistoryEntry => row != null)
+    ? match.entries.filter(row => row.id)
     : []
   const expectedName = incomingKey === undefined ? '' : pack.schemes[incomingKey]?.name.trim()
   const existingPick = identical.find(row => row.origin === 'preset' && row.sharedPresetId === preset.id)

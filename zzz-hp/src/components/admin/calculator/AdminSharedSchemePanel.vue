@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { chooseV6Flow } from '@/utils/calculatorV6Upgrade'
 import AdminPageHeading from './AdminPageHeading.vue'
 import AdminWorkDialog from './AdminWorkDialog.vue'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
@@ -8,7 +9,7 @@ import AdminConfirmDialog from '@/components/admin/AdminConfirmDialog.vue'
 import {
   deleteSharedScheme,
   fetchAdminSharedSchemes,
-  fetchSharedSchemeRecovery, fetchOriginalSharedSchemes,
+  fetchSharedSchemeRecovery, fetchOriginalSharedSchemes, upgradeV6SharedSchemes,
   importSharedSchemesFile,
   updateSharedScheme,
   type SharedSchemeDoc,
@@ -201,7 +202,28 @@ async function performUpload() {
 }
 
 const originalMessage = ref('')
+const originalRevision = ref('')
+async function upgradeOriginals() {
+  busy.value = true
+  try {
+    const selections: Record<string, string> = Object.create(null)
+    let result = await upgradeV6SharedSchemes(originalRevision.value, selections)
+    while (result.choice) {
+      if (Object.hasOwn(selections, result.choice.schemeId)) throw new Error('请选择有效的流程')
+      selections[result.choice.schemeId] = chooseV6Flow(result.choice)
+      result = await upgradeV6SharedSchemes(originalRevision.value, selections)
+    }
+    originalRevision.value = ''
+    originalMessage.value = [`已升级 ${result.imported} 份共用方案。`, ...result.notices].join(' ')
+    await load()
+  } catch (err) {
+    originalMessage.value = '升级失败，旧库保留。' + String(err)
+  } finally {
+    busy.value = false
+  }
+}
 async function downloadOriginals() {
+  originalRevision.value = ''
   try {
     const originals = await fetchOriginalSharedSchemes()
     if (!Object.values(originals.tables).some(rows => rows.length)) {
@@ -209,6 +231,7 @@ async function downloadOriginals() {
       return
     }
     originalMessage.value = originals.reason
+    originalRevision.value = originals.revision
     const link = document.createElement('a')
     link.href = URL.createObjectURL(new Blob([JSON.stringify(originals)], {type:'application/json'}))
     link.download = 'zzz-hp-shared-originals-' + Date.now() + '.json'
@@ -278,13 +301,14 @@ onActivated(() => {
       description="导入方案库导出的 JSON，发布为所有用户可见的只读预设。用户使用后会复制到本机，修改副本不影响这里。">
       <template #actions>
         <button class="secondary-btn" type="button" @click="downloadOriginals">取回旧版原件</button>
+        <button v-if="originalRevision" class="primary-btn" type="button" :disabled="busy || loading" @click="upgradeOriginals">确认升级并发布到空库</button>
         <button v-if="quarantined.length" class="secondary-btn" type="button" @click="recoveryOpen = true">
           隔离记录 {{ quarantined.length }}
         </button>
         <span class="shared-total">共 {{ schemes.length }} 个方案</span>
       </template>
     </AdminPageHeading>
-    <p role="status">{{ originalMessage || '旧共用方案不兼容，请取回原件后按新版规范自行重建。' }}</p>
+    <p role="status">{{ originalMessage || '可先取回旧版原件，再将 v6 记录升级到空库。保留原启用状态和排序。' }}</p>
     <div class="admin-tools import-bar">
       <label class="field">
         <span class="field-label">导入方式</span>

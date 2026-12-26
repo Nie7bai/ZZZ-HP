@@ -51,8 +51,8 @@ function makeFixture(damageType, { rank = 0, enemyStagger = 1.5 } = {}) {
     agents: agents.map(([id, overrides]) => testAgent(id, overrides)),
     prepared: [{ id: 'prepared', skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: trigger }],
     flow: [
-      { id: 'flow-1', ownerAgentId: owner, preparedId: 'prepared', count: 1, staggerPhase: 'normal', critMode: 'expected' },
-      { id: 'flow-2', ownerAgentId: owner, preparedId: 'prepared', count: 3, staggerPhase: 'stagger', critMode: 'fullCrit' },
+      { id: 'flow-1', ownerAgentId: owner, skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: trigger, count: 1, staggerPhase: 'normal', critMode: 'expected' },
+      { id: 'flow-2', ownerAgentId: owner, skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: trigger, count: 3, staggerPhase: 'stagger', critMode: 'fullCrit' },
     ],
     panels: {
       owner: makePanel({ atk: 1500, anomalyReleaseMult: 60 }),
@@ -81,8 +81,8 @@ function makeCurtainFixture({ rank = 0, enemyStagger = 2.5 } = {}) {
     agents: [testAgent('yeshunguang', { element: '物理', profession: '强攻' }), testAgent('power', { element: '风' })],
     prepared: [{ id: 'prepared', skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'yeshunguang' }],
     flow: [
-      { id: 'flow-1', ownerAgentId: 'yeshunguang', preparedId: 'prepared', count: 1, staggerPhase: 'normal', critMode: 'expected' },
-      { id: 'flow-2', ownerAgentId: 'yeshunguang', preparedId: 'prepared', count: 2, staggerPhase: 'stagger', critMode: 'expected' },
+      { id: 'flow-1', ownerAgentId: 'yeshunguang', skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'yeshunguang', count: 1, staggerPhase: 'normal', critMode: 'expected' },
+      { id: 'flow-2', ownerAgentId: 'yeshunguang', skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'yeshunguang', count: 2, staggerPhase: 'stagger', critMode: 'expected' },
     ],
     panels: { yeshunguang: makePanel({ atk: 1500 }), power: makePanel({ atk: 2200 }) },
   })

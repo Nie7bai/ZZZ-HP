@@ -8,8 +8,7 @@ export function withFixtureCatalog(storage, skill = defaultPreset, customRevisio
 
 export function fixtureSlot(...rowIds) {
   return {
-    prepared: [{ id: 'p', skillId: defaultPreset.id, skillSource: 'preset' }],
-    flow: rowIds.map(id => ({ id, count: 1, preparedId: 'p' })),
+    flow: rowIds.map(id => ({ id, count: 1, skillId: 'fixture-skill', skillSource: 'preset' })),
   }
 }
 

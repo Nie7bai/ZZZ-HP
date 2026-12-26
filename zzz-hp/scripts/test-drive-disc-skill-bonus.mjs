@@ -75,8 +75,7 @@ for (const [enabled, firstOnly, expected] of [[true, false, 4964], [true, true, 
   selection.bySlot[0] = { ...structuredClone(selection.team), enabledIds: { [id]: enabled }, manualTouchedIds: { [id]: true } }
   const entry = { id: 's:/A', name: 'A', savedAt: 1, panelState: {}, multiSlotBuffSelection: selection,
     teamSlots: [{ agentId: 'owner', twoPieceDriveDiscId: 'SuitShadow', fourPieceDriveDiscId: 'none' }],
-    slots: [{ prepared: [{ id: 'p', skillId: shadow.skill.id, skillSource: 'preset' }],
-      flow: [{ id: 'r', ownerAgentId: 'owner', preparedId: 'p', count: 1,
+    slots: [{ flow: [{ id: 'r', ownerAgentId: 'owner', skillId: shadow.skill.id, skillSource: 'preset', count: 1,
         ...(firstOnly ? { buffOverrides: { disabledEffectIds: [id] } } : {}) }] }] }
   const factory = new IDBFactory()
   const open = () => createCalculatorStorage({ factory, databaseName: 'shadow' })
