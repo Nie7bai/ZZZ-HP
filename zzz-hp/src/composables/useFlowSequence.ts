@@ -35,24 +35,6 @@ export function useFlowSequence(
   showBlanks: () => boolean,
   allEntries: () => FlowEntry[] = entries,
 ) {
-  const collapsed = ref(new Set<string>())
-  const collapseKey = (id: string) => `${slot.value}:${id}`
-  function isCollapsed(id: string) {
-    return collapsed.value.has(collapseKey(id))
-  }
-  function toggleCollapsed(id: string) {
-    const key = collapseKey(id)
-    const next = new Set(collapsed.value)
-    if (next.has(key)) next.delete(key)
-    else next.add(key)
-    collapsed.value = next
-  }
-  function clearCollapsed() {
-    collapsed.value = new Set()
-  }
-  function isEntryHidden(entry?: FlowEntry) {
-    return Boolean(entry?.editorGroupId && isCollapsed(entry.editorGroupId))
-  }
   const sequence = computed(() => {
     const flow = entries()
     const gaps = new Map<number, FlowBlankRow[]>()
@@ -72,10 +54,7 @@ export function useFlowSequence(
     }
     return rows
   })
-  const ordinals = computed(() => sequence.value.filter(row => !isEntryHidden(row.entry)).map(row => row.ordinal))
-  function visibleBefore(index: number) {
-    return sequence.value.slice(0, index).filter(row => !isEntryHidden(row.entry)).length
-  }
+  const ordinals = computed(() => sequence.value.map(row => row.ordinal))
 
   // 组和显示序号均从本槽的实际出招派生。勾选只在当前编排界面有效。
   const groups = computed(() => {
@@ -103,19 +82,16 @@ export function useFlowSequence(
     if (checked) picked.value.add(id)
     else picked.value.delete(id)
   }
-  function expandGroup(id: string) {
-    const key = collapseKey(id)
-    if (!collapsed.value.has(key)) return
-    const next = new Set(collapsed.value)
-    next.delete(key)
-    collapsed.value = next
-  }
   function groupSelection(targetId?: string) {
     const candidates = entries().filter(entry => picked.value.has(entry.id))
     if (!candidates.length || candidates.length !== picked.value.size ||
         candidates.some(entry => entry.editorGroupId !== undefined) ||
         (targetId !== undefined && !groups.value.has(targetId))) {
       groupNotice.value = '请重新勾选未分组的出招。'
+      return
+    }
+    if (candidates.some(entry => entry.count !== 1)) {
+      groupNotice.value = '只有次数为 1 的出招才能成组。请取消勾选其他行，重复出招可分成多行。'
       return
     }
     let id: string
@@ -126,19 +102,14 @@ export function useFlowSequence(
       return
     }
     for (const entry of candidates) entry.editorGroupId = id
-    if (targetId !== undefined) expandGroup(targetId)
     clearSelection()
   }
   function leaveGroup(id: string) {
     const entry = entries().find(row => row.id === id)
-    if (!entry) return
-    const groupId = entry.editorGroupId
-    delete entry.editorGroupId
-    if (groupId && !entries().some(row => row.editorGroupId === groupId)) expandGroup(groupId)
+    if (entry) delete entry.editorGroupId
   }
   function dissolveGroup(id: string) {
     for (const entry of groups.value.get(id)?.members ?? []) delete entry.editorGroupId
-    expandGroup(id)
   }
 
   function occupiedRowIds() {
@@ -167,10 +138,8 @@ export function useFlowSequence(
     const flow = entries()
     const index = flow.findIndex(entry => entry.id === id)
     if (index < 0) return
-    const groupId = flow[index]?.editorGroupId
     pick(id, false)
     flow.splice(index, 1)
-    if (groupId && !flow.some(entry => entry.editorGroupId === groupId)) expandGroup(groupId)
     if (blanks.value.length) {
       blanks.value = blanks.value.map(row => row.slotIndex === slot.value && row.after > index
         ? { ...row, after: row.after - 1 } : row)
@@ -205,8 +174,7 @@ export function useFlowSequence(
     moveRows(row => row.entry?.editorGroupId === id, seam)
   }
   return {
-    sequence, ordinals, visibleBefore, isCollapsed, toggleCollapsed, clearCollapsed, isEntryHidden,
-    addBlank, editBlank, removeBlank, removeEntry, moveRow, moveGroup,
+    sequence, ordinals, addBlank, editBlank, removeBlank, removeEntry, moveRow, moveGroup,
     groups, occupiedRowIds, picked, pick, groupNotice, clearSelection, groupSelection, leaveGroup, dissolveGroup,
   }
 }

@@ -10,12 +10,10 @@ const props = defineProps<{
   agents: { id: string; name: string }[]
   needsAgents: (row: FlowEntry) => boolean
   hasSelection: boolean
-  collapsed: boolean
 }>()
 const emit = defineEmits<{
   edit: [members: FlowEntry[], field: FlowEditField, value: string]
   append: []
-  toggle: []
   dissolve: []
   drag: [event: DragEvent]
   end: []
@@ -51,15 +49,11 @@ const fields = computed(() => {
 </script>
 
 <template>
-  <li class="flow-editor-group" :class="{ 'is-collapsed': collapsed }" :aria-label="'组 ' + group.number + ' 批改'">
+  <li class="flow-editor-group" :aria-label="'组 ' + group.number + ' 批改'">
     <button type="button" class="flow-group-grip" draggable="true"
       title="拖动整组，或点击指定位置" @click="emit('position')"
       @dragstart="emit('drag', $event)" @dragend="emit('end')">
       ⠿ 组{{ group.number }} · {{ group.members.length }} 招
-    </button>
-    <button type="button" class="flow-group-toggle" :aria-expanded="!collapsed"
-      :title="collapsed ? '展开组内出招' : '收起组内出招'" @click="emit('toggle')">
-      {{ collapsed ? '展开' : '收起' }}
     </button>
     <label v-for="field in fields" :key="field.key" :class="{ mixed: field.value === undefined }">
       {{ field.label }}

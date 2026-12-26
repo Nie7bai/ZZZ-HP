@@ -561,13 +561,7 @@ export function effectMatchesContext(
 
   if (types.length) {
     // 面板通用上下文（只汇总无类型/无招式条件的通用 Buff）：带类型条件的不进。
-    // 例外：白名单字段（如锋御的锐爆伤害加成）按当前伤害类型匹配后进面板。
-    if (ctx.generic) {
-      if (!ctx.genericAllowedStats?.includes(String(effect.stat))) return false
-      const current = contextDamageType(ctx)
-      if (!current || !damageTypeMatches(types, current, effect.stat)) return false
-      return true
-    }
+    if (ctx.generic) return false
     const current = contextDamageType(ctx)
     if (!current || !damageTypeMatches(types, current, effect.stat)) return false
     if (skillCondition) return effectTargetsSkill(effect, ctx)

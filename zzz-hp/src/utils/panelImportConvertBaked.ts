@@ -143,8 +143,7 @@ export function applyImportedConvertBaked(
  * 计算取数是折算前基准（见 `applyImportedConvertBaked`），但界面上的「局外面板」
  * 要和角色配置卡片一致、显示游戏里那份。按存储面板推出比例（折算量 ÷ 来源属性），
  * 再用当前面板的来源属性重算，因此扫掠改了爆伤时也能拿到正确的转换后暴击率。
- * 只对**面板导入**那份生效（它存的就是游戏面板）；词条导入那份走
- * `restoreAffixDerivedConvertForDisplay`，按当前词条推导出的面板实时折算。
+ * 只对**面板导入**那份生效：词条导入面板本来不含折算。
  */
 export function restoreImportedConvertForDisplay(
   panel: PanelStats,
@@ -168,35 +167,6 @@ export function restoreImportedConvertForDisplay(
     if (typeof currentStat !== 'number' || !Number.isFinite(currentStat)) continue
     next ??= { ...panel }
     next[rule.stat as keyof PanelStats] = roundCalc(currentStat + ratio * currentFrom)
-  }
-  return next ?? panel
-}
-
-/**
- * 展示用：给「词条导入」推导出来的局外面板补上转模折算。
- *
- * 词条导入面板是由词条数算出的**折算前**初始面板，转模由核心被动在局内加回，所以它本身
- * 不含折算；但游戏角色面板显示的是折算后的值，用户对着两份数字比较时会以为转模没生效。
- * 这里只改展示通道：按当前面板实时算出折算量加回去（加一条爆伤词条时暴击率同步变化），
- * 计算基准仍走 `resolveActivePanel` 的折算前面板。
- */
-export function restoreAffixDerivedConvertForDisplay(
-  panel: PanelStats,
-  ctx: PanelCalcContext,
-  slotIndex: number,
-  options?: { skillTalentLevels?: Partial<SkillTalentLevels> | null },
-): PanelStats {
-  const baked = sumImportedConvertBaked(
-    collectImportedConvertBaked(ctx, slotIndex, panel, options),
-  )
-  let next: PanelStats | null = null
-  for (const [key, amount] of Object.entries(baked) as [CharacterAttrKey, number][]) {
-    if (!Number.isFinite(amount) || amount === 0) continue
-    const attr = key as keyof PanelStats
-    const current = panel[attr]
-    if (typeof current !== 'number' || !Number.isFinite(current)) continue
-    next ??= { ...panel }
-    next[attr] = roundCalc(current + amount)
   }
   return next ?? panel
 }

@@ -3,7 +3,6 @@ import { createBuffCalculationRuntime, evaluateFlowHitMaps, type BuffCalculation
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { type ExtraBuffGain } from '@/types/extraBuff'
 import InfoTip from '@/components/common/InfoTip.vue'
-import BuffNoteParagraphs from '@/components/calculator/BuffNoteParagraphs.vue'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import type { SkillTalentLevels } from '@/utils/skillTalentLevels'
 import type {
@@ -28,9 +27,7 @@ import {
   createEmptyRefinementMods,
 } from '@/utils/calculatorUi'
 import type { MultiSlotBuffSelection, ResolvedEffectParameters } from '@/utils/panelBuffCalc'
-import { EMPTY_BANGBOO_DOC, restoreAffixDerivedConvertForDisplay } from '@/utils/panelImportConvertBaked'
 import { resolveSlotExternalPanel } from '@/utils/panelSourceResolution'
-import { withBaseSharpenForDisplay } from '@/utils/teamPanelPreview'
 
 import type { DamageCalcResult } from '@/utils/damageCalc'
 import {
@@ -272,30 +269,10 @@ const slotExternalPanelsMap = computed<Record<number, PanelStats>>(() => {
  */
 function displayExternalPanelForSlot(slotIndex: number): PanelStats {
   const agentId = props.teamSlots[slotIndex]?.agentId
-  const agent = agentId ? props.agents.find((item) => item.id === agentId) : undefined
-  const withSharpen = (panel: PanelStats) => withBaseSharpenForDisplay(
-    panel, agent?.profession, agent?.basePanel.sharpenCritDmgBonus,
-  )
   const sources = agentId ? props.slotPanels?.[agentId] : undefined
   const kind = resolveActivePanelSourceKind(sources)
   const stored = kind ? panelOfSource(sources, kind) : undefined
-  const panel = stored ?? resolveExternalPanelForSlotIndex(slotIndex)
-  // 词条导入那份是折算前的初始面板；展示时按当前面板补上转模折算，和游戏角色面板一致
-  if (kind !== 'affixDerived' || !agentId) return withSharpen(panel)
-  return withSharpen(restoreAffixDerivedConvertForDisplay(
-    panel,
-    {
-      teamSlots: props.teamSlots,
-      agents: props.agents,
-      wengines: props.wengines,
-      driveDiscs: props.driveDiscs,
-      bangboo: EMPTY_BANGBOO_DOC,
-      bangbooRefine: 1,
-      mainSlotIndex: slotIndex,
-    },
-    slotIndex,
-    { skillTalentLevels: props.skillTalentLevelsByAgent?.[agentId] ?? null },
-  ))
+  return stored ?? resolveExternalPanelForSlotIndex(slotIndex)
 }
 
 /**
@@ -667,7 +644,7 @@ defineExpose({
         <p class="team-note-label">{{ item.label }}</p>
         <p class="team-note-text">
           <span class="team-note-type">音擎注释</span>
-          <BuffNoteParagraphs :text="item.note" />
+          {{ item.note }}
         </p>
       </article>
     </details>

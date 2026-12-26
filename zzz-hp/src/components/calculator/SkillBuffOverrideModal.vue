@@ -16,7 +16,6 @@ import InfoTip from '@/components/common/InfoTip.vue'
 import { computed, ref, watch } from 'vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import BuffRichText from '@/components/calculator/BuffRichText.vue'
-import BuffNoteParagraphs from '@/components/calculator/BuffNoteParagraphs.vue'
 import NumberStepper from '@/components/common/NumberStepper.vue'
 import { useMaskClose } from '@/composables/useMaskClose'
 import type { BuffEffect } from '@/types/calculator'
@@ -273,7 +272,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                   {{ group.label }}
                 </strong>
                 <small v-if="group.note" :title="group.note">
-                  <BuffNoteParagraphs :text="group.note" />
+                  <BuffRichText :text="group.note" />
                 </small>
               </span>
               <span class="bo-count">{{ group.items.length }} 条</span>

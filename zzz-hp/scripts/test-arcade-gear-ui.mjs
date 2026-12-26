@@ -118,41 +118,6 @@ try {
   )
   assert.deepEqual(labels(tabs), ['词条收益', '最优求解', '词条配比', '配装试算'])
   assert.ok(view.one('.ag-benefits'))
-  const waitFor = async (predicate) => {
-    for (let i = 0; i < 200 && !predicate(); i++) await new Promise((resolve) => setTimeout(resolve, 20))
-  }
-  const hasStepButton = (text) =>
-    view.all('.benefit-step-row button').some((el) => el.textContent.includes(text))
-  const hasCurveMaxOption = (text) =>
-    view.all('.curve-toolbar button').some((el) => el.textContent.trim() === text)
-  await waitFor(() => view.one('.benefit-table'))
-  assert.ok(view.one('.benefit-table'))
-  assert.ok(hasStepButton('+4 档'))
-  assert.ok(hasStepButton('收益曲线'))
-  assert.ok(!hasStepButton('当前词条单独收益'))
-  await click('.benefit-mode-switch button', '收益曲线')
-  await waitFor(() => view.one('.curve-toolbar'))
-  assert.ok(view.one('.curve-toolbar'))
-  assert.ok(view.one('.curve-groups'))
-  assert.ok(!hasStepButton('+4 档'))
-  assert.ok(hasCurveMaxOption('20'))
-  await click('.benefit-mode-switch button', '当前词条收益')
-  assert.equal(view.one('.benefit-table'), null)
-  await click('.benefit-mode-switch button', '收益表')
-  assert.ok(view.one('.benefit-table'))
-  assert.ok(hasStepButton('当前词条单独收益'))
-  assert.ok(hasStepButton('当前词条总收益'))
-  assert.ok(!hasStepButton('+4 档'))
-  await click('.benefit-mode-switch button', '收益曲线')
-  await waitFor(() => (view.one('.curve-toolbar .hint')?.textContent || '').includes('每类词条'))
-  assert.ok((view.one('.curve-toolbar .hint')?.textContent || '').includes('每类词条'))
-  assert.ok(!hasStepButton('当前词条单独收益'))
-  assert.ok(!hasCurveMaxOption('20'))
-  await click('.benefit-mode-switch button', '新增词条收益')
-  await click('.benefit-mode-switch button', '收益表')
-  await waitFor(() => view.one('.benefit-table'))
-  assert.ok(view.one('.benefit-table'))
-  assert.ok(hasStepButton('+4 档'))
   const select = view.one('.ag-context-tools select')
   select.value = '1'
   select.dispatchEvent(new window.Event('change'))
@@ -537,30 +502,6 @@ try {
   assert.ok(view.one('.ag-no-rows'))
   await click('.ag-actions button', '清除筛选')
   assert.equal(view.all('.benefit-row').length, 2)
-  await view.setProps({
-    mode: 'current',
-    table: {
-      ...table,
-      currentTotal: { rolls: 5, mainStatCount: 3, damageDelta: 1234, percentDelta: 12.34 },
-      rows: table.rows.map((row, index) => ({
-        ...row, currentRolls: index === 0 ? 5 : 0,
-        currentDamageDelta: index === 0 ? 1234 : 0,
-        currentPercentDelta: index === 0 ? 12.34 : 0,
-        currentWeight: index === 0 ? 1 : 0,
-        currentTotalDamageDelta: index === 0 ? 2345 : 0,
-        currentTotalPercentDelta: index === 0 ? 23.45 : 0,
-        currentTotalWeight: index === 0 ? 1 : 0,
-      })),
-    },
-  })
-  assert.match(view.one('.current-total-line').textContent, /全部当前词条合计.*1,234.*12\.34%.*5 档副词条 \+ 3 项主属性/)
-  assert.match(view.one('.benefit-table thead').textContent, /当前这一档的伤害增量/)
-  assert.match(view.one('.benefit-row td').textContent, /当前第 5 档/)
-  assert.match(labels('.benefit-row td')[2], /1,234/)
-  await view.setProps({ currentMetric: 'total' })
-  assert.match(view.one('.benefit-table thead').textContent, /当前词条总伤害增量/)
-  assert.match(view.one('.benefit-row td').textContent, /当前共 5 档/)
-  assert.match(labels('.benefit-row td')[2], /2,345/)
   assert.equal(localStorage.getItem('zzz-hp-affix-benefit-col-widths'), widths)
   localStorage.removeItem('zzz-hp-affix-benefit-col-widths')
   console.log('1E 配装 UI 通过 · 页签、覆盖层、经典版、属性提示、分配单位、权重筛选和列宽隔离')

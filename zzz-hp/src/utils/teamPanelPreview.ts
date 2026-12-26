@@ -43,27 +43,6 @@ export const FINAL_PREVIEW_FIELDS: { key: keyof PanelStats; label: string }[] = 
   { key: 'turbulenceDmgBonus', label: '乱流增伤%' },
 ]
 
-export const SHARPEN_PREVIEW_FIELD: { key: keyof PanelStats; label: string } = {
-  key: 'sharpenCritDmgBonus',
-  label: '锐爆伤害%',
-}
-
-/** 局外展示字段：锋御额外显示初始锐爆伤害。 */
-export function externalPreviewFields(profession?: string | null): { key: keyof PanelStats; label: string }[] {
-  return profession === '锋御' ? [...EXTERNAL_PREVIEW_FIELDS, SHARPEN_PREVIEW_FIELD] : EXTERNAL_PREVIEW_FIELDS
-}
-
-/** 旧面板没存初始锐爆时，锋御按角色基础值补上，只用于展示。 */
-export function withBaseSharpenForDisplay(
-  panel: PanelStats,
-  profession?: string | null,
-  baseSharpen?: number | null,
-): PanelStats {
-  if (profession !== '锋御' || panel.sharpenCritDmgBonus) return panel
-  const value = baseSharpen ?? 0
-  return value ? { ...panel, sharpenCritDmgBonus: value } : panel
-}
-
 export function formatStat(key: keyof PanelStats, value: number | null) {
   if (value == null) return '未知'
   if (

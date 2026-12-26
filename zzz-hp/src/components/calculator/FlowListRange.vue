@@ -13,11 +13,8 @@ const range = ref('')
 // 首行变动时父组件按 id 重建。编辑备注时沿用测量值，不让底栏闪回总数。
 watch([() => props.list, () => props.groups, () => props.ordinals], ([list], _, cleanup) => {
   range.value = ''
-  if (!list || typeof ResizeObserver === 'undefined') return
-  // 折叠组内的行仍在 DOM 中但不可见，量行高要跳过它们
-  const first = Array.from(list.querySelectorAll<HTMLElement>('[data-row="flow"],[data-row="blank"]'))
-    .find((row) => row.getBoundingClientRect().height > 0)
-  if (!first) return
+  const first = list?.querySelector<HTMLElement>('[data-row="flow"],[data-row="blank"]')
+  if (!list || !first || typeof ResizeObserver === 'undefined') return
   let height = 0
   let viewport = 0
   const bars = Array.from(list.querySelectorAll<HTMLElement>('.flow-editor-group'))

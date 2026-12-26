@@ -2,8 +2,8 @@
 import { nextTick, ref } from 'vue'
 import { clearConfirmedLegacyArchive } from '@/utils/calculatorStorageMigration'
 
-defineProps<{ notice: string; source: string; dismissible?: boolean }>()
-const emit = defineEmits<{ cleared: []; dismiss: [] }>()
+defineProps<{ notice: string; source: string }>()
+const emit = defineEmits<{ cleared: [] }>()
 const state = ref<'idle' | 'confirm' | 'deleting' | 'blocked'>('idle')
 const error = ref('')
 const cancelButton = ref<HTMLButtonElement>()
@@ -53,8 +53,6 @@ async function confirmDeletion() {
     </div>
     <button v-if="source && state === 'idle'" ref="openButton" type="button" class="archive-action"
       @click="toggleConfirmation(true)">清理旧档</button>
-    <button v-if="dismissible && state === 'idle'" type="button" class="archive-dismiss"
-      aria-label="关闭提示" title="关闭提示" @click="emit('dismiss')">×</button>
     <div v-else-if="state === 'confirm'" class="legacy-actions">
       <button type="button" class="archive-action danger" @click="confirmDeletion">我已保存原件，确认删除</button>
       <button ref="cancelButton" type="button" class="archive-action" @click="toggleConfirmation(false)">取消</button>
@@ -91,24 +89,6 @@ async function confirmDeletion() {
   cursor: pointer;
 }
 .archive-action:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
-.archive-dismiss {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 2.1rem;
-  height: 2.1rem;
-  margin-inline-start: auto;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 1.25rem;
-  line-height: 1;
-  cursor: pointer;
-  opacity: 0.75;
-}
-.archive-dismiss:hover { opacity: 1; background: color-mix(in srgb, currentColor 10%, transparent); }
 .calc-arcade .archive-action { border-radius: 999px; font-weight: 800; }
 .calc-arcade .archive-action:not(.danger) {
   border-color: currentColor;

@@ -2,10 +2,9 @@
 import { computed, ref } from 'vue'
 import ArcadeLayer from './ArcadeLayer.vue'
 import BuffRichText from './BuffRichText.vue'
-import { splitBuffNoteParagraphs } from '@/utils/buffRichText'
 
 const props = defineProps<{ title: string; note: string }>()
-const paragraphs = computed(() => splitBuffNoteParagraphs(props.note))
+const paragraphs = computed(() => props.note.trim().split(/\n+|(?<=。)(?![」』】])/u).filter(Boolean))
 const reading = ref(false)
 </script>
 

@@ -14,34 +14,6 @@ export const CALCULATOR_LEGACY_STORAGE_KEYS = {
   customSkillGroups: 'zzz-hp-skill-groups-custom',
 } as const
 
-const LEGACY_AUTO_UPGRADE_KEY = 'zzz-hp-legacy-auto-upgraded'
-
-export interface LegacyAutoUpgradeState {
-  v6?: boolean
-  legacy?: boolean
-}
-
-/** 浏览器里哪类旧方案已经自动/手动迁入过新版库，避免每次加载重复合并。 */
-export function readLegacyAutoUpgradeState(): LegacyAutoUpgradeState {
-  try {
-    const raw = globalThis.localStorage?.getItem(LEGACY_AUTO_UPGRADE_KEY)
-    const parsed = raw ? JSON.parse(raw) : null
-    return parsed && typeof parsed === 'object' ? parsed as LegacyAutoUpgradeState : {}
-  } catch {
-    return {}
-  }
-}
-
-export function markLegacyAutoUpgradeDone(kind: keyof LegacyAutoUpgradeState) {
-  try {
-    if (!globalThis.localStorage) return
-    const next = { ...readLegacyAutoUpgradeState(), [kind]: true }
-    globalThis.localStorage.setItem(LEGACY_AUTO_UPGRADE_KEY, JSON.stringify(next))
-  } catch {
-    /* 存不下只影响下次是否再自动尝试，不影响本次结果 */
-  }
-}
-
 
 type ArchiveOptions = {
   factory?: IDBFactory
@@ -146,28 +118,6 @@ export function downloadArchiveJson(json: string, prefix: string) {
   }
 }
 
-/** 检测浏览器里是否还有旧版方案库或旧档原始数据（只读，不触发转换或清理）。 */
-export async function detectLegacyArchiveSources({
-  factory = globalThis.indexedDB,
-  getLegacyItem = readKey,
-}: Pick<ArchiveOptions, 'factory' | 'getLegacyItem'> = {}) {
-  const legacyKeys = Object.values(CALCULATOR_LEGACY_STORAGE_KEYS).filter(key => getLegacyItem(key) !== null)
-  let hasLegacyDb = false
-  let hasV6 = false
-  try {
-    const databases = await factory?.databases?.()
-    hasLegacyDb = Boolean(databases?.some(db => db.name === OLD_DATABASE))
-    hasV6 = Boolean(databases?.some(db => db.name === V6_DATABASE))
-  } catch {
-    /* 无法枚举时只按旧 storage 键判断 */
-  }
-  return {
-    hasV6,
-    hasLegacy: hasLegacyDb || legacyKeys.length > 0,
-    legacySource: [hasLegacyDb && OLD_DATABASE, ...legacyKeys].filter(Boolean).join('、'),
-  }
-}
-
 /** 仅供用户明确确认后调用。deleteDatabase 被阻塞时请求仍有效，不能当作失败重发。 */
 export async function clearConfirmedLegacyArchive({
   factory = globalThis.indexedDB,
@@ -216,21 +166,14 @@ export async function checkCalculatorStorage({
   storage = getDefaultCalculatorStorage(), factory = globalThis.indexedDB, getLegacyItem = readKey, readPresetSkills,
 }: ArchiveOptions & { readPresetSkills: () => Promise<Skill[]> }) {
   const copied = await storage.importedSkillCatalog()
-  const upgraded = readLegacyAutoUpgradeState()
   let notice = ''
   let legacySource = ''
-  let dismissible = true
   try {
     const db = await databaseInfo(factory)
     const keys = Object.values(CALCULATOR_LEGACY_STORAGE_KEYS).filter(key => getLegacyItem(key) !== null)
     if (db || keys.length) {
       legacySource = [db && (OLD_DATABASE + ' v' + db.version), ...keys].filter(Boolean).join('、')
-      if (upgraded.legacy) {
-        notice = '检测到旧版浏览器原件已转换迁移，原件仍保留在原位置。核对后可清理旧档。'
-      } else {
-        notice = `旧档${INCOMPATIBLE_SCHEME}。在「方案库 → 更多 → 旧版方案升级…」中可备份并升级旧版原件。`
-        dismissible = false
-      }
+      notice = `旧档${INCOMPATIBLE_SCHEME}。在「方案库 → 更多」中可取回旧版原件。`
     }
     if (!copied && (db || keys.length)) {
       const saved = db ? await readOriginalStores(factory, ['customSkills']) : null
@@ -245,22 +188,13 @@ export async function checkCalculatorStorage({
     }
   } catch (err) {
     notice = '旧档读取未完成，原件仍在原位置。' + String(err) + '。请在方案库取回原件或刷新重试。'
-    dismissible = false
   }
   try {
     if (typeof factory.databases === 'function' && (await factory.databases()).some(db => db.name === V6_DATABASE)) {
-      if (!upgraded.v6) {
-        const saved = await storage.readFullSnapshot().catch(() => null)
-        const hasSchemes = (saved?.schemeList.length ?? 0) > 0 || Object.keys(saved?.store.schemes ?? {}).length > 0
-        notice += hasSchemes
-          ? ' 检测到浏览器仍保留 v6 方案库原件；新版库已有方案，如需合并可在「方案库 → 更多 → 旧版方案升级…」处理。'
-          : ' 检测到 v6 方案库，可在「方案库 → 更多 → 旧版方案升级…」中升级。'
-        dismissible = false
-      }
+      notice += ' 检测到 v6 方案库，尚未自动读取或导入。可在「方案库 → 更多」取回原件并升级。'
     }
   } catch (error) {
-    notice += ' 无法确认 v6 方案库状态，请在「方案库 → 更多 → 旧版方案升级…」中重试。' + String(error)
-    dismissible = false
+    notice += ' 无法确认 v6 方案库状态，请在「方案库 → 更多」重试取回。' + String(error)
   }
-  return { status: 'ready' as const, notice, legacySource, dismissible }
+  return { status: 'ready' as const, notice, legacySource }
 }

@@ -10,13 +10,13 @@ function setCount(event: Event) {
 </script>
 
 <template>
-  <span class="af-step" @click.stop>
+  <slot v-if="$slots.default" />
+  <span v-else class="af-step" @click.stop>
     <button type="button" :aria-label="'减少' + label + '次数'" :disabled="!count" @click="emit('count', count - 1)">−</button>
     <input class="sf-count" type="number" min="0" :value="count" :aria-label="label + '次数'"
       @change="setCount" @keydown.enter="($event.target as HTMLInputElement).blur()" />
     <button type="button" :aria-label="'增加' + label + '次数'" @click="emit('count', count + 1)">+</button>
   </span>
-  <slot />
   <button type="button" class="af-phase" :aria-label="label + '失衡'" :aria-pressed="!!stagger"
     @click.stop="emit('stagger', !stagger)">
     <i aria-hidden="true" />{{ stagger ? '失衡' : '常态' }}

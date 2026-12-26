@@ -5,7 +5,7 @@ import type { SlotPanelPreview } from './TeamSlotSwitcher.vue'
 import type { AgentBuffDoc } from '@/types/calculator'
 import type { AgentPanelSourceKind } from '@/types/damageCalcHistory'
 import { AGENT_PANEL_SOURCE_LABELS } from '@/utils/agentPanelSources'
-import { EXTERNAL_PREVIEW_FIELDS, FINAL_PREVIEW_FIELDS, SHARPEN_PREVIEW_FIELD, externalPreviewFields, formatStat } from '@/utils/teamPanelPreview'
+import { EXTERNAL_PREVIEW_FIELDS, FINAL_PREVIEW_FIELDS, formatStat } from '@/utils/teamPanelPreview'
 import { resourceRecoveryRows } from '@/utils/calculatorUi'
 
 const props = defineProps<{
@@ -27,19 +27,13 @@ const columns = computed(() => {
   }))
 })
 const rows = computed(() => {
-  const fields = props.subject !== 'all'
-    ? FINAL_PREVIEW_FIELDS
-    : scope.value === 'external'
-      ? (props.members.some((member) => member?.profession === '锋御')
-          ? [...EXTERNAL_PREVIEW_FIELDS, SHARPEN_PREVIEW_FIELD]
-          : EXTERNAL_PREVIEW_FIELDS)
-      : FINAL_PREVIEW_FIELDS
+  const fields = scope.value === 'external' && props.subject === 'all' ? EXTERNAL_PREVIEW_FIELDS : FINAL_PREVIEW_FIELDS
   const sharp = (i: number) => props.members[i]?.profession === '锋御'
   return fields.filter(f => f.key !== 'sharpenCritDmgBonus' || columns.value.some(c => sharp(c.index)))
     .map(field => ({ label: field.label, cells: columns.value.map(({ index, key }) => {
       const panel = props.previews[index]?.[key]
       if (!panel || !props.members[index] || (field.key === 'sharpenCritDmgBonus' && !sharp(index))) return '—'
-      if (key === 'external' && !externalPreviewFields(props.members[index]?.profession).some((item) => item.key === field.key)) return '—'
+      if (key === 'external' && !EXTERNAL_PREVIEW_FIELDS.includes(field)) return '—'
       return formatStat(field.key, panel[field.key])
     }) }))
 })

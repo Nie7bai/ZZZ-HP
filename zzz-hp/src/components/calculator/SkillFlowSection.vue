@@ -89,7 +89,7 @@ import {
 } from '@/utils/skillTalentLevels'
 
 import { teamSlotDisplayLabel } from '@/utils/teamSlotLabel'
-import { formatStat as formatPanelStat, withBaseSharpenForDisplay } from '@/utils/teamPanelPreview'
+import { formatStat as formatPanelStat } from '@/utils/teamPanelPreview'
 import type { PanelStats } from '@/types/calculatorPanel'
 import type { AgentPanelSourceKind } from '@/types/damageCalcHistory'
 import { AGENT_PANEL_SOURCE_LABELS, AGENT_PANEL_SOURCE_ORDER } from '@/utils/agentPanelSources'
@@ -440,22 +440,14 @@ watch(
 
 const currentSlot = computed(() => slots.value[activeSlotIndex.value] ?? { prepared: [], flow: [] })
 const {
-  sequence, ordinals, visibleBefore, isCollapsed, toggleCollapsed, clearCollapsed, isEntryHidden,
-  addBlank, editBlank, removeBlank, removeEntry: removeFlow, moveRow: reorderFlowToIndex,
+  sequence, ordinals, addBlank, editBlank, removeBlank, removeEntry: removeFlow, moveRow: reorderFlowToIndex,
   groups, occupiedRowIds, picked, pick, clearSelection, groupSelection, leaveGroup, dissolveGroup, moveGroup, groupNotice,
 } = useFlowSequence(() => currentSlot.value.flow, activeSlotIndex, blankRows, () => !!props.workspace,
   () => slots.value.flatMap(slot => slot.flow))
 
 const currentAgentId = computed(() => props.teamSlots[activeSlotIndex.value]?.agentId ?? '')
 watch([activeSlotIndex, currentAgentId, () => props.flowGeneration, () => props.flowArchive, modalTab, () => props.workspace?.section],
-  () => { clearSelection(); clearCollapsed(); onFlowDragEnd() })
-
-function seamHidden(index: number) {
-  const row = sequence.value[index]
-  const groupId = row?.entry?.editorGroupId
-  if (!groupId || !isCollapsed(groupId)) return false
-  return groups.value.get(groupId)?.members[0]?.id !== row.entry?.id
-}
+  () => { clearSelection(); onFlowDragEnd() })
 
 function needsAgents(row: FlowEntry) {
   const skill = flowSkill(row)
@@ -1187,7 +1179,7 @@ async function insertPreset() {
 
 function updateFlow(entryId: string, patch: Partial<FlowEntry>) {
   const entry = getActiveSlot()?.flow.find((item) => item.id === entryId)
-  if (!entry) return
+  if (!entry || (entry.editorGroupId && patch.count !== undefined)) return
   if (patch.count !== undefined) groupNotice.value = ''
   Object.assign(entry, patch)
 }
@@ -1236,7 +1228,7 @@ function nearestSeamIndexInList(
     const dist = Math.abs(clientY - (rect.top + rect.bottom) / 2)
     if (dist < bestDist) {
       bestDist = dist
-      best = seam.dataset.seam == null ? i : Number(seam.dataset.seam)
+      best = i
     }
   }
   return best
@@ -1777,15 +1769,6 @@ const FINAL_EXTRA_PREVIEW_FIELDS: { key: keyof PanelStats; label: string }[] = [
   { key: 'turbulenceDmgBonus', label: '乱流增伤%' },
 ]
 
-/** 局外展示字段：通用 12 项 + 锋御初始锐爆伤害 */
-const showcaseExternalFields = computed(() => {
-  const slot = props.teamSlots[activeSlotIndex.value]
-  const agent = slot?.agentId ? props.agents.find((item) => item.id === slot.agentId) : undefined
-  return agent?.profession === '锋御'
-    ? [...EXTERNAL_PREVIEW_FIELDS, FINAL_EXTRA_PREVIEW_FIELDS[0]!]
-    : EXTERNAL_PREVIEW_FIELDS
-})
-
 /** 局内展示字段：通用 12 项 + （锋御加锐爆）+ 异常系 5 项（同顶部「局内面板」） */
 const showcaseFinalFields = computed(() => {
   const slot = props.teamSlots[activeSlotIndex.value]
@@ -1821,20 +1804,10 @@ const showcaseUnavailableReason = computed<string | null>(() => {
 /** 当前展示的对象：局外 + 局内（②③ 有签名判定；config 就是顶部卡片同源数据） */
 const showcasePanel = computed<{ external: PanelStats; final: PanelStats | null } | null>(() => {
   const mode = showcaseMode.value
-  const raw = mode === 'config'
-    ? (props.configPanelPreview ?? null)
-    : (() => {
-        const option = showcaseDisplayOption.value
-        if (!option || showcaseUnavailableReason.value) return null
-        return { external: option.mainExternal, final: option.finalPanel }
-      })()
-  if (!raw) return null
-  return {
-    ...raw,
-    external: withBaseSharpenForDisplay(
-      raw.external, currentAgent.value?.profession, currentAgent.value?.basePanel.sharpenCritDmgBonus,
-    ),
-  }
+  if (mode === 'config') return props.configPanelPreview ?? null
+  const option = showcaseDisplayOption.value
+  if (!option || showcaseUnavailableReason.value) return null
+  return { external: option.mainExternal, final: option.finalPanel }
 })
 
 const showcaseTitle = computed(() => {
@@ -1859,9 +1832,7 @@ watch([flowListEl, flowRows, flowFocused, () => currentSlot.value.flow.length > 
     flowCapacity.value = 0
     if (!list || props.workspace?.section !== 'flow' || typeof ResizeObserver === 'undefined') return
     const measure = () => {
-      // 折叠组内的行仍在 DOM 中但不可见，量行高要跳过它们
-      const height = Array.from(list.querySelectorAll<HTMLElement>('[data-row="flow"],[data-row="blank"]'))
-        .find((row) => row.getBoundingClientRect().height > 0)?.getBoundingClientRect().height
+      const height = list.querySelector('[data-row="flow"],[data-row="blank"]')?.getBoundingClientRect().height
       flowCapacity.value = height ? Math.floor((list.clientHeight + 0.5) / height) : 0
     }
     const observer = new ResizeObserver(measure)
@@ -2078,7 +2049,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
           <p class="sf-panel-showcase-sub">局外面板</p>
           <dl class="sf-panel-showcase-grid">
             <div
-              v-for="field in showcaseExternalFields"
+              v-for="field in EXTERNAL_PREVIEW_FIELDS"
               :key="`ext-${field.key}`"
               class="sf-panel-showcase-item"
             >
@@ -2588,7 +2559,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
                   @click="groupSelection()">勾选成组{{ picked.size ? ' (' + picked.size + ')' : '' }}</button>
                 <button v-if="picked.size" type="button" @click="clearSelection">取消勾选</button>
                 <span v-if="groupNotice" role="alert">{{ groupNotice }}</span>
-                <span v-else>勾选出招新建或加入已有组，各行次数与设置保留。拖动组号移动整组。</span>
+                <span v-else>勾选单次出招，新建或加入已有组。拖动组号移动整组。</span>
               </div>
               </div>
               <ul
@@ -2599,17 +2570,14 @@ function scrollToAppend(list: 'flow' | 'prep') {
               >
                 <template v-for="({ id, entry, blank, ordinal }, index) in sequence" :key="id">
                   <li
-                    v-if="!seamHidden(index)"
                     class="sf-insert-slot"
                     :class="{ 'is-active': flowInsertIndex === index }"
-                    :data-seam="index"
                     aria-hidden="true"
                   />
                   <FlowEditorGroupBar
                     v-if="entry?.editorGroupId && groups.get(entry.editorGroupId)?.members[0]?.id === id"
-                    :group="groups.get(entry.editorGroupId)!" :data-before="visibleBefore(index)" :agents="teamAgentOptions" :needs-agents="needsAgents"
-                    :has-selection="!!picked.size" :collapsed="isCollapsed(entry.editorGroupId)"
-                    @edit="editMembers" @append="groupSelection(entry.editorGroupId)" @toggle="toggleCollapsed(entry.editorGroupId)"
+                    :group="groups.get(entry.editorGroupId)!" :data-before="index" :agents="teamAgentOptions" :needs-agents="needsAgents"
+                    :has-selection="!!picked.size" @edit="editMembers" @append="groupSelection(entry.editorGroupId)"
                     @dissolve="dissolveGroup(entry.editorGroupId)" @position="chooseGroupPosition(entry.editorGroupId)"
                     @drag="onFlowDragStart(entry.editorGroupId, $event, 'group')" @end="onFlowDragEnd"
                   />
@@ -2618,8 +2586,6 @@ function scrollToAppend(list: 'flow' | 'prep') {
                     @position="choosePosition(id, blank.note || '空白行', 'flow')" @remove="removeBlank(id)"
                     @dragstart="onFlowDragStart(id, $event)" @dragend="onFlowDragEnd" />
                   <SkillFlowCard v-else-if="entry"
-                    v-show="!isEntryHidden(entry)"
-                    :data-seq="index"
                     v-bind="{ ...flowCardBindings(flowSkill(entry)?.id ?? '', id), ...flowDamageDisplay(entry) }"
                     :index="ordinal"
                     :name="flowSkillName(entry)"
@@ -2658,7 +2624,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
                         @change="pick(id, ($event.target as HTMLInputElement).checked)" />
                     </template>
                     <template v-else #group>
-                      <button type="button" class="flow-group-leave" title="点击撤出组并保留出招"
+                      <button type="button" class="flow-group-leave" title="本行固定 1 次，点击撤出组并保留出招"
                         :aria-label="'第 ' + ordinal + ' 招撤出组 ' + groups.get(entry.editorGroupId)?.number"
                         @click="leaveGroup(id)">组{{ groups.get(entry.editorGroupId)?.number }} · 撤出</button>
                     </template>
@@ -2707,7 +2673,6 @@ function scrollToAppend(list: 'flow' | 'prep') {
                   v-if="sequence.length"
                   class="sf-insert-slot"
                   :class="{ 'is-active': flowInsertIndex === sequence.length }"
-                  :data-seam="sequence.length"
                   aria-hidden="true"
                 />
                 <li v-if="!sequence.length" class="list-empty">

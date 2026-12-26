@@ -43,7 +43,6 @@
     "test:disorder-radiance-crit": "npx vite-node scripts/test-disorder-radiance-crit.mjs",
     "test:formula-align": "npx vite-node scripts/test-formula-align-compare.mjs",
     "test:sharpen-crit": "npx vite-node scripts/test-sharpen-crit.mjs",
-    "test:fengyu-sharpen-panel": "npx vite-node scripts/test-fengyu-sharpen-panel.mjs",
     "test:skill-talent-levels": "npx vite-node scripts/test-skill-talent-levels.mjs",
     "test:skill-clone-growth": "npx vite-node scripts/test-skill-clone-growth.mjs",
     "test:skill-clone-growth-admin": "npx vite-node scripts/test-skill-clone-growth-admin.mjs",

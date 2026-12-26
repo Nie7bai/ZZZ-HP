@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import ArcadeIcon from './ArcadeIcon.vue'
+import ArcadeBuffNote from './ArcadeBuffNote.vue'
 import ArcadeLayer from './ArcadeLayer.vue'
-import BuffNoteParagraphs from './BuffNoteParagraphs.vue'
 import CalculatorAvatar from './CalculatorAvatar.vue'
 import InfoTip from '@/components/common/InfoTip.vue'
 import NumberStepper from '@/components/common/NumberStepper.vue'
@@ -407,16 +407,15 @@ function resize(e: PointerEvent) {
     <div v-if="tip" class="bt-tip" :class="{ 'bt-cell-tip': tip.cell }"
       @mouseenter="keepTip" @mouseleave="hideTip"
       :style="{ left: tip.x + 'px', top: tip.top + 'px', maxHeight: tip.maxHeight + 'px', transform: tip.above ? 'translateY(-100%)' : undefined }">
-      <b>{{ tip.title }}</b><p v-for="(line,i) in tip.lines" :key="i"><BuffNoteParagraphs :text="line" /></p>
+      <b>{{ tip.title }}</b><p v-for="(line,i) in tip.lines" :key="i">{{ line }}</p>
     </div>
     <ArcadeLayer v-if="dialog && column" open kind="sheet" class="bt-settings" icon="buff"
       :title="dialog === 'locked' ? lock : dialog === 'number' ? '调整' + tuning?.label : '整条设置'" @close="dialog = null">
       <h4>{{ fullHeading(column) }}</h4>
       <p v-if="dialog !== 'locked' && missingStacks">部分出招参数未确定，调层时将跳过。</p>
-      <p v-for="(detail, i) in column.details?.flatMap(effectLines)" :key="i"><BuffNoteParagraphs :text="detail" /></p>
-      <div v-if="column.note" class="bt-note">
-        <BuffNoteParagraphs :text="column.note" />
-      </div>
+      <p v-for="(detail, i) in column.details?.flatMap(effectLines)" :key="i">{{ detail }}</p>
+      <ArcadeBuffNote v-if="column.note && column.note.length > 80" :title="fullHeading(column)" :note="column.note" />
+      <p v-else-if="column.note" class="bt-note">{{ column.note }}</p>
       <p v-if="dialog === 'locked'">{{ lock === '方案未启用' ? (isField ? '场地效果取决于当前目标和队伍条件。' : '先在方案默认中启用此项。') : '此步的参与角色不适用这项增益。' }}</p>
       <template v-if="dialog === 'number' && tuning">
         <label>{{ range ? pad(start) + ' 至 ' + pad(end) : '全流程' }} · {{ tuning.label }}
@@ -442,9 +441,3 @@ function resize(e: PointerEvent) {
     </ArcadeLayer>
   </section>
 </template>
-
-<style scoped>
-.bt-note :deep(.buff-note-paragraphs) {
-  display: block;
-}
-</style>

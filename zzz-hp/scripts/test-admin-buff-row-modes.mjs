@@ -375,8 +375,7 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
     const Picker = await compile('calculator/BuffEffectPickerModal', {
       '@/components/common/InfoTip.vue': empty, './ArcadeLayer.vue': empty, './ArcadeBuffNote.vue': empty,
       './ArcadeIcon.vue': empty, '@/components/calculator/CalculatorAvatar.vue': empty,
-      '@/components/calculator/BuffRichText.vue': empty, '@/components/calculator/BuffNoteParagraphs.vue': empty,
-      '@/components/common/NumberStepper.vue': empty,
+      '@/components/calculator/BuffRichText.vue': empty, '@/components/common/NumberStepper.vue': empty,
     })
     const { createEmptyMultiSlotBuffSelection } = await import('../src/utils/panelBuffCalc.ts')
     const teamSlots = [{ agentId: 'a' }, { agentId: 'b' }, {}]

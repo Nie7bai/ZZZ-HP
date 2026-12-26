@@ -15,31 +15,6 @@ const previous = globalThis.indexedDB
 globalThis.indexedDB = factory
 let view
 try {
-  {
-    let dismissed = 0
-    view = await mountCalculatorComponent('LegacyArchiveNotice', {
-      notice: '已自动升级 v6 方案库：处理 10 份方案。',
-      source: '',
-      dismissible: true,
-      onDismiss: () => { dismissed++ },
-    })
-    const close = view.one('[aria-label="关闭提示"]')
-    assert.ok(close, '无问题提示应可关闭')
-    close.click()
-    await view.settle()
-    assert.equal(dismissed, 1)
-    view.unmount()
-    view = undefined
-    view = await mountCalculatorComponent('LegacyArchiveNotice', {
-      notice: '旧档不兼容',
-      source: '',
-      dismissible: false,
-    })
-    assert.equal(view.one('[aria-label="关闭提示"]'), null, '问题提示不应出现关闭按钮')
-    view.unmount()
-    view = undefined
-    console.log('PASS 提示关闭按钮按可关闭状态显示')
-  }
   const db = await requestResult(factory.open(legacy, 7))
   for (const key of keys) localStorage.setItem(key, '[]')
   localStorage.setItem('zzz-hp-calculator-theme', 'light')

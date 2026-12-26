@@ -110,7 +110,6 @@ function mapBossRow(row) {
     weakness_set_id: row.weakness_set_id ? String(row.weakness_set_id) : null,
     /** 得分机制套（怪物库多套）：期数行绑定哪一套，随赛季快照往返 */
     scoring_note_set_id: row.scoring_note_set_id ? String(row.scoring_note_set_id) : null,
-    scoring_note: row.scoring_note ?? null,
     mode: row.mode === 'defense' || row.mode === 'deduction' || row.mode === 'crisis' ? row.mode : null,
   }
 }
@@ -245,8 +244,7 @@ export async function exportSeasonSnapshot(scheme, variant = null) {
 
   const [bossRows] = await pool.query(
     `SELECT id, version, phase, boss_name, hp, hp_coeff_percent, defense, level, room,
-            weakness, resistance, resistance_high, boss_image, stagger_multiplier, stagger_time,
-            field_buff_set_id, weakness_set_id, scoring_note_set_id, scoring_note, mode
+            weakness, resistance, resistance_high, boss_image, stagger_multiplier, stagger_time, mode
      FROM boss
      WHERE ${bossScopeSql(mode)}
      ORDER BY CAST(REPLACE(version, '.', '') AS UNSIGNED) DESC,

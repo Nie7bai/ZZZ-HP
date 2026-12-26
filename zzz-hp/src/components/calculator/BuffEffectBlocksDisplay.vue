@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { BuffEffect, BuffEffectBlock } from '@/types/calculator'
 import BuffRichText from '@/components/calculator/BuffRichText.vue'
-import BuffNoteParagraphs from '@/components/calculator/BuffNoteParagraphs.vue'
 import { effectSummaryLabel } from '@/utils/buffEffect'
 import { computed } from 'vue'
 import { buffStatDisplayLabel } from '@/utils/buffStatZones'
@@ -90,7 +89,7 @@ function showBlockHead(block: BuffEffectBlock) {
           <template v-if="provider">{{ provider }} · </template>{{ blockTitle(block) }}
         </strong>
         <p v-if="block.note?.trim()" class="effect-block-note">
-          <BuffNoteParagraphs :text="block.note" />
+          <BuffRichText :text="block.note" />
         </p>
       </header>
       <ul v-if="!notesOnly" class="effect-block-list">
