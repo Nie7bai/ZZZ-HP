@@ -46,7 +46,7 @@ import {
   setAffixLibraryGroupExcluded,
   statKeyOfTarget,
 } from '../src/utils/affixLibrary.ts'
-import { affixRelativeWeights, computeAffixBenefitSeriesForTable, computeAffixBenefitTable } from '../src/utils/affixBenefitAnalysis.ts'
+import { affixRelativeWeights, computeAffixBenefitSeriesForTable, computeAffixBenefitTable, computeCurrentAffixBenefitSeriesForTable } from '../src/utils/affixBenefitAnalysis.ts'
 import {
   buildOptimalEvalContext,
   computeDiffAnalysis,
@@ -960,6 +960,40 @@ console.log('\n[10] 当前词条收益（与新增档收益可切换）')
     `${crit?.currentTotalDamageDelta} vs ${allCritRollsDelta}`,
   )
   check('当前词条收益率 > 0', crit != null && crit.currentPercentDelta > 0, String(crit?.currentPercentDelta))
+  const critRows = currentTable.rows.filter((row) => row.target === 'panel:critRate')
+  const critSeries = computeCurrentAffixBenefitSeriesForTable(
+    {
+      ctx,
+      baseCounts,
+      entries: library,
+      rollsPerStep: 1,
+      currentCounts: baseCounts,
+      currentMainStats: driveDiscMainStats,
+      maxCurveSeries: 10,
+    },
+    { rows: critRows },
+  ).find((series) => series.key === crit?.entryId)
+  check(
+    '当前词条曲线从 0 档画到当前 3 档（4 个点）',
+    critSeries?.cumulativePercent.length === 4,
+    String(critSeries?.cumulativePercent.length),
+  )
+  const zeroCritDamage = evaluateAffixCounts(ctx, { ...baseCounts, critRate: 0 }).grandTotal
+  const fullCritDamage = evaluateAffixCounts(ctx, baseCounts).grandTotal
+  check(
+    '当前词条曲线第 3 档累计 = 相对 0 档全投入的提升',
+    critSeries != null &&
+      Math.abs(critSeries.cumulativePercent[3] - ((fullCritDamage - zeroCritDamage) / zeroCritDamage) * 100) < 1e-4,
+    `${critSeries?.cumulativePercent[3]} vs ${((fullCritDamage - zeroCritDamage) / zeroCritDamage) * 100}`,
+  )
+  check(
+    '当前词条曲线逐档递增且边际收益为正',
+    critSeries != null &&
+      critSeries.cumulativePercent[0] === 0 &&
+      critSeries.cumulativePercent.every((value, index, arr) => index === 0 || value >= arr[index - 1]) &&
+      critSeries.marginalPercent.slice(1).every((value) => value > 0),
+    JSON.stringify(critSeries?.marginalPercent),
+  )
   const total = currentTable.currentTotal
   check('当前词条总档数只统计副词条（12 档，不含主属性）', total.rolls === 12, String(total.rolls))
   check('主属性项数另计（4/5/6 共 3 项）', total.mainStatCount === 3, String(total.mainStatCount))

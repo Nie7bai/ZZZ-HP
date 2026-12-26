@@ -280,6 +280,79 @@ export function computeAffixBenefitTable(input: AffixBenefitInput): AffixBenefit
 }
 
 /**
+ * 当前词条收益曲线：每条已投入词条从 0 档加到当前档数的累计 / 边际收益。
+ *
+ * 与新增词条曲线不同：面板已包含当前词条，第 0 档 = 移除该词条当前全部档数，
+ * 逐档加回到当前档数。每条曲线相对它自己的 0 档计算；档数不足最长的条目会
+ * 以平线补齐并标记 `cappedAt`（到此已无「当前档」可加）。
+ */
+export function computeCurrentAffixBenefitSeriesForTable(
+  input: AffixBenefitInput,
+  table: Pick<AffixBenefitTable, 'rows'>,
+): AffixBenefitSeries[] {
+  const { ctx, baseCounts, basePanelDeltas, baseExtraGains, entries } = input
+  const valuePerCount = affixValuePerCountFromEntries(entries)
+  const entryById = new Map(entries.map((entry) => [entry.id, entry]))
+  const maxCurveSeries = Math.max(1, Math.round(input.maxCurveSeries ?? 6))
+  const candidates = table.rows
+    .filter((row) => row.currentRolls > 0 && row.currentTotalDamageDelta > 0)
+    .sort((a, b) => b.currentTotalPercentDelta - a.currentTotalPercentDelta)
+    .slice(0, maxCurveSeries)
+  const raw: AffixBenefitSeries[] = []
+  for (const row of candidates) {
+    const entry = entryById.get(row.entryId)
+    if (!entry || isGainTarget(entry.target)) continue
+    const field = panelFieldOfTarget(entry.target) ?? statKeyOfTarget(entry.target)
+    if (!field) continue
+    const total = row.currentRolls
+    const steps = Math.max(1, Math.ceil(total))
+    const damageWithHeld = (held: number): number => {
+      const removal = total - held
+      const deltas: AffixDeltaMap = { ...(basePanelDeltas ?? {}) }
+      if (removal > 0) deltas[field] = (deltas[field] ?? 0) - removal * entry.perRoll
+      return metricOf(evaluateAffixCounts(ctx, baseCounts, deltas, valuePerCount, baseExtraGains))
+    }
+    const zeroDamage = damageWithHeld(0)
+    const cumulativePercent: number[] = [0]
+    const marginalPercent: number[] = [0]
+    let prevDamage = zeroDamage
+    for (let n = 1; n <= steps; n += 1) {
+      const damage = damageWithHeld(n >= total ? total : n)
+      cumulativePercent.push(zeroDamage > 0 ? ((damage - zeroDamage) / zeroDamage) * 100 : 0)
+      marginalPercent.push(prevDamage > 0 ? ((damage - prevDamage) / prevDamage) * 100 : 0)
+      prevDamage = damage
+    }
+    raw.push({
+      entryId: entry.id,
+      key: entry.id,
+      label: entry.label,
+      color: '',
+      cumulativePercent,
+      marginalPercent,
+      cappedAt: cumulativePercent.map(() => false),
+    })
+  }
+  const maxSteps = raw.reduce((max, series) => Math.max(max, series.cumulativePercent.length - 1), 0)
+  return raw.map((series, index) => {
+    const cumulativePercent = [...series.cumulativePercent]
+    const marginalPercent = [...series.marginalPercent]
+    const cappedAt = [...series.cappedAt]
+    while (cumulativePercent.length <= maxSteps) {
+      cumulativePercent.push(cumulativePercent[cumulativePercent.length - 1] ?? 0)
+      marginalPercent.push(0)
+      cappedAt.push(true)
+    }
+    return {
+      ...series,
+      color: CURVE_COLORS[index % CURVE_COLORS.length]!,
+      cumulativePercent,
+      marginalPercent,
+      cappedAt,
+    }
+  })
+}
+
+/**
  * 补算逐档收益曲线（`computeAffixBenefitTable({ includeSeries: false })` 之后调用）。
  *
  * 单独拆出来是为了让首屏只付「基线 + 逐条目 +1 档」的成本（约占 15%），

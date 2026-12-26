@@ -115,6 +115,7 @@ import { buildHitEvalFingerprint } from '@/utils/hitEvalCache'
 import {
   computeAffixBenefitSeriesForTable,
   computeAffixBenefitTable,
+  computeCurrentAffixBenefitSeriesForTable,
   type AffixBenefitRow,
   type AffixBenefitSeries,
   type AffixBenefitTable as AffixBenefitTableData,
@@ -2215,6 +2216,7 @@ const affixBenefitTable = ref<AffixBenefitTableData | null>(null)
 const affixBenefitSeries = ref<AffixBenefitSeries[] | null>(null)
 /** 上面这份曲线属于哪一组（曲线只做组内对比，换组要重算） */
 const affixBenefitSeriesGroup = ref('')
+const affixBenefitSeriesKind = ref<'new' | 'current'>('new')
 /** 上面这份曲线是按几档算的（档数变了要重算） */
 const affixBenefitSeriesRolls = ref(0)
 /** 曲线补算中（首屏不算曲线，切到「收益曲线」时才补） */
@@ -2661,10 +2663,13 @@ function ensureAffixBenefitSeries() {
     affixAllocCurveGroup.value = groups.includes(topGroup) ? topGroup : groups[0]!
   }
   const group = affixAllocCurveGroup.value
+  const kind = affixBenefitMode.value
+  const targetRolls = kind === 'current' ? affixCurrentCurveMaxRolls.value : affixAllocCurveMaxRolls.value
   if (
     affixBenefitSeries.value &&
     affixBenefitSeriesGroup.value === group &&
-    affixBenefitSeriesRolls.value === affixAllocCurveMaxRolls.value
+    affixBenefitSeriesKind.value === kind &&
+    affixBenefitSeriesRolls.value === targetRolls
   ) {
     return
   }
@@ -2673,21 +2678,28 @@ function ensureAffixBenefitSeries() {
     baseCounts: affixAllocBaseCounts.value,
     entries: affixLibraryEntries.value,
     rollsPerStep: affixBenefitStep.value,
-    maxCurveRolls: affixAllocCurveMaxRolls.value,
+    maxCurveRolls: targetRolls,
   }
   affixBenefitSeriesLoading.value = true
   // 换组先把上一组的线清掉：留着的话新组的标题下画的是旧组的曲线
   affixBenefitSeries.value = null
   globalThis.setTimeout(() => {
+    const currentTarget = affixBenefitMode.value === 'current'
+      ? affixCurrentCurveMaxRolls.value
+      : affixAllocCurveMaxRolls.value
+    const stale = affixBenefitMode.value !== kind || affixAllocCurveGroup.value !== group || currentTarget !== targetRolls
     try {
-      affixBenefitSeries.value = computeAffixBenefitSeriesForTable(input, {
-        baselineDamage: table.baselineDamage,
-        rows: affixCurveRowsOfGroup(group),
-      })
+      if (stale) return
+      const rows = affixCurveRowsOfGroup(group)
+      affixBenefitSeries.value = kind === 'current'
+        ? computeCurrentAffixBenefitSeriesForTable(input, { rows })
+        : computeAffixBenefitSeriesForTable(input, { baselineDamage: table.baselineDamage, rows })
+      affixBenefitSeriesKind.value = kind
       affixBenefitSeriesGroup.value = group
-      affixBenefitSeriesRolls.value = affixAllocCurveMaxRolls.value
+      affixBenefitSeriesRolls.value = targetRolls
     } finally {
       affixBenefitSeriesLoading.value = false
+      if (stale) ensureAffixBenefitSeries()
     }
   }, 0)
 }
@@ -2812,6 +2824,25 @@ const affixAllocCurveGroup = ref('')
 /** 曲线数据按需补算：未算过时为 null，模板据此显示「正在准备曲线」而不是空图 */
 const affixAllocCurveData = computed(() => affixBenefitSeries.value)
 
+/** 当前词条曲线的最大档数（取当前已投入档数的最大值） */
+const affixCurrentCurveMaxRolls = computed(() => {
+  let max = 1
+  for (const row of affixBenefitTable.value?.rows ?? []) {
+    if (row.currentRolls > 0) max = Math.max(max, Math.ceil(row.currentRolls))
+  }
+  return max
+})
+
+/** 曲线档数模型：当前词条曲线固定画到当前最大档数，新增词条曲线沿用 10/20/50 选择 */
+const affixCurveMaxRollsModel = computed({
+  get: () => affixBenefitMode.value === 'current'
+    ? affixCurrentCurveMaxRolls.value
+    : affixAllocCurveMaxRolls.value,
+  set: (value: number) => {
+    if (affixBenefitMode.value !== 'current') affixAllocCurveMaxRolls.value = value
+  },
+})
+
 /** 条目 id → 组名（收益表的行只有 id，组名得回词条库查） */
 const affixGroupByEntryId = computed(() => {
   const map = new Map<string, string>()
@@ -2859,7 +2890,15 @@ watch(
 
 // 词条收益页签切到「收益曲线」时也按需补算（与求解结果里的曲线共用同一份数据与分组）
 watch(
-  [analysisTab, affixBenefitView, affixBenefitTable, affixAllocCurveGroup, affixAllocCurveMaxRolls],
+  [
+    analysisTab,
+    affixBenefitView,
+    affixBenefitMode,
+    affixBenefitTable,
+    affixAllocCurveGroup,
+    affixAllocCurveMaxRolls,
+    affixCurrentCurveMaxRolls,
+  ],
   () => {
     if (analysisTab.value !== 'benefits' || affixBenefitView.value !== 'curve') return
     ensureAffixBenefitSeries()
@@ -3543,6 +3582,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               <InfoTip label="词条收益说明" :items="[
                 analysisTabs[0].hint,
                 '当前词条收益按词条导入的当前档数，可切换「当前词条单独收益」（每条最后一档的单独收益）与「当前词条总收益」（该词条当前全部档数的合计）；表格上方另列全部当前词条的合计总收益。',
+                '收益曲线按分组查看：新增词条收益显示在当前面板上继续追加档数的逐档曲线；当前词条收益显示每类词条从 0 档加到当前档的曲线（相对该类词条 0 档）。',
                 '同效果条目合并显示，不影响计算。筛选后，权重以当前可见的最高正收益为 1.000。',
                 '拖动表头分隔线调整列宽，双击恢复单列宽度。',
               ]" />
@@ -3567,7 +3607,38 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     当前词条收益
                   </button>
                 </div>
-                <template v-if="affixBenefitMode === 'current'">
+                <span class="benefit-step-divider" aria-hidden="true" />
+                <div class="benefit-mode-switch" role="group" aria-label="词条收益视图">
+                  <button
+                    type="button"
+                    :aria-pressed="affixBenefitView === 'table'"
+                    @click="affixBenefitView = 'table'"
+                  >
+                    收益表
+                  </button>
+                  <button
+                    type="button"
+                    :aria-pressed="affixBenefitView === 'curve'"
+                    @click="affixBenefitView = 'curve'"
+                  >
+                    收益曲线
+                  </button>
+                </div>
+                <template v-if="affixBenefitMode === 'new' && affixBenefitView === 'table'">
+                  <span class="benefit-step-divider" aria-hidden="true" />
+                  <span v-if="!workspace" class="ctl-label">收益评估档位</span>
+                  <button
+                    v-for="step in [1, 4, 6, 10]"
+                    :key="`step-${step}`"
+                    type="button"
+                    class="chip"
+                    :class="{ active: affixBenefitStep === step }" :aria-pressed="affixBenefitStep === step"
+                    @click="setAffixBenefitStep(step)"
+                    >
+                    +{{ step }} 档
+                  </button>
+                </template>
+                <template v-if="affixBenefitMode === 'current' && affixBenefitView === 'table'">
                   <span class="benefit-step-divider" aria-hidden="true" />
                   <div class="benefit-mode-switch" role="group" aria-label="当前词条收益口径">
                     <button
@@ -3586,37 +3657,6 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     </button>
                   </div>
                 </template>
-                <template v-if="affixBenefitMode === 'new'">
-                  <span class="benefit-step-divider" aria-hidden="true" />
-                  <span v-if="!workspace" class="ctl-label">收益评估档位</span>
-                  <button
-                    v-for="step in [1, 4, 6, 10]"
-                    :key="`step-${step}`"
-                    type="button"
-                    class="chip"
-                    :class="{ active: affixBenefitStep === step }" :aria-pressed="affixBenefitStep === step"
-                    @click="setAffixBenefitStep(step)"
-                    >
-                    +{{ step }} 档
-                  </button>
-                </template>
-                <span class="benefit-step-divider" aria-hidden="true" />
-                <div class="benefit-mode-switch" role="group" aria-label="词条收益视图">
-                  <button
-                    type="button"
-                    :aria-pressed="affixBenefitView === 'table'"
-                    @click="affixBenefitView = 'table'"
-                  >
-                    收益表
-                  </button>
-                  <button
-                    type="button"
-                    :aria-pressed="affixBenefitView === 'curve'"
-                    @click="affixBenefitView = 'curve'"
-                  >
-                    收益曲线
-                  </button>
-                </div>
                 <span v-if="!workspace" class="ctl-spacer" />
                 <button v-if="!workspace" type="button" class="ghost-btn" @click="runAffixBenefitOnly">重新计算收益</button>
               </div>
@@ -3648,14 +3688,20 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 <BenefitCurvePanel
                   v-model:mode="affixAllocCurveMode"
                   v-model:group="affixAllocCurveGroup"
-                  v-model:max-added="affixAllocCurveMaxRolls"
+                  v-model:max-added="affixCurveMaxRollsModel"
+                  :show-max-added-options="affixBenefitMode !== 'current'"
+                  :tip-label="affixBenefitMode === 'current' ? '累计' : '新增'"
                   :series="affixAllocCurveData"
                   :groups="affixAllocCurveGroups"
                   title="收益曲线"
-                  hint="在当前面板上继续追加该词条的逐档收益"
+                  :hint="affixBenefitMode === 'current'
+                    ? '每类词条从 0 档加到当前档的收益曲线（相对该类词条 0 档）'
+                    : '在当前面板上继续追加该词条的逐档收益'"
                 />
                 <p v-if="!affixAllocCurveData.length" class="hint">
-                  本组没有正收益条目（0 收益与负收益不画）；换一组看看。
+                  {{ affixBenefitMode === 'current'
+                    ? '当前词条里没有可绘制的正收益条目（需要词条导入面板）。'
+                    : '本组没有正收益条目（0 收益与负收益不画）；换一组看看。' }}
                 </p>
               </template>
               <p v-else-if="affixBenefitLoading || affixBenefitSeriesLoading" class="hint">
@@ -6999,6 +7045,7 @@ th {
 
 .benefit-curve-view {
   margin-top: 0.35rem;
+  padding: 0.7rem 0.85rem 0.9rem;
 }
 
 .benefit-mode-switch {

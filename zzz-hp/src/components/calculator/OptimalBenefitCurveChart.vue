@@ -10,8 +10,10 @@ const props = withDefaults(
     height?: number
     /** 框选模式（2026-09-18）：true 时关掉悬停十字线，改为拖拽选区缩放 */
     selectMode?: boolean
+    /** 悬停提示前缀（默认「新增」，当前词条曲线传「累计」） */
+    tipLabel?: string
   }>(),
-  { maxAdded: 10, height: 240, selectMode: false },
+  { maxAdded: 10, height: 240, selectMode: false, tipLabel: '新增' },
 )
 
 const padding = { top: 16, right: 16, bottom: 32, left: 48 }
@@ -327,7 +329,7 @@ function formatTipPrimary(row: { value: number; marginal: number; capped: boolea
     </svg>
     <div v-if="hasSelection" class="select-rect" :style="selectRectStyle" />
     <div v-if="hoverN != null && !selectMode" class="line-tip" :style="tipStyle">
-      <p class="line-tip__label">新增 {{ hoverN }} 词条</p>
+      <p class="line-tip__label">{{ tipLabel }} {{ hoverN }} 词条</p>
       <p v-for="row in hoverTipRows" :key="row.key" class="line-tip__row">
         <i :style="{ background: row.color }" />
         {{ row.label }}：<strong>{{ formatTipPrimary(row) }}</strong>

@@ -20,8 +20,12 @@ withDefaults(
     groups?: string[]
     /** 工具条行首标题（2026-10-01 用户口径：「收益曲线」做成标题式，放在「累计提升/边际收益」左边） */
     title?: string
+    /** 是否显示 10 / 20 / 50 档数选择（当前词条曲线由各词条当前档数决定，不提供选择） */
+    showMaxAddedOptions?: boolean
+    /** 悬停提示里的前缀（新增词条用「新增」，当前词条曲线用「累计」） */
+    tipLabel?: string
   }>(),
-  { hint: '', groups: () => [], title: '' },
+  { hint: '', groups: () => [], title: '', showMaxAddedOptions: true, tipLabel: '新增' },
 )
 
 const mode = defineModel<'cumulative' | 'marginal'>('mode', { default: 'cumulative' })
@@ -52,18 +56,20 @@ const group = defineModel<string>('group', { default: '' })
     >
       边际收益
     </button>
-    <span class="group-label">档数</span>
-    <button
-      v-for="n in [10, 20, 50]"
-      :key="`rolls-${n}`"
-      type="button"
-      class="chip"
-      :class="{ active: maxAdded === n }"
-      :title="`曲线最多画到第 ${n} 档`"
-      @click="maxAdded = n"
-    >
-      {{ n }}
-    </button>
+    <template v-if="showMaxAddedOptions">
+      <span class="group-label">档数</span>
+      <button
+        v-for="n in [10, 20, 50]"
+        :key="`rolls-${n}`"
+        type="button"
+        class="chip"
+        :class="{ active: maxAdded === n }"
+        :title="`曲线最多画到第 ${n} 档`"
+        @click="maxAdded = n"
+      >
+        {{ n }}
+      </button>
+    </template>
     <button
       type="button"
       class="chip"
@@ -98,6 +104,7 @@ const group = defineModel<string>('group', { default: '' })
     :mode="mode"
     :max-added="maxAdded"
     :select-mode="selectMode"
+    :tip-label="tipLabel"
   />
 </template>
 
