@@ -260,7 +260,7 @@ async function checkRealPageRouting(mode='ordinary') {
     for(let i=0;i<f.teamSlots.length;i++)Object.assign(mounted.vm.teamSlots[i],f.teamSlots[i])
     mounted.vm.extraGains=f.extraGains
     Object.assign(mounted.vm.slotPanels,Object.fromEntries(Object.entries(f.panels).map(([id,panel])=>[id,{active:'imported',importedPanel:panel}])))
-    mounted.vm.schemeSlots=[{prepared:[{id:'prepared',skillId:f.skill.id,skillSource:'custom',anomalyPowerAgentId:'power',triggerAgentId:'owner'}],flow:[{id:'page-event',ownerAgentId:'owner',preparedId:'prepared',count:1,staggerPhase:'stagger',critMode:'expected'}]}]
+    mounted.vm.schemeSlots=[{prepared:[{id:'prepared',skillId:f.skill.id,skillSource:'custom',anomalyPowerAgentId:'power',triggerAgentId:'owner'}],flow:[{id:'page-event',ownerAgentId:'owner',skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner',count:1,staggerPhase:'stagger',critMode:'expected'}]}]
     await nextTick()
     equal(mounted.vm.hits.length,1,'real page resolves the prepared/flow event')
     const allocation=generatedCandidate(f),sweep=generatedCandidate(f,3000),attached=allocation.result.extraGains
@@ -319,21 +319,16 @@ async function checkRealPageRouting(mode='ordinary') {
     equal(vm.fingerprintComparisonInputs([id],0),fingerprint)
     equal(vm.skillFlowPageSignature,signature)
     deepEqual(optimizer.resolve(),before)
-    const retained={id:'legacy',skillGroupId:'unused',memberAgents:[{skillId:'private'}]}
-    vm.flowArchive.variants.find(flow=>flow.id===id).slots[0].prepared=[retained]
-    const {flowArchiveForStorage}=await import('../src/utils/skillFlowVariants.ts')
     vm.schemeSlots=[{prepared:vm.schemeSlots[0].prepared,
       flow:[{...source,id:'prepared',count:2,editorGroupId:undefined}]}]
     await nextTick()
-    const stored=flowArchiveForStorage(vm.flowArchive,vm.flowPreparation)
-    deepEqual(stored.variants.find(flow=>flow.id===id).slots[0].prepared.at(-1),retained)
+    equal('prepared' in vm.flowArchive.variants.find(flow=>flow.id===id).slots[0], false)
     const hit=vm.hits[0]
     equal(hit.id,'prepared')
     ok(vm.previewResults.map.prepared>0)
     ok(vm.flowCalculationRuntime.getHitNumbers(hit).total>vm.previewResults.map.prepared)
-    for (const [preparedId,reason] of [['missing-prepared',/准备项.*missing-prepared.*不存在/],['missing-skill',/缺少可用招式 absent/]]) {
-      vm.schemeSlots=[{prepared:[vm.schemeSlots[0].prepared[0],{id:'missing-skill',skillId:'absent',skillSource:'custom'}],
-        flow:[source,{...source,id:'other',preparedId}]}]
+    for (const [skillId,reason] of [['',/招式编号/],['absent',/缺少可用招式 absent/]]) {
+      vm.schemeSlots=[{prepared:[], flow:[source,{...source,id:'other',skillId}]}]
       await nextTick()
       assert.match(vm.referenceProblem,reason)
       equal(vm.hits.length,1)
@@ -353,7 +348,7 @@ async function checkRealPageRouting(mode='ordinary') {
     assert.throws(()=>vm.discCalculationSource(),/旧技能组.*自行重建/)
     store.customSkillGroups=[]
     await nextTick()
-    ok(vm.referenceProblem.includes('runtime-group'))
+    ok(vm.referenceProblem.includes('group-prepared'))
     equal(vm.hits.length,0)
     equal(mounted.vm.buffConvertResolveInputsForSlot(0,null,'missing-event').contextKind,'unavailable')
 
@@ -368,7 +363,7 @@ cases.set('K22', async () => {
     const pinia=createPinia(),store=useCalculatorBuffStore(pinia);store.customSkills=[f.skill];store.agents=f.agents;store.loaded=true;store.skillTargetCatalogReady=true;
     const url=urlFor('SkillFlowSection'),previousWindow=globalThis.window,previousDocument=globalThis.document;
     globalThis.window={addEventListener(){},removeEventListener(){}};globalThis.document={addEventListener(){},removeEventListener(){}};
-    const ui=mountVueSetup(url,{imports:await loadVueSetupImports(url),plugins:[pinia],expose:['openDetailRoot','zoneTipGroupLabel','zoneTipGroups','detailZoneRows'],props:{teamSlots:f.teamSlots,agents:f.agents,hits:f.hits,slots:[{prepared:[{id:'prepared',skillId:f.skill.id,skillSource:'custom',anomalyPowerAgentId:'power',triggerAgentId:'owner'}],flow:[{id:'A',ownerAgentId:'owner',preparedId:'prepared',count:1,staggerPhase:'stagger'}]}],hitCalcResults:{[f.hits[0].id]:d.evaluation.result},resolveCalculationDetail:()=>d}});
+    const ui=mountVueSetup(url,{imports:await loadVueSetupImports(url),plugins:[pinia],expose:['openDetailRoot','zoneTipGroupLabel','zoneTipGroups','detailZoneRows'],props:{teamSlots:f.teamSlots,agents:f.agents,hits:f.hits,slots:[{prepared:[{id:'prepared',skillId:f.skill.id,skillSource:'custom',anomalyPowerAgentId:'power',triggerAgentId:'owner'}],flow:[{id:'A',ownerAgentId:'owner',skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner',count:1,staggerPhase:'stagger'}]}],hitCalcResults:{[f.hits[0].id]:d.evaluation.result},resolveCalculationDetail:()=>d}});
     try {ui.vm.openDetailRoot({kind:'flow',entryId:'A'});await nextTick();const label=ui.vm.zoneTipGroupLabel('增伤');ok(label.includes('owner'),mode+' direct modal label must identify actual owner: '+label);ok(!label.includes('power'));}finally{ui.unmount();globalThis.window=previousWindow;globalThis.document=previousDocument;}
   }
 

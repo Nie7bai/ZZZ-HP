@@ -12,11 +12,11 @@ import {
 
 const good = (name) => ({ id: 's:/' + name, name, savedAt: 1, teamSlots: [{agentId:'a'}], panelState: {} })
 const bad = { ...good('B'), teamSlots: 'malformed',
-  slots: [{ prepared: [{ id:'p',skillId:'skill-b',skillSource:'custom' }], flow: [] }], retainedOriginal: { bytes: '123' } }
+  preparation: [[{ id:'p',skillId:'skill-b',skillSource:'custom' }]], retainedOriginal: { bytes: '123' } }
 const bSkill = { id: 'skill-b', name: '自建招式', damageType: 'normal', baseMult: 123, multiplierMode: 'fixed', multiplierCorrectionPercent: 100 }
 const bGroup = { id: 'group-b', name: '技能组 B', members: [{ skillId: 'skill-b' }] }
 const recoveredDeps = { customSkills: [bSkill], skillGroups: [], referencedSkillIds: ['skill-b'], referencedGroupIds: [] }
-const pack = (schemes) => ({ type: 'zzz-hp-schemes', version: 6, schemes, customSkills: [bSkill], skillGroups: [bGroup] })
+const pack = (schemes) => ({ type: 'zzz-hp-schemes', version: 7, schemes, customSkills: [bSkill], skillGroups: [bGroup] })
 const presetSkillRow = id => ({
   id, name: id, agent_id: 'a', damage_type: 'normal', base_mult: 20,
   multiplier_mode: 'fixed', multiplier_correction_percent: 100, is_polar_disorder: 0,
@@ -54,12 +54,12 @@ function fakeDb(t, { failArchive = false, legacyBad = true, namedCollision = fal
     .filter(row => ids.includes(row.id))]
   t.mock.method(pool, 'query', async (sql, params = []) => {
     if (/CREATE TABLE/.test(sql)) { assert.equal(pending, undefined); return [[]] }
-    if (sql.includes('information_schema.tables')) return [[{ TABLE_NAME: 'calculator_shared_scheme_v6' }]]
+    if (sql.includes('information_schema.tables')) return [[{ TABLE_NAME: 'calculator_shared_scheme_v7' }]]
     if (sql.includes('FROM `calculator_skills`')) return [presetSkills]
     if (/FROM calculator_(skills|skill_groups)\b/.test(sql)) return presetRows(sql, params)
-    if (/FROM calculator_shared_scheme_v6_recovery/.test(sql)) return [lookup(archive, params[0])]
-    if (/FROM calculator_shared_scheme_v6\b/.test(sql)) {
-      return [lookup(live, params[0]).map((r) => ({format_version:6, ...r, payload_json: JSON.stringify(r.payload),
+    if (/FROM calculator_shared_scheme_v7_recovery/.test(sql)) return [lookup(archive, params[0])]
+    if (/FROM calculator_shared_scheme_v7\b/.test(sql)) {
+      return [lookup(live, params[0]).map((r) => ({format_version:7, ...r, payload_json: JSON.stringify(r.payload),
         dependencies_json: JSON.stringify(r.dependencies) }))]
     }
     assert.fail('Unexpected pool query: ' + sql)
@@ -76,14 +76,14 @@ function fakeDb(t, { failArchive = false, legacyBad = true, namedCollision = fal
           trace.push('lock targets')
         }
         return [[...pending.values()].filter((r) => !merge || args.includes(r.id)).map((r) => ({
-          format_version:6, ...r, payload_json: JSON.stringify(r.payload), dependencies_json: JSON.stringify(r.dependencies),
+          format_version:7, ...r, payload_json: JSON.stringify(r.payload), dependencies_json: JSON.stringify(r.dependencies),
         }))]
       }
-      if (/DELETE FROM calculator_shared_scheme_v6 WHERE id/.test(sql)) {
+      if (/DELETE FROM calculator_shared_scheme_v7 WHERE id/.test(sql)) {
         return [{ affectedRows: Number(pending.delete(args[0])) }]
       }
-      if (/DELETE FROM calculator_shared_scheme_v6/.test(sql)) { pending.clear(); trace.push('replace'); return [[]] }
-      if (/INSERT INTO calculator_shared_scheme_v6_recovery/.test(sql)) {
+      if (/DELETE FROM calculator_shared_scheme_v7/.test(sql)) { pending.clear(); trace.push('replace'); return [[]] }
+      if (/INSERT INTO calculator_shared_scheme_v7_recovery/.test(sql)) {
         if (failArchive) throw new Error('模拟留档写入失败')
         if (namedCollision) trace.push('archive old')
         const [id, source_key, name, reason, raw_record_json, dependencies_json] = args
@@ -211,9 +211,9 @@ test('公开读取新旧多流程时剔除隔离原文和多余依赖，原文�
   const old = { id: 'old', name: '旧', kind: 'isolated', reason: '公式冲突',
     rawJson: JSON.stringify({ customSkills: [{ id: 'x', note: secret }] }) }
   const broken = { id: 'bad', kind: 'editable', name: '损坏', slots: [
-    { prepared: [{ id: 'b', skillId: 'x' }], flow: null, note: secret }] }
+    { flow: null, note: secret }] }
   const healthy = { id: 'ok', name: '可用', kind: 'editable',
-    slots: [{ prepared: [{ id:'p',skillId:'absent',skillSource:'custom',unboundReason:'失效' }], flow: [] }] }
+    slots: [{ flow: [] }] }
   const mixed = { ...good('混合'), flowVariants: { activeId: 'ok', variants: [old, broken, healthy] } }
   const all = { ...good('全部隔离'), flowVariants: { activeId: 'old', variants: [old] } }
   const input = pack({ mixed, all })
@@ -255,10 +255,10 @@ test('数据库已有的整库快照和全隔离行不能绕过公开过滤', as
   const ok = { id: 'v', kind: 'editable', name: '主流程', slots: [] }
   const missing = { id: 'bad', kind: 'isolated', name: '旧流程', reason: '旧', rawJson: 'PRIVATE' }
   const rows = [[missing, ok], [missing]].map((variants, i) => ({
-    format_version:6, id: String(i), name: '存量' + i, enabled: 1, dependencies: JSON.stringify(recoveredDeps),
+    format_version:7, id: String(i), name: '存量' + i, enabled: 1, dependencies: JSON.stringify(recoveredDeps),
     payload: JSON.stringify({ ...good('存量'), flowVariants: { activeId: 'v', variants }, rawJson: 'PRIVATE' }),
   }))
-  t.mock.method(pool, 'query', async sql => sql.includes('FROM calculator_shared_scheme_v6') ? [rows] : [[]])
+  t.mock.method(pool, 'query', async sql => sql.includes('FROM calculator_shared_scheme_v7') ? [rows] : [[]])
   const result = await listSharedSchemes()
   assert.deepEqual(result.map(x => x.id), ['0'])
   assert.deepEqual(result[0].dependencies, { customSkills: [], skillGroups: [] })
@@ -267,14 +267,14 @@ test('数据库已有的整库快照和全隔离行不能绕过公开过滤', as
 })
 
 const privateSkill = { ...bSkill, id: 'x', note: 'PRIVATE-SKILL' }
-const singleSlot = (fields = {}) => ({ prepared: [{ id: 'p', skillId: 'x', skillSource: 'custom' }],
-  flow: [{ id: 'r', preparedId: 'p', count: 1, ...fields }] })
+const singleSlot = (fields = {}) => ({
+  flow: [{ id: 'r', skillId: 'x', skillSource: 'custom', count: 1, ...fields }] })
 const brokenFlow = { id: 'broken', name: '坏', kind: 'editable', slots: [singleSlot({ critMode: 'corrupt' })] }
 const mixedEntry = (broken = brokenFlow) => ({ ...good('混合'), flowVariants: { activeId: 'ok',
   variants: [broken, { id: 'ok', name: '好', kind: 'editable', slots: [] }] } })
 
 const presetEntry = skillId => ({ ...good('预设'), slots: [
-  { ...singleSlot(), prepared: [{ id: 'p', skillId, skillSource: 'preset' }] },
+  singleSlot({ skillId, skillSource: 'preset' }),
 ] })
 const followingSkill = { ...presetSkillRow('copy'), cloned_from_skill_id: 'origin', clone_relation_mode: 'follow' }
 
@@ -387,7 +387,7 @@ test('已隔离的原文只供追溯提取依赖，空原因也不能丢失', as
 })
 
 for (const [field, value] of Object.entries({
-  customSkills: { x: privateSkill }, skillGroups: { bGroup }, version: 7, dirs: [], entries: [],
+  customSkills: { x: privateSkill }, skillGroups: { bGroup }, version: 8, dirs: [], entries: [],
 })) {
   test('整包格式错误不进入覆盖事务 ' + field, async t => {
     const { trace } = fakeDb(t, { legacyBad: false })
@@ -401,7 +401,7 @@ for (const [field, value] of Object.entries({
 
 test('损坏的技能组不能被当作空组覆盖或作为可用依赖公开', async t => {
   const { seed, trace } = fakeDb(t, { legacyBad: false })
-  const item = { ...good('组'), slots: [{ ...singleSlot(), prepared: [{ id: 'p', skillId:'skill-b',skillSource:'custom' }] }] }
+  const item = { ...good('组'), slots: [singleSlot({ skillId:'skill-b',skillSource:'custom' })] }
   for (const changes of [{ name: '' }, { members: {} }, { members: [...bGroup.members, { skillId: null }] }]) {
     const deps = { customSkills: [bSkill], skillGroups: [{ ...bGroup, ...changes }] }
     seed('invalid', item, deps)
@@ -421,11 +421,11 @@ test('共用方案发布、存量读取和数据库预检都拒绝预设同号�
   assert.ok(!(await listSharedSchemes()).some(s => s.id === 'shadow'))
   const { planSkillFormulas } = await import('./migrate-skill-formulas.mjs')
   const db = { query: async sql => {
-    if (sql.includes('information_schema.tables')) return [[{ TABLE_NAME: 'calculator_shared_scheme_v6' }]]
+    if (sql.includes('information_schema.tables')) return [[{ TABLE_NAME: 'calculator_shared_scheme_v7' }]]
     if (sql.startsWith('SHOW COLUMNS')) return [[{ Default: 'normal' }]]
     if (sql.startsWith('SELECT * FROM calculator_skills')) return [[presetSkillRow('x')]]
     if (sql.includes('FROM calculator_skills')) return [[{ id: 'x', damageType: 'normal' }]]
-    if (sql.includes('FROM calculator_shared_scheme_v6')) return [[{ id: 'shadow',format_version:6, dependencies: deps, payload }]]
+    if (sql.includes('FROM calculator_shared_scheme_v7')) return [[{ id: 'shadow',format_version:7, dependencies: deps, payload }]]
     return [[]]
   } }
   await assert.rejects(planSkillFormulas(db), /预设.*招式.*x/)
@@ -434,7 +434,7 @@ test('共用方案发布、存量读取和数据库预检都拒绝预设同号�
 test('随包组与实际预设逐段比对，等价可用、次数不同不得覆盖', async t => {
   const preset = { id: 'g', name: '预设', members: JSON.stringify([{ skillId: 'a', count: 0 }]) }
   const { seed } = fakeDb(t, { legacyBad: false, presetGroups: [preset], presetSkills: [presetSkillRow('a')] })
-  const payload = { ...good('预设'), slots: [{ ...singleSlot(), prepared: [{ id: 'p', skillId: 'a',skillSource:'preset' }] }] }
+  const payload = { ...good('预设'), slots: [singleSlot({ skillId: 'a',skillSource:'preset' })] }
   const withCount = count => ({ skillGroups: [{ ...preset, members: [{ skillId: 'a', count }] }] })
   seed('same', payload, withCount(0))
   seed('changed', payload, withCount(1))
@@ -461,7 +461,7 @@ for (const [id, source, supplied] of [[presetId, 'custom', false], ['own', 'pres
   const label = source + '/' + id
   const presetSkills = id === presetId ? [presetSkillRow(id)] : []
   const deps = { customSkills: supplied ? [{ ...bSkill, id }] : [], skillGroups: [] }
-  const slot = { ...singleSlot(), prepared: [{ id: 'p', skillId: id, skillSource: source }] }
+  const slot = singleSlot({ skillId: id, skillSource: source })
   const mixed = mixedEntry({ ...brokenFlow, slots: [slot] })
   const row = { ...good('单套'), slots: [slot] }
 
@@ -494,29 +494,29 @@ for (const [id, source, supplied] of [[presetId, 'custom', false], ['own', 'pres
     const { planSkillFormulas } = await import('./migrate-skill-formulas.mjs')
     const db = { query: async sql => {
       assert.match(sql, /^(SELECT|SHOW)/)
-      if (sql.includes('information_schema.tables')) return [[{ TABLE_NAME: 'calculator_shared_scheme_v6' }]]
+      if (sql.includes('information_schema.tables')) return [[{ TABLE_NAME: 'calculator_shared_scheme_v7' }]]
       if (sql.startsWith('SHOW COLUMNS')) return [[{ Default: 'normal' }]]
       if (sql.startsWith('SELECT * FROM calculator_skills')) return [presetSkills]
       if (sql.includes('FROM calculator_skills')) return [presetSkills.map(row => ({ id: row.id, damageType: row.damage_type }))]
-      if (sql.includes('FROM calculator_shared_scheme_v6')) return [[{ id: 'sample', format_version:6, dependencies: supplied ? deps : null, payload: JSON.stringify(mixed) }]]
+      if (sql.includes('FROM calculator_shared_scheme_v7')) return [[{ id: 'sample', format_version:7, dependencies: supplied ? deps : null, payload: JSON.stringify(mixed) }]]
       return [[]]
     } }
     await assert.rejects(planSkillFormulas(db), new RegExp('sample.*' + id))
   })
 }
 
-for (const [reason, prepared] of [['找不到准备项', []], ['准备项缺少招式', [{ id: 'p' }]]]) {
+for (const [reason, fields] of [['缺少招式编号', { skillId: '' }], ['缺少来源', { skillSource: '' }]]) {
   for (const existing of [false, true]) {
     test((existing ? '存量读取' : '新发布') + '仅隔离出招' + reason + '的流程', async t => {
       const { seed } = fakeDb(t, { legacyBad: false })
-      const mixed = mixedEntry({ ...brokenFlow, slots: [{ ...singleSlot(), prepared }] })
+      const mixed = mixedEntry({ ...brokenFlow, slots: [singleSlot(fields)] })
       if (existing) seed('stored', mixed, {})
       else await importSharedSchemes(pack({ mixed }))
       const row = (await listSharedSchemes()).find(item => item.name === mixed.name)
       assert.deepEqual(row.payload.flowVariants.variants.map(item => item.id), ['ok'])
       assert.equal(row.payload.flowVariants.activeId, 'ok')
       const [record] = (await listAdminSharedSchemes()).quarantined
-      assert.match(record.reason, /准备项.*p/)
+      assert.match(record.reason, /招式编号或来源/)
       assert.deepEqual((await readSharedSchemeRecovery(record.id)).entries[0].raw, mixed)
     })
   }

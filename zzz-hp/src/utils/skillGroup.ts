@@ -3,7 +3,8 @@ import { definitionId } from '@shared/skillFlowArchive.js'
 import type { SkillGroup, SkillGroupMember, SkillSource } from '@/types/calculator'
 
 export function sortSkillGroupMembers(members: SkillGroupMember[]): SkillGroupMember[] {
-  return [...members].sort(compareGroupMembers)
+  return members.every(member => typeof member.skillId === 'string' && Number.isSafeInteger(member.order))
+    ? [...members].sort(compareGroupMembers) : [...members]
 }
 
 export function normalizeSkillGroup(raw: Record<string, unknown>): SkillGroup | null {

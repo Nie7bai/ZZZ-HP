@@ -6,7 +6,7 @@ import type { EventDamageInputUsage, EventEffectRecord, EventViewSnapshot, Panel
 
 export interface DamageBonusSource {
   stage: 'external' | 'combat'
-  kind: 'panel' | 'imported' | 'slot5' | 'twoPiece' | 'fourPiece' | 'agent' | 'wengine' | 'extra' | 'prepared' | 'other'
+  kind: 'panel' | 'imported' | 'slot5' | 'twoPiece' | 'fourPiece' | 'agent' | 'wengine' | 'extra' | 'other'
   /** 正式增伤区采用的面板槽位，可能与效果提供者不同。 */
   slotIndex: number
   sourceKey: string
@@ -28,8 +28,6 @@ export function damageBonusSources(
   usages: EventDamageInputUsage[],
   records: EventEffectRecord[],
   element: AgentElement | undefined,
-  prepared: number | undefined | null,
-  ownerSlot: number,
 ): DamageBonusSource[] {
   const applied = (u: EventDamageInputUsage) => u.resultKey === 'dmgMultiplier' && u.usedView !== 'convertSourcePanel'
   const input = usages.find(u => applied(u) && u.field === 'dmgBonus')
@@ -79,10 +77,6 @@ export function damageBonusSources(
     result.push({ stage: 'combat', slotIndex, kind, stat, amount: stat === 'dmgPenalty' ? -amount : amount,
       label: source?.label ?? record.providerName, sourceKey, effectId, providerSlot, discId, fromFourPiece,
       element: Array.isArray(filter) ? element : undefined })
-  }
-  if (prepared && slotIndex === ownerSlot) {
-    result.push({ stage: 'combat', kind: 'prepared', slotIndex, stat: 'dmgBonus', sourceKey: 'prepared',
-      label: '准备阶段', amount: prepared })
   }
   return result
 }

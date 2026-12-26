@@ -10,7 +10,7 @@ import {
   buildDamageCalcHistoryPack, previewSchemeImport, importDamageCalcHistoryIntoStorage, useSharedSchemeIntoStorage,
 } from '../src/utils/damageCalcHistory.ts'
 import { resolveFlow, resolveSkillPreviews } from '../src/utils/resolvedHit.ts'
-import { activeSchemeSlots } from '../src/utils/skillFlowVariants.ts'
+import { activeSchemeSlots, slotsWithSharedPreparation } from '../src/utils/skillFlowVariants.ts'
 
 const skill = { id: 's', name: '出招', agentId: 'yixuan', source: 'custom', damageType: 'normal',
   baseMult: 123, multiplierMode: 'fixed', skillTypes: ['basic'] }
@@ -20,11 +20,8 @@ const privateGroup = { id: 'private', name: '本机组', source: 'custom', agent
   members: [{ skillId: spare.id, count: 1, order: 0 }] }
 const privateSkill = { ...spare, ownerGroupId: privateGroup.id, baseMult: 999 }
 
-function slots(used, preparedId = 'p') {
-  return [{
-    prepared: [{ id: 'p', skillId: used.id, skillSource: used.source }],
-    flow: [{ id: 'strike', count: 1, preparedId, ownerAgentId: used.agentId }],
-  }]
+function slots(used) {
+  return [{ flow: [{ id: 'strike', count: 1, skillId: used.id, skillSource: used.source, ownerAgentId: used.agentId }] }]
 }
 
 // 先用正式写出器生成合法文件，问题样本只改变待测引用或依赖。
@@ -84,7 +81,6 @@ function assertRejected({ before, after, report, catalog, active }, reason) {
   assert.match(errors, reason, JSON.stringify(evidence))
   assert.match(errors, /槽位?\s*1/)
   assert.match(errors, /strike/)
-  assert.match(errors, /准备项.*\bp\b/)
   assert.equal(report.added, 0)
   assert.deepEqual(after, before)
 }
@@ -97,8 +93,8 @@ function assertStrike(options, expected) {
 }
 
 for (const [label, breakReference, reason] of [
-  ['准备项不存在', slot => { slot.prepared = [] }, /准备项.*(?:不存在|缺失)|缺少准备项/],
-  ['准备项缺少招式编号', slot => { delete slot.prepared[0].skillId }, /缺少招式编号|招式编号.*(?:缺失|为空)|skillId/],
+  ['缺少来源', slot => { delete slot.flow[0].skillSource }, /来源/],
+  ['缺少招式编号', slot => { delete slot.flow[0].skillId }, /招式编号/],
 ]) {
   await test('唯一出招的' + label + '时保留原库和选择', async t => {
     const incoming = single()
@@ -119,7 +115,7 @@ for (const mode of ['replace', 'shared']) {
   })
   await test(mode + ' 出招来源 CUSTOM 不能接到同号 custom 定义', async t => {
     const incoming = single()
-    incoming.schemes[incoming.currentId].slots[0].prepared[0].skillSource = 'CUSTOM'
+    incoming.schemes[incoming.currentId].slots[0].flow[0].skillSource = 'CUSTOM'
     const outcome = await importAndReopen(t, mode, incoming)
     assertRejected(outcome, /来源.*(?:非法|无效|错误|不合法|必须)|非法来源/)
     assert.match(outcome.report.errors.join(), /CUSTOM/)
@@ -143,10 +139,8 @@ for (const mode of ['replace', 'shared']) {
   })
 }
 
-function variant(id, preparedId) {
-  const rows = slots(skill, preparedId)
-  rows[0].prepared.push({ id: 'standby', skillId: spare.id, skillSource: spare.source })
-  return { kind: 'editable', id, name: id, slots: rows }
+function variant(id, used) {
+  return { kind: 'editable', id, name: id, slots: slots(used) }
 }
 
 for (const [label, includeSecond, includeDefinition] of [
@@ -156,9 +150,11 @@ for (const [label, includeSecond, includeDefinition] of [
 ]) {
   await test('合并时本机有同号私有招式，' + label, async t => {
     const local = pack('本机', { slots: slots(localSkill) }, [localSkill, privateSkill], [privateGroup])
-    const variants = [variant('正常套', 'p')]
-    if (includeSecond) variants.push(variant('另一套', 'standby'))
-    const incoming = pack('来件', { flowVariants: { activeId: '正常套', variants } }, [skill, spare])
+    const variants = [variant('正常套', skill)]
+    if (includeSecond) variants.push(variant('另一套', spare))
+    const preparation = [[{ id: 'p', skillId: skill.id, skillSource: skill.source },
+      { id: 'standby', skillId: spare.id, skillSource: spare.source }]]
+    const incoming = pack('来件', { preparation, flowVariants: { activeId: '正常套', variants } }, [skill, spare])
     if (!includeDefinition) incoming.customSkills = [skill]
     const { report, entry, catalog, active, optionsFor } = await importAndReopen(t, 'merge', incoming, { local })
     assert.deepEqual(report.errors, [])
@@ -166,16 +162,16 @@ for (const [label, includeSecond, includeDefinition] of [
     assertStrike(active, skill)
     assert.equal(catalog.findSkillRecord(spare.id).baseMult, privateSkill.baseMult)
     const [first, second] = entry.flowVariants.variants
-    const standby = first.slots[0].prepared.find(item => item.id === 'standby')
+    const standby = entry.preparation[0].find(item => item.id === 'standby')
     if (includeDefinition) {
       assert.notEqual(standby.skillId, privateSkill.id)
       assertStrike(optionsFor(second.slots), { ...spare, id: standby.skillId })
     } else {
       assert.equal(standby.skillId, spare.id)
       assert.equal(standby.skillSource, spare.source)
-      assert.deepEqual(resolveSkillPreviews(active).map(hit => hit.skill.id), [skill.id])
+      assert.deepEqual(resolveSkillPreviews({ ...active, slots: slotsWithSharedPreparation(active.slots, entry.preparation) }).map(hit => hit.skill.id), [skill.id])
       const attempt = structuredClone(first.slots)
-      attempt[0].flow[0].preparedId = standby.id
+      attempt[0].flow[0].skillId = standby.skillId
       assert.deepEqual(resolveFlow(optionsFor(attempt)).hits, [])
       if (includeSecond) {
         assert.equal(second.kind, 'isolated')
@@ -258,7 +254,8 @@ await test('专属招式按所属槽校验，允许公共招式，备用不可�
     if (def === wrong) {
       assert.match(inspected.blockingReason, /billy.*yixuan|yixuan.*billy/)
       assert.match(resolved.referenceProblem, /billy.*yixuan|yixuan.*billy/)
-      assert.deepEqual(resolveSkillPreviews(args), [])
+      const preparation = [[{ id: 'p', skillId: skill.id, skillSource: 'custom' }]]
+      assert.deepEqual(resolveSkillPreviews({ ...args, slots: slotsWithSharedPreparation(entry.slots, preparation) }), [])
       assert.deepEqual(resolved.hits, [])
     } else {
       assert.equal(inspected.blockingReason, '')
@@ -272,8 +269,7 @@ await test('异放指定离队的强度提供者，不能用另一个正常招�
   const directory = buildSkillDirectory([], [skill, release])
   const entry = Object.values(single().schemes)[0]
   const slot = entry.slots[0]
-  slot.prepared.push({ id: 'pr', skillId: release.id, skillSource: 'custom', anomalyPowerAgentId: 'out' })
-  slot.flow.push({ id: 'release', count: 1, preparedId: 'pr' })
+  slot.flow.push({ id: 'release', count: 1, skillId: release.id, skillSource: 'custom', anomalyPowerAgentId: 'out' })
   const args = { ...entry, findSkill: directory.lookup }
   assert.match(inspectSchemeFlows(entry, directory).blockingReason, /release.*提供者.*out/)
   assert.match(resolveFlow(args).referenceProblem, /release.*提供者.*out/)

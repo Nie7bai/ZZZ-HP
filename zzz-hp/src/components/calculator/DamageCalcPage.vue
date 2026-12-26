@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reserveFlowId } from '@/utils/flowIds'
 import { inspectSchemeFlows } from '@shared/skillFlowArchive.js'
 import type { InventoryBridge } from '@/utils/inventoryOptimizer'
 import { applyDiscTeam, compareEquippedDiscs, type DiscTrial } from '@/utils/discTrial'
@@ -32,7 +33,7 @@ import SkillFlowSection from '@/components/calculator/SkillFlowSection.vue'
 import SkillFlowVariantControls from '@/components/calculator/SkillFlowVariantControls.vue'
 import {
   activeFlowVariant, duplicateFlowSlots, flowVariantRecoveryFile, inheritMissingDraftFlows, isEditableFlow,
-  flowArchiveForStorage, normalizeFlowVariantArchive, normalizeSingleFlow, slotsWithSharedPreparation, splitSharedPreparation,
+  normalizeFlowVariantArchive, normalizeSingleFlow, slotsWithSharedPreparation,
   uniqueFlowName, type IsolatedSkillFlowVariant, type SharedPreparation,
 } from '@/utils/skillFlowVariants'
 import type { FlowBlankRow, SkillFlowVariantArchive } from '@/types/damageCalcHistory'
@@ -65,7 +66,7 @@ import type {
   DamageCalcSchemePanelSnapshot,
   DamageCalcWorkingDraft,
   FlowBuffOverride,
-  SchemeSlot,
+  FlowSlot, SchemeSlot,
 } from '@/types/damageCalcHistory'
 import type { PanelCalcMode, PanelStats } from '@/types/calculatorPanel'
 import {
@@ -184,7 +185,6 @@ import {
   resolveSkillPreviews,
   buildGenericPanelSkillContext,
   schemeSlotsHaveContent,
-  newLocalId,
 } from '@/utils/resolvedHit'
 import { createBuffCalculationRuntime, evaluateFlowHitMaps, type SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import FixedDamageComparison from '@/components/calculator/FixedDamageComparison.vue'
@@ -338,10 +338,6 @@ function setFlowBlankRows(rows: FlowBlankRow[]) {
 }
 const allFlowSlots = computed(() => flowArchive.value.variants.filter(isEditableFlow)
   .flatMap(row => slotsWithSharedPreparation(row.slots, flowPreparation.value)))
-const usedPreparedIds = computed(() => flowPreparation.value.map((_, index) =>
-  new Set(flowArchive.value.variants.filter(isEditableFlow)
-    .flatMap(row => row.slots[index]?.flow.map(item => item.preparedId) ?? [])),
-))
 const schemeSlots = computed({
   get: () => slotsWithSharedPreparation(currentFlow.value?.slots ?? [], flowPreparation.value),
   set: (slots: SchemeSlot[]) => {
@@ -349,8 +345,7 @@ const schemeSlots = computed({
     if (!variant) return
     const next = ensureSchemeSlots(slots)
     flowPreparation.value = next.map(slot => slot.prepared)
-    // 每套槽位的 prepared 仅保留未使用的旧准备原文。普通准备项由 flowPreparation 共享。
-    variant.slots = next.map((slot, index) => ({ prepared: variant.slots[index]?.prepared ?? [], flow: slot.flow }))
+    variant.slots = next.map(({ flow }) => ({ flow }))
   },
 })
 const flowGeneration = ref(0)
@@ -419,9 +414,9 @@ function createFlow(sourceId?: string) {
   if (!canEditFlowArchive()) return
   const source = flowArchive.value.variants.find(row => row.id === sourceId && isEditableFlow(row))
   if (sourceId && (!source || !isEditableFlow(source))) return
-  const id = newLocalId('flow')
+  const id = reserveFlowId('flow', new Set(flowArchive.value.variants.map(row => row.id)))
   const name = uniqueFlowName(flowArchive.value.variants, source ? source.name + ' 副本' : '新流程')
-  const slots = source && isEditableFlow(source) ? duplicateFlowSlots(source.slots) : ensureSchemeSlots([], 3)
+  const slots = source && isEditableFlow(source) ? duplicateFlowSlots(source.slots) : Array.from({ length: 3 }, () => ({ flow: [] }))
   const blankRows = source && isEditableFlow(source) ? source.blankRows?.map(row => ({ ...row })) : undefined
   const add = () => {
     flowArchive.value.variants.push({ id, name, kind: 'editable', slots, ...(blankRows?.length ? { blankRows } : {}) })
@@ -479,7 +474,7 @@ onBeforeUnmount(() => {
 const skillFlowPanelSource = ref<SkillFlowPanelSourceMode>('config')
 const skillFlowPanelOptions = ref<SkillFlowPanelOptions>({ allocation: null, sweep: null })
 
-function resolveCalculatorFlow(slots: SchemeSlot[]) {
+function resolveCalculatorFlow(slots: FlowSlot[]) {
   return resolveFlow({
     slots,
     teamSlots,
@@ -487,7 +482,7 @@ function resolveCalculatorFlow(slots: SchemeSlot[]) {
     skillTalentLevelsByAgent,
   })
 }
-const resolvedFlow = computed(() => resolveCalculatorFlow(schemeSlots.value))
+const resolvedFlow = computed(() => resolveCalculatorFlow(currentFlow.value?.slots ?? []))
 
 /** 槽位影画变更时，技能等级跟随新影画档位上限（升档自动补高；语义见 dev-docs/skill-talent-level-rank-sync.md）。
  * 导入确认也会改 slot.rank（applyUnifiedImport），那一路的等级由 payload 显式写入，
@@ -1213,7 +1208,7 @@ const optimizerFlows = computed(() => comparisonFlows.value.map(flow => ({
   id: flow.id, name: flow.name, current: flow.id === flowArchive.value.activeId,
   resolve() {
     const active = flow.id === flowArchive.value.activeId
-    const slots = active ? schemeSlots.value : slotsWithSharedPreparation(flow.slots, flowPreparation.value)
+    const slots = flow.slots
     const result = active ? resolvedFlow.value : resolveCalculatorFlow(slots)
     const problem = !calculatorBuffStore.skillTargetCatalogReady ? '招式目录尚未核实' : checkResolvedFlow({ slots, teamSlots }, result)
     return { hits: problem ? [] : result.hits, problem }
@@ -1229,20 +1224,13 @@ function comparisonInput(flowIds: readonly string[], contextSlot: number): Fixed
     driveDiscMainStats: normalizeAffixDriveDiscMainStats(slotPanels[agentId]?.affixDriveDiscMainStats),
   }
   const flows: FixedDamageComparisonInputs['flows'] = comparisonFlows.value.filter(flow => flowIds.includes(flow.id)).map(flow => {
-    const flowSlots = slotsWithSharedPreparation(flow.slots, flowPreparation.value).map(slot => {
-      const referenced = new Set(slot.flow.map(entry => entry.preparedId))
-      // 固定比较的快照和失效判断只包含出招输入及需拦截的旧引用。
-      return {
-        prepared: slot.prepared.filter(entry => referenced.has(entry.id)),
-        flow: slot.flow.map(row => ({
-          id: row.id, ownerAgentId: row.ownerAgentId, preparedId: row.preparedId,
-          count: row.count, staggerPhase: row.staggerPhase, critMode: row.critMode,
-          elementOverride: row.elementOverride, anomalyPowerAgentId: row.anomalyPowerAgentId,
-          triggerAgentId: row.triggerAgentId, buffOverrides: row.buffOverrides,
-          memberOverrides: row.memberOverrides,
-        })),
-      }
-    })
+    const flowSlots = flow.slots.map(slot => ({
+      flow: slot.flow.map(row => {
+        const event = { ...row }
+        delete event.editorGroupId
+        return event
+      }),
+    }))
     const sameFlow = flow.id === flowArchive.value.activeId && contextSlot === activeSlot.value
     const source = sameFlow ? skillFlowPanelResolved.value : null
     return {
@@ -2034,7 +2022,7 @@ function applySlotPanels(panels?: Record<string, AgentPanelSources>) {
   Object.assign(slotPanels, cloned)
 }
 
-function pickSlotsToRestore(entry: { slots?: SchemeSlot[] }, fallbackSlots?: SchemeSlot[]) {
+function pickSlotsToRestore(entry: { slots?: FlowSlot[] }, fallbackSlots?: FlowSlot[]) {
   // 只有「压根没有 slots 字段」的老草稿才回退命名方案（迁移用），且回退值来自恢复事务的快照，
   // 不再读旧本机存储。显式写下的空流程必须原样保留：用户清空准备/流程后刷新，不能被方案库「复活」。
   if (entry.slots != null) return entry.slots
@@ -2063,7 +2051,8 @@ async function applyWorkingState(entry: {
   slotPanels?: Record<string, AgentPanelSources>
   /** @deprecated 老草稿：一份面板（读取时按 panelCalcMode 归位） */
   anomalySlotPanels?: Record<string, PanelStats>
-  slots?: SchemeSlot[]
+  slots?: FlowSlot[]
+  preparation?: SharedPreparation
   flowVariants?: SkillFlowVariantArchive
   loadedSchemeId?: string
   staggerPhase?: StaggerPhase
@@ -2077,7 +2066,7 @@ async function applyWorkingState(entry: {
   /** 命名方案及首次载入的草稿按当前效果身份恢复环境 Buff 勾选。 */
   envBuffChecks?: SchemeEnvironmentBuffChecks
   /** 老草稿缺 slots 时，从事务快照取命名方案的流程作为回退 */
-  fallbackSlots?: SchemeSlot[]
+  fallbackSlots?: FlowSlot[]
 }): Promise<void> {
   restoringWorkingState = true
   comparisonRestoring.value = true
@@ -2113,14 +2102,14 @@ async function applyWorkingState(entry: {
       ? normalizeFlowVariantArchive(cloneDraftAsPlainJson(entry.flowVariants))
       : normalizeSingleFlow(pickSlotsToRestore(entry, entry.fallbackSlots))
     const inspected = calculatorBuffStore.skillTargetCatalogReady
-      ? inspectSchemeFlows({teamSlots:entry.teamSlots,flowVariants:archive}, calculatorBuffStore.skillDirectory)
+      ? inspectSchemeFlows({teamSlots:entry.teamSlots,flowVariants:archive,preparation:entry.preparation}, calculatorBuffStore.skillDirectory)
       : null
-    const restored = splitSharedPreparation(inspected?.editableArchive ?? archive)
+    const prepared = inspected?.entry.preparation ?? entry.preparation
     flowSwitchNotice.value = inspected
       ? [inspected.reason,...inspected.notices].filter(Boolean).join('；')
       : '招式目录尚未核实，保留原件，请重新加载'
-    flowPreparation.value = restored.prepared
-    flowArchive.value = restored.archive
+    flowPreparation.value = Array.from({ length: 3 }, (_, i) => cloneDraftAsPlainJson(prepared?.[i] ?? []))
+    flowArchive.value = inspected?.editableArchive ?? archive
     staggerPhase.value = entry.staggerPhase ?? 'stagger'
     if (entry.envBuffMode != null) envBuffMode.value = entry.envBuffMode
     if (entry.envBuffVersion != null) envBuffVersion.value = entry.envBuffVersion
@@ -2247,7 +2236,8 @@ function captureWorkingDraft(): DamageCalcWorkingDraft | null {
         }
       : {}),
     slotPanels: captureSchemeSlotPanels(),
-    flowVariants: flowArchiveForStorage(flowArchive.value, flowPreparation.value),
+    flowVariants: flowArchive.value,
+    preparation: flowPreparation.value,
     staggerPhase: staggerPhase.value,
     multiSlotBuffSelection,
     envBuffMode: envBuffMode.value,
@@ -2532,7 +2522,8 @@ function captureSchemeEntry(fields: {
     panelCalcMode: panelCalcMode.value,
     panelState,
     slotPanels: captureSchemeSlotPanels(panels),
-    flowVariants: flowArchiveForStorage(flowArchive.value, flowPreparation.value),
+    flowVariants: flowArchive.value,
+    preparation: flowPreparation.value,
     staggerPhase: staggerPhase.value,
     multiSlotBuffSelection: JSON.parse(JSON.stringify(multiSlotBuffSelection)),
     ...captureSchemeEnvironmentState(),
@@ -3016,7 +3007,7 @@ async function applyEmptySchemeState(): Promise<void> {
     bangbooRefine: 1,
     panelCalcMode: 'panel',
     slotPanels: {},
-    slots: ensureSchemeSlots([], 3),
+    slots: Array.from({ length: 3 }, () => ({ flow: [] })),
     staggerPhase: 'stagger',
     multiSlotBuffSelection: createEmptyMultiSlotBuffSelection(),
     panelState: emptySchemePanelState(),
@@ -3902,6 +3893,7 @@ defineExpose({ scrollToSection })
       :team-slots="teamSlots"
       :agents="agents"
       :preview-results="previewResults"
+      :preview-hits="previewHits"
       :hits="hits"
       :hit-damages="hitDamages"
       :hit-calc-results="hitCalcResults"
@@ -3931,7 +3923,7 @@ defineExpose({ scrollToSection })
       :flow-editable="!!currentFlow"
       :flow-switching="flowSwitching"
       :all-flow-slots="allFlowSlots"
-      :used-prepared-ids="usedPreparedIds"
+      :extra-gains="extraGains"
     >
       <template #damage-comparison="{ open, close }">
         <FixedDamageComparison
@@ -4052,7 +4044,7 @@ defineExpose({ scrollToSection })
 </template>
 
 <style scoped>
-.calculator-workspace, .calculator-workspace-scroll { display: contents; }
+:where(.calculator-workspace, .calculator-workspace-scroll) { display: contents; }
 .damage-page :deep(.calc-peer-title) {
   display: flex;
   align-items: center;

@@ -1,4 +1,4 @@
-import { buildSkillDirectory, inspectSchemeFlows } from '@shared/skillFlowArchive.js'
+import { buildSkillDirectory, inspectSchemeFlows, gainTargetSkillIds } from '@shared/skillFlowArchive.js'
 import { retiredExecutionField, selectionStructureIssue, INCOMPATIBLE_SCHEME } from '@shared/schemeValidation.js'
 import { SCHEME_PACK_VERSION, schemeVersionIssue } from '@shared/schemeValidation.js'
 import { requireSkillDamageType } from '@shared/skillDefinition.js'
@@ -9,7 +9,7 @@ import { allEditableSchemeSlots, inspectStoredFlows, normalizeStoredFlows } from
  * 边界：
  * - 只负责 IndexedDB 读写的原子事务；不接 Vue、不读写 localStorage、不碰计算与方案包；
  * - 业务 DTO 直接沿用 `@/types/damageCalcHistory`（`DamageCalcHistoryEntry` /
- *   `DamageCalcWorkingDraft` / `SchemeSlot` / `SchemeStore`），记录只额外包一层版本；
+ *   `DamageCalcWorkingDraft` / `FlowSlot` / `SchemeStore`），记录只额外包一层版本；
  * - 可注入 `IDBFactory` 与数据库名；应用通过 `getDefaultCalculatorStorage()` 共享同一实例；
  * - 事务内只等待 IndexedDB 请求，序列化与业务转换由调用方在事务外完成。
  *
@@ -26,7 +26,7 @@ import type {
   DamageCalcHistoryEntry,
   DamageCalcWorkingDraft,
   SchemeFolderMeta,
-  SchemeSlot,
+  FlowSlot,
   SchemeStore,
 } from '@/types/damageCalcHistory'
 import { draftFromScheme, SCHEME_STORE_VERSION } from '@/types/damageCalcHistory'
@@ -167,7 +167,7 @@ interface DraftBodyRecord {
 interface DraftSlotsRecord {
   part: typeof DRAFT_SLOTS_PART
   present: true
-  slots?: SchemeSlot[]
+  slots?: FlowSlot[]
   flowVariants?: DamageCalcWorkingDraft['flowVariants']
 }
 
@@ -231,7 +231,7 @@ export interface SchemeSkillReference {
   schemeId: string
   name: string
   folder: string
-  preparedIds: string[]
+  referenceIds: string[]
 }
 
 /** 轻量目录快照：列表投影、目录、当前方案与版本都在同一只读事务内读出，不含方案正文 */
@@ -343,13 +343,11 @@ export function buildSchemeListEntry(entry: DamageCalcHistoryEntry, revision: nu
   }
 }
 
-/** 按 `slots[].prepared[].skillId` 收集引用指定普通招式的准备条目实例 ID */
-function collectPreparedSkillInstanceIds(entry: DamageCalcHistoryEntry, skillId: string): string[] {
+function collectSkillInstanceIds(entry: DamageCalcHistoryEntry, skillId: string): string[] {
   const instanceIds: string[] = []
-  for (const slot of allEditableSchemeSlots(entry)) {
-    for (const prepared of slot?.prepared ?? []) {
-      if (prepared?.skillId === skillId) instanceIds.push(prepared.id)
-    }
+  const items = [...(entry.preparation ?? []).flat(), ...allEditableSchemeSlots(entry).flatMap(slot => slot.flow)]
+  for (const item of items) {
+    if (item.skillSource === 'custom' && item.skillId === skillId && !('unboundReason' in item && item.unboundReason)) instanceIds.push(item.id)
   }
   return instanceIds
 }
@@ -358,7 +356,7 @@ interface SplitDraftResult {
   body: WorkingDraftBody
   savedAt: number
   slotsPresent: boolean
-  slots?: SchemeSlot[]
+  slots?: FlowSlot[]
   flowVariants?: DamageCalcWorkingDraft['flowVariants']
 }
 
@@ -1207,6 +1205,7 @@ export interface CalculatorV4BatchCommitInput {
   currentSchemeClientKey?: string
   /** 将本次选中的实际本机正文连同版本原子写为草稿（用于共用方案）。 */
   draftFromCurrentScheme?: boolean
+  draftSchemeClientKey?: string
   customSkills?: { put?: Skill[]; delete?: string[] }
   customGroups?: { put?: SkillGroup[]; delete?: string[] }
   quarantine?: SchemeQuarantineRecord[]
@@ -1500,10 +1499,15 @@ function commitV4IdentityBatchInTransaction(
       if (input.draft.draft === null) {
         clearDraftRecords(tx, draftRevision)
       } else {
+        const origin = input.draftSchemeClientKey === undefined ? undefined
+          : created.find(item => item.clientKey === input.draftSchemeClientKey)
+        if (input.draftSchemeClientKey !== undefined && !origin) {
+          throw new CalculatorV4WriteRejectedError('scheme-missing', '找不到升级草稿关联的方案')
+        }
         const { source } = await writeV4Draft(
           tx,
           identity,
-          input.draft.draft,
+          origin ? withDraftSchemeBasis(input.draft.draft, origin.entry.id, origin.schemeRevision) : input.draft.draft,
           input.draft.writeMode ?? 'full',
           draftRevision,
           draftRead.draft,
@@ -1989,7 +1993,7 @@ export class CalculatorStorage {
   }
 
   /**
-   * 查找引用了指定普通招式（`slots[].prepared[].skillId`）的命名方案。
+   * 查找引用了指定普通招式（共享准备列表和各套出招）的命名方案。
    * 这是删除个人招式提示专用的只读查询；普通列表不读取方案正文。
    */
   async listSchemeSkillReferences(skillId: string): Promise<SchemeSkillReference[]> {
@@ -2001,13 +2005,13 @@ export class CalculatorStorage {
       const references: SchemeSkillReference[] = []
       for (const record of records) {
         if (isolated.has(record.id)) continue
-        const preparedIds = collectPreparedSkillInstanceIds(record.entry, skillId)
-        if (preparedIds.length === 0) continue
+        const referenceIds = collectSkillInstanceIds(record.entry, skillId)
+        if (!referenceIds.length && !gainTargetSkillIds(record.entry.panelState?.extraGains).has(skillId)) continue
         references.push({
           schemeId: record.id,
           name: record.entry.name,
           folder: record.entry.folder,
-          preparedIds,
+          referenceIds,
         })
       }
       return references
