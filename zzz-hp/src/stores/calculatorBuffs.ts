@@ -452,6 +452,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   const localArchiveError = ref('')
   const localArchiveUpgradeBlocked = ref(false)
   const localArchiveNotice = ref('')
+  const localArchiveNoticeDismissible = ref(false)
   const legacyArchiveSource = ref('')
   // 预设和个人库可按任意顺序到达。合并前与已落盘数据使用同一套判断。
   const presets = computed(() => schemePresetIndex(presetSkills.value, presetSkillGroups.value))
@@ -547,6 +548,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     localArchiveStatus.value = 'checking'
     localArchiveError.value = ''
     localArchiveNotice.value = ''
+    localArchiveNoticeDismissible.value = false
     legacyArchiveSource.value = ''
     const unsubscribe = getDefaultCalculatorStorage().subscribeUpgradeBlocked((blocked) => {
       if (generation === localArchiveGeneration) localArchiveUpgradeBlocked.value = blocked
@@ -586,6 +588,9 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
         localArchiveNotice.value = autoUpgrade?.upgraded
           ? autoUpgrade.message
           : [autoUpgrade?.message, result.notice].filter(Boolean).join(' ')
+        localArchiveNoticeDismissible.value = Boolean(
+          autoUpgrade?.upgraded || (!autoUpgrade?.message && result.dismissible),
+        )
         legacyArchiveSource.value = result.legacySource
         const catalog = await readCustomCatalogFromIndexedDb()
         if (generation !== localArchiveGeneration) return
@@ -608,6 +613,13 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
 
   async function retryLocalArchive(): Promise<void> {
     await initializeLocalArchive(true)
+  }
+
+  function dismissLocalArchiveNotice(): void {
+    if (!localArchiveNoticeDismissible.value) return
+    localArchiveNotice.value = ''
+    localArchiveNoticeDismissible.value = false
+    legacyArchiveSource.value = ''
   }
 
   async function loadAll(force = false) {
@@ -1021,7 +1033,9 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     localArchiveConflict,
     localArchiveError,
     localArchiveNotice,
+    localArchiveNoticeDismissible,
     legacyArchiveSource,
+    dismissLocalArchiveNotice,
     initializeLocalArchive,
     retryLocalArchive,
     loading,

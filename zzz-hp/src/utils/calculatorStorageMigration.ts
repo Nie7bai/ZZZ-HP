@@ -219,14 +219,18 @@ export async function checkCalculatorStorage({
   const upgraded = readLegacyAutoUpgradeState()
   let notice = ''
   let legacySource = ''
+  let dismissible = true
   try {
     const db = await databaseInfo(factory)
     const keys = Object.values(CALCULATOR_LEGACY_STORAGE_KEYS).filter(key => getLegacyItem(key) !== null)
     if (db || keys.length) {
       legacySource = [db && (OLD_DATABASE + ' v' + db.version), ...keys].filter(Boolean).join('、')
-      notice = upgraded.legacy
-        ? '检测到旧版浏览器原件已转换迁移，原件仍保留在原位置。核对后可清理旧档。'
-        : `旧档${INCOMPATIBLE_SCHEME}。在「方案库 → 更多 → 旧版方案升级…」中可备份并升级旧版原件。`
+      if (upgraded.legacy) {
+        notice = '检测到旧版浏览器原件已转换迁移，原件仍保留在原位置。核对后可清理旧档。'
+      } else {
+        notice = `旧档${INCOMPATIBLE_SCHEME}。在「方案库 → 更多 → 旧版方案升级…」中可备份并升级旧版原件。`
+        dismissible = false
+      }
     }
     if (!copied && (db || keys.length)) {
       const saved = db ? await readOriginalStores(factory, ['customSkills']) : null
@@ -241,6 +245,7 @@ export async function checkCalculatorStorage({
     }
   } catch (err) {
     notice = '旧档读取未完成，原件仍在原位置。' + String(err) + '。请在方案库取回原件或刷新重试。'
+    dismissible = false
   }
   try {
     if (typeof factory.databases === 'function' && (await factory.databases()).some(db => db.name === V6_DATABASE)) {
@@ -250,10 +255,12 @@ export async function checkCalculatorStorage({
         notice += hasSchemes
           ? ' 检测到浏览器仍保留 v6 方案库原件；新版库已有方案，如需合并可在「方案库 → 更多 → 旧版方案升级…」处理。'
           : ' 检测到 v6 方案库，可在「方案库 → 更多 → 旧版方案升级…」中升级。'
+        dismissible = false
       }
     }
   } catch (error) {
     notice += ' 无法确认 v6 方案库状态，请在「方案库 → 更多 → 旧版方案升级…」中重试。' + String(error)
+    dismissible = false
   }
-  return { status: 'ready' as const, notice, legacySource }
+  return { status: 'ready' as const, notice, legacySource, dismissible }
 }
