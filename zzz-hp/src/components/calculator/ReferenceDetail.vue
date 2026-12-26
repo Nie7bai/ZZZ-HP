@@ -4,7 +4,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import ArcadeIcon from './ArcadeIcon.vue'
 import ArcadeLayer from './ArcadeLayer.vue'
 import CalculatorAvatar from './CalculatorAvatar.vue'
-import BuffRichText from './BuffRichText.vue'
+import BuffNoteParagraphs from './BuffNoteParagraphs.vue'
 import SkillTypeIcon from './SkillTypeIcon.vue'
 import type { SkillTypeIconInfo } from '@/utils/skillTypeIcons'
 import {
@@ -47,10 +47,6 @@ const overview = computed(() => {
 function blockName(name: string, level: number) {
   const label = rankText(props.entry.kind, level).replaceAll(' ', '')
   return !name || name.replaceAll(' ', '') === label || name === '影画' + level ? props.entry.name : name
-}
-function paragraphs(text: string) {
-  // 不拆分跨行的游戏富文本标签。
-  return text.includes('<color=') ? [text] : text.split(/\r?\n+/).filter(line => line.trim())
 }
 const notes = computed(() => {
   const entry = props.entry
@@ -189,7 +185,7 @@ watch([() => props.entry, rank, cumulative, () => props.focusKey], async () => {
       <div ref="notesBody" class="ref-body ref-notes-body">
         <article v-for="(note, index) in notes" :key="index">
           <h4>{{ note.title }}</h4>
-          <p v-for="(line, lineIndex) in paragraphs(note.text)" :key="lineIndex"><BuffRichText :text="line" /></p>
+          <p><BuffNoteParagraphs :text="note.text" /></p>
         </article>
       </div>
     </ArcadeLayer>

@@ -7,6 +7,7 @@ import { useArcadeDialog } from '@/composables/useArcadeDialog'
 import ArcadeIcon from './ArcadeIcon.vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import BuffRichText from '@/components/calculator/BuffRichText.vue'
+import BuffNoteParagraphs from '@/components/calculator/BuffNoteParagraphs.vue'
 import NumberStepper from '@/components/common/NumberStepper.vue'
 import { canChooseRecipient, chooseRecipient, recipientSlot } from '@/utils/singleBuffRecipient'
 import { useMaskClose } from '@/composables/useMaskClose'
@@ -455,7 +456,7 @@ watch(() => props.locateEffect, async id => {
         </div>
         <button type="button" class="arc-btn" @click="toggleCard(detail)">{{ cardSelected(detail) ? '整组关闭' : '整组启用' }}</button>
       </div>
-      <p v-if="detail.note && detail.note.length <= 80" class="bt-note"><BuffRichText :text="detail.note" /></p>
+      <p v-if="detail.note && detail.note.length <= 80" class="bt-note"><BuffNoteParagraphs :text="detail.note" /></p>
       <article v-for="item in detail.items" :key="item.effect.id" class="bc-edit" :class="{ 'bc-revealed': item.effect.id === detailId }">
         <div><strong><BuffRichText :text="effectResultText(item)" /></strong>
           <button type="button" class="bc-toggle" role="switch" :disabled="needsRecipient(item)" :aria-checked="isEnabled(item)" :aria-label="statLabel(item.effect.stat)" @click="toggleEffect(item)" />
@@ -588,7 +589,7 @@ watch(() => props.locateEffect, async id => {
                     {{ card.blockName }}
                   </strong>
                   <small v-if="card.note && (!arcade || card.note.length <= 80)" :title="card.note">
-                    <BuffRichText :text="card.note" />
+                    <BuffNoteParagraphs :text="card.note" />
                   </small>
                 </span>
               </button>

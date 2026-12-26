@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import ArcadeIcon from './ArcadeIcon.vue'
 import ArcadeLayer from './ArcadeLayer.vue'
-import BuffRichText from './BuffRichText.vue'
+import BuffNoteParagraphs from './BuffNoteParagraphs.vue'
 import CalculatorAvatar from './CalculatorAvatar.vue'
 import InfoTip from '@/components/common/InfoTip.vue'
 import NumberStepper from '@/components/common/NumberStepper.vue'
@@ -75,14 +75,6 @@ function fullHeading(c: FlowBuffTableColumn) {
   return (c.badge ? c.badge + ' · ' : '') + (c.tipTitle || c.label)
 }
 // 范围可以列出多段招式，招式名里还可能带 [4命]。先展示实际效果，范围在说明中另起一段。
-/** 说明按换行与句号拆成多段，与危局 buff 文本同口径 */
-function noteParagraphs(text: string | null | undefined) {
-  return String(text ?? '')
-    .split(/\n+|(?<=。)(?![」』】])/u)
-    .map((part) => part.trim())
-    .filter(Boolean)
-}
-
 function effectLines(text: string) {
   const end = text.startsWith('[') ? text.lastIndexOf(']') + 1 : 0
   const effect = text.slice(end).trim()
@@ -415,15 +407,15 @@ function resize(e: PointerEvent) {
     <div v-if="tip" class="bt-tip" :class="{ 'bt-cell-tip': tip.cell }"
       @mouseenter="keepTip" @mouseleave="hideTip"
       :style="{ left: tip.x + 'px', top: tip.top + 'px', maxHeight: tip.maxHeight + 'px', transform: tip.above ? 'translateY(-100%)' : undefined }">
-      <b>{{ tip.title }}</b><p v-for="(line,i) in tip.lines" :key="i"><BuffRichText :text="line" /></p>
+      <b>{{ tip.title }}</b><p v-for="(line,i) in tip.lines" :key="i"><BuffNoteParagraphs :text="line" /></p>
     </div>
     <ArcadeLayer v-if="dialog && column" open kind="sheet" class="bt-settings" icon="buff"
       :title="dialog === 'locked' ? lock : dialog === 'number' ? '调整' + tuning?.label : '整条设置'" @close="dialog = null">
       <h4>{{ fullHeading(column) }}</h4>
       <p v-if="dialog !== 'locked' && missingStacks">部分出招参数未确定，调层时将跳过。</p>
-      <p v-for="(detail, i) in column.details?.flatMap(effectLines)" :key="i"><BuffRichText :text="detail" /></p>
+      <p v-for="(detail, i) in column.details?.flatMap(effectLines)" :key="i"><BuffNoteParagraphs :text="detail" /></p>
       <div v-if="column.note" class="bt-note">
-        <p v-for="(paragraph, i) in noteParagraphs(column.note)" :key="i"><BuffRichText :text="paragraph" /></p>
+        <BuffNoteParagraphs :text="column.note" />
       </div>
       <p v-if="dialog === 'locked'">{{ lock === '方案未启用' ? (isField ? '场地效果取决于当前目标和队伍条件。' : '先在方案默认中启用此项。') : '此步的参与角色不适用这项增益。' }}</p>
       <template v-if="dialog === 'number' && tuning">
@@ -452,10 +444,7 @@ function resize(e: PointerEvent) {
 </template>
 
 <style scoped>
-.bt-note p {
-  margin: 0 0 0.4rem;
-}
-.bt-note p:last-child {
-  margin-bottom: 0;
+.bt-note :deep(.buff-note-paragraphs) {
+  display: block;
 }
 </style>

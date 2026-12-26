@@ -13,7 +13,7 @@
  * - 白天主题：`html[data-theme='light']` 覆盖（写法对齐 GameAffixRulesModal）
  */
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
-import BuffRichText from '@/components/calculator/BuffRichText.vue'
+import BuffNoteParagraphs from '@/components/calculator/BuffNoteParagraphs.vue'
 import { useMaskClose } from '@/composables/useMaskClose'
 import {
   flowBuffColumnBulkState,
@@ -555,11 +555,11 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
             <span v-if="part.badge" class="fbt-badge is-circle">{{ part.badge }}</span>
           </template>
         </strong>
-        <p v-for="(line, index) in tip.lines" :key="index" class="fbt-tip-line"><BuffRichText :text="line" /></p>
+        <p v-for="(line, index) in tip.lines" :key="index" class="fbt-tip-line"><BuffNoteParagraphs :text="line" /></p>
         <!-- 长说明沉到最后、字号最小（2026-09-23 用户口径：直接显示，不做展开/收起） -->
         <template v-if="tip.note">
           <div class="fbt-tip-divider" />
-          <p class="fbt-tip-note"><BuffRichText :text="tip.note" /></p>
+          <p class="fbt-tip-note"><BuffNoteParagraphs :text="tip.note" /></p>
         </template>
       </div>
     </div>

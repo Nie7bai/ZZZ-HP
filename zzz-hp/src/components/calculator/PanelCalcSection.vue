@@ -3,7 +3,7 @@ import { createBuffCalculationRuntime, evaluateFlowHitMaps, type BuffCalculation
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { type ExtraBuffGain } from '@/types/extraBuff'
 import InfoTip from '@/components/common/InfoTip.vue'
-import BuffRichText from '@/components/calculator/BuffRichText.vue'
+import BuffNoteParagraphs from '@/components/calculator/BuffNoteParagraphs.vue'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import type { SkillTalentLevels } from '@/utils/skillTalentLevels'
 import type {
@@ -667,7 +667,7 @@ defineExpose({
         <p class="team-note-label">{{ item.label }}</p>
         <p class="team-note-text">
           <span class="team-note-type">音擎注释</span>
-          <BuffRichText :text="item.note" />
+          <BuffNoteParagraphs :text="item.note" />
         </p>
       </article>
     </details>

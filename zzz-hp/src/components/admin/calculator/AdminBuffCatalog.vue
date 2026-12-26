@@ -8,7 +8,7 @@ import { convertSummaryLabel } from '@/utils/buffEffect'
 import { mergeRows as checkMerge, type EffectRow } from '@/utils/buffEffectRows'
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
-import BuffRichText from '@/components/calculator/BuffRichText.vue'
+import BuffNoteParagraphs from '@/components/calculator/BuffNoteParagraphs.vue'
 import AdminWorkDialog from './AdminWorkDialog.vue'
 
 type Catalog = { block: BuffEffectBlock; rows: EffectRow[]; modified?: boolean }[]
@@ -332,7 +332,7 @@ watch([blockKey, index], ([id], [oldId]) => {
     </AdminWorkDialog>
     <AdminWorkDialog v-else-if="dialog === 'notes'" title="效果块说明" class="buff-edit-dialog" @close="dialog = null">
       <h3>{{ block?.name }}</h3>
-      <p class="buff-full-note"><BuffRichText v-if="block?.note" :text="block.note" /><template v-else>暂无备注</template></p>
+      <p class="buff-full-note"><BuffNoteParagraphs v-if="block?.note" :text="block.note" /><template v-else>暂无备注</template></p>
       <p v-if="hint">{{ hint }}</p>
     </AdminWorkDialog>
     <AdminWorkDialog v-else-if="dialog" class="buff-confirm" :title="staging ? '从本次录入移除' : dialog === 'remove-block' ? '删除效果块' : '删除效果'"
