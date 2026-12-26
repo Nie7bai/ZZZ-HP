@@ -140,7 +140,8 @@ function makePenRateSnapshotScheme(original, migrated) {
     assert.deepEqual(original.slots[0].flow[line - 1], row, `穿透率夹具第 ${line} 行变化`)
     assert.deepEqual(original.slots[0].prepared.find(item => item.id === preparedId), prepared)
     slots[0].prepared.push(prepared)
-    slots[0].flow.push(row)
+    const { preparedId: _old, ...event } = row
+    slots[0].flow.push({ ...event, skillId, skillSource: 'preset' })
   }
   return { ...settings, slots }
 }
@@ -155,7 +156,14 @@ function buildContext(scheme, pack) {
     [...(buffs.skills ?? []), ...(pack.customSkills ?? []).map(skill => migrateSkillFormula(skill, new Map(buffs.agents.map(a => [a.id,a.profession]))))].map((s) => [s.id, s]),
   )
   const flowResult = resolveFlow({
-    slots: scheme.slots,
+    slots: scheme.slots.map(slot => ({ flow: slot.flow.map(row => {
+      if (!row.preparedId) return row
+      const { preparedId, ...event } = row
+      const item = slot.prepared.find(p => p.id === preparedId)
+      assert.ok(item && !item.skillGroupId)
+      return { skillId: item.skillId, skillSource: item.skillSource,
+        anomalyPowerAgentId: item.anomalyPowerAgentId, triggerAgentId: item.triggerAgentId, ...event }
+    }) })),
     teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId, rank: s.rank })),
     findSkill: (id) => skillById.get(id) ?? null,
   })

@@ -6,7 +6,7 @@ import { calculateFixedDamageComparisonRow } from '../src/utils/fixedDamageCompa
 import { optimizeDamageComparisonRow } from '../src/utils/damageComparisonOptimization.ts'
 
 const prepared = [{ id: 'shared', skillId: 'event-skill', skillSource: 'custom' }]
-const flow = [{ id: 'strike', ownerAgentId: 'owner', preparedId: 'shared', count: 1, critMode: 'expected', staggerPhase: 'stagger' }]
+const flow = [{ id: 'strike', ownerAgentId: 'owner', skillId: 'event-skill', skillSource: 'custom', count: 1, critMode: 'expected', staggerPhase: 'stagger' }]
 const row = { id: 'row', rank: 0, wengineId: 'none', refine: 1, flowId: 'a' }
 const entry = { id: 'attack', target: 'panel:atkFlat', label: '攻击', group: '副词条',
   perRoll: 19, rollCost: 1, cap: 0, enabledByDefault: true }

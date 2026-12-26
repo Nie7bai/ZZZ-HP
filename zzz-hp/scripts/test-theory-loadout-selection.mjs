@@ -19,7 +19,7 @@ import {
 } from '../src/utils/panelBuffCalc.ts'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
-import { activeSchemeSlots, normalizeSingleFlow, splitSharedPreparation, flowArchiveForStorage } from '../src/utils/skillFlowVariants.ts'
+import { activeSchemeSlots, normalizeSingleFlow, normalizeFlowVariantArchive } from '../src/utils/skillFlowVariants.ts'
 import { buildTheoryEquipment } from '../src/utils/theoryEquipment.ts'
 import { theoryModeNames, solveTheoryLoadout, theoryContext, withTheoryMains } from '../src/utils/theoryLoadout.ts'
 import { testAgent } from './_effectPipelineHarness.mjs'
@@ -190,9 +190,9 @@ await test('手动关闭时仍能通过攻击上限，应用和另存后重新�
   const expected = equipped(hormone, selection)
   assert.deepEqual([found.comparison.passed, found.comparison.rows[0].after, found.total], [true, expected.atk, expected.total])
   const slots = [{ prepared: [{ id: 'skill', skillId: fixture.skill.id, skillSource: 'custom' }],
-    flow: ['A', 'B'].map(id => ({ id, preparedId: 'skill', ownerAgentId: 'owner', count: 1,
+    flow: ['A', 'B'].map(id => ({ id, skillId: fixture.skill.id, skillSource: 'custom', ownerAgentId: 'owner', count: 1,
       staggerPhase: 'stagger', critMode: 'expected' })) }]
-  const split = splitSharedPreparation(normalizeSingleFlow(slots))
+  const archive = normalizeSingleFlow(slots.map(({ flow }) => ({ flow })))
   const storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'loadout' })
   await storage.commitCustomCatalogV4({ customSkills: { put: [fixture.skill] } })
   const live = { teamSlots: structuredClone(input.teamSlots), slotPanels: {}, multiSlotBuffSelection: structuredClone(selection) }
@@ -200,7 +200,7 @@ await test('手动关闭时仍能通过攻击上限，应用和另存后重新�
     'prepareTheory', 'captureSchemeEntry', 'cloneTeamSlots', 'captureSchemeSlotPanels', 'cloneDraftAsPlainJson',
     'syncBuffDefaultsForSlot', 'refreshCatalogSnapshot',
   ], {
-    ...live, flowArchive: ref(split.archive), flowPreparation: ref(split.prepared), flowArchiveForStorage,
+    ...live, flowArchive: ref(archive), flowPreparation: ref(slots.map(slot => slot.prepared)), normalizeFlowVariantArchive,
     agents: ref(fixture.agents), activeAgent: ref(fixture.agents[0]), activeSlot: ref(0), activeHistoryId: ref(''),
     schemeList: ref([]), skillFlowPanelSource: ref('config'), panelCalcMode: ref('optimal'),
     selectedBangbooId: ref('none'), bangbooRefine: ref(1), staggerPhase: ref('stagger'),

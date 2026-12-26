@@ -60,7 +60,7 @@ function scheme(id, folder, order, over = {}) {
     bangbooRefine: 1,
     panelCalcMode: 'optimal',
     panelState: { externalPanel: {}, enemyInput: {} },
-    slots: [{ prepared: [{ id: 'p1', skillId: 'skill-a', skillSource: 'custom' }], flow: [{ id: 'f1', preparedId: 'p1', count: 1 }] }],
+    slots: [{ flow: [{ id: 'f1', skillId: 'skill-a', skillSource: 'custom', count: 1 }] }],
     folder,
     order,
     ...over,

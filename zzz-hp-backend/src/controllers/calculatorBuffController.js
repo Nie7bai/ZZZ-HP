@@ -37,7 +37,7 @@ export async function getCalculatorBuffs(_req, res) {
 
 export async function getSkills(_req, res) {
   try {
-    const data = await listSkills()
+    const data = (await listSkills()).filter(skill => !skill.ownerGroupId)
     return success(res, data)
   } catch (err) {
     if (err?.code === 'SKILL_MIGRATION_REQUIRED') {

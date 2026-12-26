@@ -37,7 +37,7 @@ function check(name, ok, detail = '') {
 
 const { hits } = resolveFlow({
   teamSlots: [{ agentId: 'fengyu' }],
-  slots: [{ prepared: [{id:'p', skillId:'def', skillSource:'custom'}], flow: [{id:'f', preparedId:'p', count:1, critMode:'expected', staggerPhase:'stagger'}] }],
+  slots: [{ prepared: [{id:'p', skillId:'def', skillSource:'custom'}], flow: [{id:'f', skillId: 'def', skillSource: 'custom', count:1, critMode:'expected', staggerPhase:'stagger'}] }],
   findSkill: () => ({id:'def',name:'防御回归',source:'custom',agentId:'fengyu',damageType:'sharpen',skillTypes:['basic'],multiplierMode:'fixed',baseMult:100}),
 })
 const smallInput = {

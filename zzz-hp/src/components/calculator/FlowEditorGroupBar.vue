@@ -38,7 +38,7 @@ const fields = computed(() => {
   ]
   const dual = all.filter(props.needsAgents)
   if (dual.length) {
-    const actors = [{ id: '', name: '沿用准备' }, ...props.agents]
+    const actors = [{ id: '', name: '所属角色' }, ...props.agents]
     controls.push(
       control(dual, 'anomalyPowerAgentId', '异常强度提供者', actors),
       control(dual, 'triggerAgentId', '触发者', actors),
