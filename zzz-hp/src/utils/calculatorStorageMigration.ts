@@ -118,6 +118,28 @@ export function downloadArchiveJson(json: string, prefix: string) {
   }
 }
 
+/** 检测浏览器里是否还有旧版方案库或旧档原始数据（只读，不触发转换或清理）。 */
+export async function detectLegacyArchiveSources({
+  factory = globalThis.indexedDB,
+  getLegacyItem = readKey,
+}: Pick<ArchiveOptions, 'factory' | 'getLegacyItem'> = {}) {
+  const legacyKeys = Object.values(CALCULATOR_LEGACY_STORAGE_KEYS).filter(key => getLegacyItem(key) !== null)
+  let hasLegacyDb = false
+  let hasV6 = false
+  try {
+    const databases = await factory?.databases?.()
+    hasLegacyDb = Boolean(databases?.some(db => db.name === OLD_DATABASE))
+    hasV6 = Boolean(databases?.some(db => db.name === V6_DATABASE))
+  } catch {
+    /* 无法枚举时只按旧 storage 键判断 */
+  }
+  return {
+    hasV6,
+    hasLegacy: hasLegacyDb || legacyKeys.length > 0,
+    legacySource: [hasLegacyDb && OLD_DATABASE, ...legacyKeys].filter(Boolean).join('、'),
+  }
+}
+
 /** 仅供用户明确确认后调用。deleteDatabase 被阻塞时请求仍有效，不能当作失败重发。 */
 export async function clearConfirmedLegacyArchive({
   factory = globalThis.indexedDB,
@@ -173,7 +195,7 @@ export async function checkCalculatorStorage({
     const keys = Object.values(CALCULATOR_LEGACY_STORAGE_KEYS).filter(key => getLegacyItem(key) !== null)
     if (db || keys.length) {
       legacySource = [db && (OLD_DATABASE + ' v' + db.version), ...keys].filter(Boolean).join('、')
-      notice = `旧档${INCOMPATIBLE_SCHEME}。在「方案库 → 更多」中可取回旧版原件。`
+      notice = `旧档${INCOMPATIBLE_SCHEME}。在「方案库 → 更多 → 旧版方案升级…」中可备份并升级旧版原件。`
     }
     if (!copied && (db || keys.length)) {
       const saved = db ? await readOriginalStores(factory, ['customSkills']) : null
@@ -191,10 +213,10 @@ export async function checkCalculatorStorage({
   }
   try {
     if (typeof factory.databases === 'function' && (await factory.databases()).some(db => db.name === V6_DATABASE)) {
-      notice += ' 检测到 v6 方案库，可在「方案库 → 更多」取回原件并升级。'
+      notice += ' 检测到 v6 方案库，可在「方案库 → 更多 → 旧版方案升级…」中升级。'
     }
   } catch (error) {
-    notice += ' 无法确认 v6 方案库状态，请在「方案库 → 更多」重试取回。' + String(error)
+    notice += ' 无法确认 v6 方案库状态，请在「方案库 → 更多 → 旧版方案升级…」中重试。' + String(error)
   }
   return { status: 'ready' as const, notice, legacySource }
 }

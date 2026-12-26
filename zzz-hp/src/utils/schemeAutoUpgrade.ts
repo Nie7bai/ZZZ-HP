@@ -46,7 +46,7 @@ function isFreshLibrary(snapshot: {
  * 新库为空时自动把浏览器里的旧方案迁入新版库，免去手动取回原件再导入。
  *
  * - 原库 / 旧 localStorage 都保持原样，不自动删除；
- * - 目标库已有任何内容时不做自动合并，留给「方案库 → 更多」里的手动入口。
+ * - 目标库已有任何内容时不做自动合并，留给「方案库 → 更多 → 旧版方案升级…」里的手动入口。
  */
 export async function autoUpgradeLegacySchemeLibrary(
   options: LegacySchemeAutoUpgradeOptions,
@@ -85,18 +85,18 @@ export async function autoUpgradeLegacySchemeLibrary(
       if (report.errors.length) {
         return {
           upgraded: false,
-          message: `检测到 v6 方案库，自动升级未完成：${report.errors.join('；')}。可在「方案库 → 更多」手动升级。`,
+          message: `检测到 v6 方案库，自动升级未完成：${report.errors.join('；')}。可在「方案库 → 更多 → 旧版方案升级…」手动升级。`,
         }
       }
       const detail = upgrade.notices.length ? `（${upgrade.notices.slice(0, 4).join('；')}）` : ''
       return {
         upgraded: true,
-        message: `已自动升级 v6 方案库：${upgrade.count} 份方案${detail}。v6 原件仍保留，可在「方案库 → 更多」取回。`,
+        message: `已自动升级 v6 方案库：${upgrade.count} 份方案${detail}。v6 原件仍保留，可在「方案库 → 更多 → 旧版方案升级…」取回。`,
       }
     } catch (error) {
       return {
         upgraded: false,
-        message: `检测到 v6 方案库，自动升级未完成：${errorText(error)}。可在「方案库 → 更多」手动升级。`,
+        message: `检测到 v6 方案库，自动升级未完成：${errorText(error)}。可在「方案库 → 更多 → 旧版方案升级…」手动升级。`,
       }
     }
   }
@@ -131,18 +131,18 @@ export async function autoUpgradeLegacySchemeLibrary(
     if (report.errors.length) {
       return {
         upgraded: false,
-        message: `检测到旧版方案库，自动转换未完成：${report.errors.join('；')}。可在「方案库 → 更多」取回旧版原件后手动导入。`,
+        message: `检测到旧版方案库，自动转换未完成：${report.errors.join('；')}。可在「方案库 → 更多 → 旧版方案升级…」取回旧版原件后手动导入。`,
       }
     }
     const summary = conversion.notices.slice(0, 5).join('；')
     return {
       upgraded: true,
-      message: `已自动转换旧版方案库并导入：${report.added} 份方案${summary ? `（${summary}）` : ''}。旧原件仍保留，可在「方案库 → 更多」取回。`,
+      message: `已自动转换旧版方案库并导入：${report.added} 份方案${summary ? `（${summary}）` : ''}。旧原件仍保留，可在「方案库 → 更多 → 旧版方案升级…」取回。`,
     }
   } catch (error) {
     return {
       upgraded: false,
-      message: `检测到旧版方案库，自动转换未完成：${errorText(error)}。可在「方案库 → 更多」取回旧版原件后手动导入。`,
+      message: `检测到旧版方案库，自动转换未完成：${errorText(error)}。可在「方案库 → 更多 → 旧版方案升级…」取回旧版原件后手动导入。`,
     }
   }
 }
