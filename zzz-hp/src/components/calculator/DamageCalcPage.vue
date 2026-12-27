@@ -2930,8 +2930,6 @@ function presetsForPack() {
   return {
     presetGroups: calculatorBuffStore.presetSkillGroups,
     presetSkills: calculatorBuffStore.presetSkills,
-    presetAgents: agents.value.map((agent) => ({ id: agent.id, profession: agent.profession })),
-    convertLegacy: true,
   }
 }
 

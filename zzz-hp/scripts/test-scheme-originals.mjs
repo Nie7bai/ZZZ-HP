@@ -1,4 +1,3 @@
-import { convertV6Entry } from '@shared/schemeV6Conversion.js'
 import assert from 'node:assert/strict'
 import { IDBFactory } from 'fake-indexeddb'
 import { CALCULATOR_STORAGE_SCHEMA, createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
@@ -16,6 +15,15 @@ const custom = {...preset, source:'custom',ownerGroupId:{id:'g'}}
 const row = {id:'r', preparedId:'p',count:1,ownerAgentId:'yixuan',staggerPhase:'stagger',critMode:'expected'}
 const slots = [{prepared:[{id:'p',skillId:preset.id,skillSource:'preset'}],flow:[row]},{prepared:[],flow:[]},{prepared:[],flow:[]}]
 const entry = {id:'s',name:'test',savedAt:1,teamSlots:[{agentId:'yixuan'}],panelState:{},slots}
+const entryV7 = {
+  ...entry,
+  preparation: [[{ id: 'p', skillId: preset.id, skillSource: 'preset' }], [], []],
+  slots: [
+    { flow: [{ id: 'r', skillId: preset.id, skillSource: 'preset', count: 1, ownerAgentId: 'yixuan', staggerPhase: 'stagger', critMode: 'expected' }] },
+    { flow: [] },
+    { flow: [] },
+  ],
+}
 const legacy = 'zzz-hp-calculator-storage'
 const request = req=>new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)})
 const errors = []
@@ -140,12 +148,12 @@ await check('旧键不转存',async()=>{
   assert.equal(initial.status,'ready')
   storage.close()
 })
-await check('正常预设',async()=>assert.equal(resolveFlow({...convertV6Entry(entry),findSkill:()=>preset}).hits.length,1))
+await check('正常预设',async()=>assert.equal(resolveFlow({...entryV7,findSkill:()=>preset}).hits.length,1))
 await check('旧整块禁用拒绝',async()=>{
   const skill=buffs.skills.find(s=>s.id==='sk-billy-nk-1081016-周身射击')
   const slot={agentId:'billy',rank:0,wengineId:'Steel_Cushion',wengineRefine:1,twoPieceDriveDiscId:'',fourPieceDriveDiscId:''}
   const teamSlots=[slot]
-  const flowRow={...convertV6Entry(entry).slots[0].flow[0],skillId:skill.id,ownerAgentId:'billy'}
+  const flowRow={...entryV7.slots[0].flow[0],skillId:skill.id,ownerAgentId:'billy'}
   const slots=[{flow:[flowRow]}]
   const {hits}=resolveFlow({teamSlots,slots,findSkill:()=>skill})
   const ctx=()=>buildOptimalEvalContext({...contextInput,teamSlots:[{...slot}],slotBuffSelections:null,mainSlotIndex:0,activeSlotPanels:{},hits})

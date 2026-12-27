@@ -1,4 +1,3 @@
-import { convertV6SchemePack } from '@shared/schemeV6Conversion.js'
 /**
  * 校验含旧字段的隔离方案包如何读入，
  * 以及真正承载招式条件的旧数据是否仍被拒。运行：npx vite-node scripts/test-scheme-pack-retired-fields.mjs
@@ -133,10 +132,6 @@ const oldPack = {
   },
 }
 const before = await exportDamageCalcHistory([])
-const converted = convertV6SchemePack({ ...oldPack, version: 6 })
-const isolated = converted.schemes[schemeId].flowVariants.variants[0]
-check('旧版实际引用组的整套保留原文', isolated.kind === 'isolated' &&
-  JSON.parse(isolated.rawJson).slots[0].prepared[1].skillGroupId === groupId)
 const t38Import = await importDamageCalcHistory(JSON.stringify(oldPack), { mode: 'merge' })
 check('现行文件混入旧执行字段时整包拒绝', t38Import.errors.some(message=>message.includes('skillGroupId')))
 const clean = value => { const parsed = JSON.parse(value); delete parsed.exportedAt; return JSON.stringify(parsed) }

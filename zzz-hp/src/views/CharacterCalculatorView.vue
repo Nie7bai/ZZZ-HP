@@ -53,7 +53,6 @@ const {
   localArchiveConflict,
   localArchiveError,
   localArchiveNotice,
-  localArchiveNoticeDismissible,
   legacyArchiveSource,
 } = storeToRefs(calculatorBuffStore)
 
@@ -436,8 +435,6 @@ const filteredDriveDiscDocs = computed(() =>
         class="load-hint"
         :notice="localArchiveNotice"
         :source="legacyArchiveSource"
-        :dismissible="localArchiveNoticeDismissible"
-        @dismiss="calculatorBuffStore.dismissLocalArchiveNotice()"
         @cleared="localArchiveNotice = ''; legacyArchiveSource = ''"
       />
       <p v-if="error" class="load-error">{{ error }}</p>

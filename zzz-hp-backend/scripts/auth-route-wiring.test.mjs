@@ -89,7 +89,6 @@ test('会话核验接口首中间件必须是 requireAdmin', () => {
 test('共用方案：读公开，写全部 requireAdmin', () => {
   assertFirstHandler(sharedSchemeRoutes, 'get', '/v7/admin', requireAdmin)
   assertFirstHandler(sharedSchemeRoutes, 'get', '/v7/admin/originals', requireAdmin)
-  assertFirstHandler(sharedSchemeRoutes, 'post', '/v7/admin/upgrade-v6', requireAdmin)
   assertFirstHandler(sharedSchemeRoutes, 'post', '/v7/admin/import', requireAdmin)
   assertFirstHandler(sharedSchemeRoutes, 'patch', '/v7/admin/:id', requireAdmin)
   assertFirstHandler(sharedSchemeRoutes, 'delete', '/v7/admin/:id', requireAdmin)

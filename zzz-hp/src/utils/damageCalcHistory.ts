@@ -2,7 +2,6 @@ import { buildSkillDirectory, definitionId, inspectSchemeFlows } from '@shared/s
 import { selectionStructureIssue, presetDefinitionIssue, privateSkillOwnerIssue, schemePresetIndex, inspectSchemeDefinitions, inspectSchemePack, schemeVersionIssue } from '@shared/schemeValidation.js'
 import { inspectStoredFlows, normalizeStoredFlows } from './skillFlowVariants'
 import { projectLocalSchemesForExchange } from './calculatorSchemeExchangeProjection'
-import { convertLegacySchemeInput } from '@shared/legacySchemeConversion.js'
 import {
   CustomSkillValidationError,
   formatCustomSkillValidationIssues,
@@ -613,19 +612,10 @@ export async function exportDamageCalcHistoryFromStorage(
   return JSON.stringify(stripInertRetiredSkillFields(payload), null, 2)
 }
 
-export interface LegacyAgentOption {
-  id: string
-  profession?: string | null
-}
-
 export interface ImportDamageCalcHistoryOptions {
   mode?: SchemePackImportMode
   presetSkills?: Skill[]
   presetGroups?: SkillGroup[]
-  /** 旧版方案包 / 浏览器旧档原件转换所需的角色职业（自建招式旧 damageType 映射用） */
-  presetAgents?: LegacyAgentOption[]
-  /** 导入入口显式启用旧版方案包转换；默认关闭，直接调用仍按新版校验拒绝旧版 */
-  convertLegacy?: boolean
 }
 
 function readImportedSkills(
@@ -939,7 +929,6 @@ function packExpectedVersions(
 }
 
 export interface DamageCalcHistoryStorageImportOptions extends ImportDamageCalcHistoryOptions {
-  transformBatch?: (changes: CalculatorV4BatchCommitInput) => CalculatorV4BatchCommitInput
   /** 测试或隔离环境用的独立存储；缺省用共享实例 */
   storage?: CalculatorStorage
   /** 页面冲突后按用户看到的版本明确重试 */
@@ -1119,18 +1108,6 @@ async function runSchemeImport(
   const presetGroupIds = importPresetGroupIds(options)
   let root: unknown
   try { root = JSON.parse(json) } catch { return emptyImportResult(['JSON 解析失败，请检查文件格式'], mode) }
-  if (options.convertLegacy) {
-    const conversion = convertLegacySchemeInput(root, {
-      presetSkills: options.presetSkills,
-      presetGroups: options.presetGroups,
-      presetAgents: options.presetAgents,
-    })
-    if (conversion.error) return emptyImportResult([conversion.error], mode)
-    if (conversion.converted && conversion.pack) {
-      root = conversion.pack
-      if (preview) preview.notices.push(...conversion.notices)
-    }
-  }
   const document = inspectImportDocument(root)
   if (document.definitions.issue) return emptyImportResult([document.definitions.issue], mode)
   const storage = options.storage ?? getDefaultCalculatorStorage()
@@ -1172,8 +1149,7 @@ async function runSchemeImport(
     const prepared = prepareIncomingMerge(parsed, parsed.skillMerge, snapshot, presetGroupIds)
     if ('error' in prepared) return prepared.error
     if (preview) return prepared.report
-    const batch = buildMergedV4BatchInput(prepared, snapshot, quarantine)
-    const changes = options.transformBatch?.(batch) ?? batch
+    const changes = buildMergedV4BatchInput(prepared, snapshot, quarantine)
     const previousStoreRevision = snapshot.storeRevision
     const committedStoreRevision = v4BatchHasMutations(changes)
       ? (await storage.commitSchemeIdentityBatchV4({
@@ -1247,7 +1223,7 @@ async function runSchemeImport(
     changes.customGroups = customCatalogChangeSet(snapshot.customGroups, prepared.groups)
   }
   const committed = await storage.commitSchemeIdentityBatchV4({
-    ...(options.transformBatch?.(changes) ?? changes),
+    ...changes,
     presetSkills: options.presetSkills,
     expected: packExpectedVersions(snapshot, options.expected, 'replace'),
   })

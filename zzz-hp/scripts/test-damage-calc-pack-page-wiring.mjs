@@ -13,7 +13,7 @@ import { bindVueFunctions } from './_vueSetupHarness.mjs'
 import { disposeStatsDomHarness, mountCalculatorComponent } from './_skillFlowStatsDomHarness.mjs'
 import { requestResult } from '../src/utils/calculatorDirectory.ts'
 import { CALCULATOR_STORAGE_SCHEMA, createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
-import { CALCULATOR_LEGACY_STORAGE_KEYS, V6_DATABASE, checkCalculatorStorage, downloadOriginalArchive } from '../src/utils/calculatorStorageMigration.ts'
+import { CALCULATOR_LEGACY_STORAGE_KEYS, checkCalculatorStorage, downloadOriginalArchive } from '../src/utils/calculatorStorageMigration.ts'
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const read = (rel) => fs.readFileSync(path.join(SCRIPT_DIR, '..', rel), 'utf8')
@@ -159,18 +159,13 @@ try {
   })
   await library.openModal()
   await view.settle()
-  const legacyEntry = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '旧版方案升级…')
-  check('目录快照缺失时仍可打开旧版方案升级', legacyEntry && !legacyEntry.disabled)
-  legacyEntry.click()
-  await view.settle()
-  let upgradeBrowser
-  for (let retry = 0; retry < 30 && !(upgradeBrowser = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '升级浏览器旧方案' && !b.disabled)); retry++) await view.settle()
-  check('检测到旧版原件时可手动升级', Boolean(upgradeBrowser))
+  const retrieve = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '取回旧版原件')
+  check('目录快照缺失时仍可取回旧版原件', retrieve && !retrieve.disabled)
   download = undefined
-  upgradeBrowser.click()
+  retrieve.click()
   for (let retry = 0; retry < 30 && !download; retry++) await view.settle()
   assert.deepEqual(JSON.parse(await download.text()), recovered)
-  check('升级前下载与备用入口相同的原件', document.querySelector('.scheme-header-message')?.textContent.includes('旧版操作未完成'))
+  check('方案库与备用入口取回相同原件并提示下载', document.querySelector('.scheme-header-message')?.textContent.includes('下载'))
   const reading = selectFile('读取中')
   library.closeModal()
   await library.openModal()
@@ -217,45 +212,6 @@ try {
   view = null
   void last.finish()
   check('卸载后不再读取文件或发起预览', last.aborted && !previews.has('卸载前'))
-  {
-    const corruptFactory = new IDBFactory()
-    const open = corruptFactory.open(V6_DATABASE, 1)
-    open.onupgradeneeded = () => {
-      open.result.createObjectStore('meta', { keyPath: 'key' }).put({ key: 'schemePackVersion', value: 6 })
-    }
-    await new Promise((resolve, reject) => {
-      open.onsuccess = resolve
-      open.onerror = () => reject(open.error)
-    })
-    open.result.close()
-    globalThis.indexedDB = corruptFactory
-    let corruptLibrary
-    view = await mountCalculatorComponent('DamageCalcHistorySection', {
-      ref: value => { corruptLibrary = value },
-      catalogSnapshot: null, agents: [], wengines: [], driveDiscs: [],
-      refreshCatalog: success, saveScheme: success, overwriteScheme: success, clearLoaded: success,
-      loadScheme: success, useSharedSchemePreset: success, retrySchemePack: success,
-      previewImport: async () => preview, importSchemePack: async () => success(),
-    })
-    await corruptLibrary.openModal()
-    await view.settle()
-    const entry = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '旧版方案升级…')
-    entry.click()
-    await view.settle()
-    let upgrade
-    for (let retry = 0; retry < 30 && !(upgrade = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '升级浏览器旧方案' && !b.disabled)); retry++) await view.settle()
-    download = undefined
-    upgrade.click()
-    for (let retry = 0; retry < 30 && !download; retry++) await view.settle()
-    const backup = download ? JSON.parse(await download.text()) : null
-    check('v6 预检失败时仍能取回 v6 原件备份',
-      backup?.type === 'zzz-hp-scheme-recovery' && backup?.source === 'zzz-hp-calculator-schemes-v6'
-        && backup?.version === 6 && backup?.database?.stores?.meta?.values?.[0]?.value === 6)
-    check('v6 预检失败给出原因且不显示成成功',
-      (document.querySelector('.scheme-header-message')?.textContent ?? '').includes('旧版操作未完成'))
-    view.unmount()
-    view = null
-  }
 } finally {
   view?.unmount()
   globalThis.fetch = previousFetch
