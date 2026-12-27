@@ -72,6 +72,25 @@ try {
     assert.deepEqual(slot().flow.map(r => r.skillId), ['A','B','B','B','A'])
     assert.deepEqual(slot().prepared, [])
   })
+  await test('预设下拉显示成员顺序、次数、展开行数并标出不可用成员', async () => {
+    await mount()
+    assert.match(view.one('.flow-preset-preview-meta').textContent, /甲.*展开 5 行/)
+    assert.deepEqual(view.all('.flow-preset-preview-members li').map(item => item.textContent.trim()),
+      ['A ×1', 'B ×3', 'A ×1'])
+    assert.ok(view.all('.flow-preset-preview-members li').every(item => !item.classList.contains('is-invalid')))
+    const group = store.presetSkillGroups[0]
+    store.presetSkillGroups = [{ ...group, members: [...group.members,
+      { skillId: 'missing', order: 3, count: 2, includeInFlow: true }] }]
+    await view.settle()
+    assert.match(view.one('.flow-preset-preview-meta').textContent, /展开 7 行/)
+    const items = view.all('.flow-preset-preview-members li')
+    assert.equal(items.length, 4)
+    assert.deepEqual(items.map(item => item.textContent.trim()), ['A ×1', 'B ×3', 'A ×1', 'missing ×2'])
+    assert.ok(!items[0].classList.contains('is-invalid'))
+    assert.ok(items[3].classList.contains('is-invalid'))
+    assert.match(view.text(), /招式不存在或不可用/)
+    store.presetSkillGroups = [group]
+  })
   await test('预设重复插入各自编组，删除模板和解散不改变出招', async () => {
     const prep = [{ id: 'p', skillId: 'C', skillSource: 'preset' }]
     const group = store.presetSkillGroups[0]

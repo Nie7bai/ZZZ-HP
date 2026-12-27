@@ -1145,6 +1145,33 @@ const selectedPreset = computed(() => matchingPresets.value.find(group => group.
 const presetIssue = computed(() => selectedPreset.value
   ? presetGroupIssue(selectedPreset.value, buffStore.findSkill, currentAgentId.value, currentAgent.value?.element)
   : '')
+const presetPreview = computed(() => {
+  const group = selectedPreset.value
+  if (!group) return null
+  const ownerAgentId = group.agentId || currentAgentId.value
+  const members = Array.isArray(group.members)
+    ? [...group.members].filter(member => member && typeof member === 'object')
+      .sort((left, right) => (Number(left.order) || 0) - (Number(right.order) || 0))
+    : []
+  let totalRows = 0
+  const items = members.map(member => {
+    const skillId = typeof member.skillId === 'string' ? member.skillId : ''
+    const count = Number.isSafeInteger(member.count) && member.count > 0 ? member.count : 0
+    totalRows += count
+    const skill = skillId ? buffStore.findSkill(skillId) : null
+    const invalid = !skill || count <= 0 || Boolean(skill.ownerGroupId) ||
+      (skill.source !== undefined && skill.source !== 'preset') ||
+      Boolean(skill.agentId && skill.agentId !== ownerAgentId)
+    return { name: skill?.name || skillId || '缺少招式编号', count, invalid }
+  })
+  return {
+    ownerName: group.agentId
+      ? (props.agents.find(agent => agent.id === group.agentId)?.name ?? group.agentId)
+      : (currentAgent.value?.name ?? '通用'),
+    totalRows,
+    items,
+  }
+})
 
 let targetRevision = 0
 watch([activeSlotIndex, currentAgentId, () => props.flowGeneration, () => props.workspace?.flowId,
@@ -2579,6 +2606,18 @@ function scrollToAppend(list: 'flow' | 'prep') {
                   <button type="button" class="mini-btn flow-preset-insert"
                     :disabled="!selectedPreset || !!presetIssue || presetBusy || flowSwitching"
                     @click="insertPreset">{{ presetBusy ? '正在核对…' : '插入预设' }}</button>
+                  <div v-if="presetPreview" class="flow-preset-preview" :class="{ 'is-invalid': !!presetIssue }"
+                    role="status" aria-label="预设招式组预览">
+                    <span class="flow-preset-preview-meta">
+                      预设预览 · {{ presetPreview.ownerName }} · 展开 {{ presetPreview.totalRows }} 行
+                    </span>
+                    <ol class="flow-preset-preview-members">
+                      <li v-for="(item, index) in presetPreview.items" :key="index" :class="{ 'is-invalid': item.invalid }"
+                        :title="item.invalid ? '招式缺失或不可用于当前角色' : item.name">
+                        {{ item.name }} ×{{ item.count || '?' }}
+                      </li>
+                    </ol>
+                  </div>
                   <span v-if="presetIssue" role="alert">{{ presetIssue }}</span>
                 </template>
                 <span v-if="presetNotice" role="alert">{{ presetNotice }}</span>
@@ -3826,6 +3865,23 @@ function scrollToAppend(list: 'flow' | 'prep') {
 }
 .flow-presets option { color: CanvasText; background: Canvas }
 .flow-presets [role="alert"] { width: 100%; overflow-wrap: anywhere; color: #dd643b }
+.flow-preset-preview {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 4px 6px;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.flow-preset-preview.is-invalid { border-color: #dd643b; }
+.flow-preset-preview-meta { opacity: 0.8; white-space: nowrap; }
+.flow-preset-preview-members { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 0; padding: 0; list-style: none; }
+.flow-preset-preview-members li { white-space: nowrap; }
+.flow-preset-preview-members li.is-invalid { color: #dd643b; text-decoration: line-through; }
 .flow-sequence-header { flex: none; min-width: 0 }
 .flow-group-toolbar {
   display: flex;
