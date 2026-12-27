@@ -72,6 +72,55 @@ try {
     assert.deepEqual(slot().flow.map(r => r.skillId), ['A','B','B','B','A'])
     assert.deepEqual(slot().prepared, [])
   })
+  await test('预览按钮位于插入预设前，弹窗内按流程行只读展示且不可用成员标红', async () => {
+    await mount()
+    assert.equal(view.all('.flow-preset-preview-panel').length, 0, '默认不展开预览')
+    const buttons = view.all('.flow-presets button').map(button => button.textContent.trim())
+    const previewIndex = buttons.indexOf('预览')
+    const insertIndex = buttons.indexOf('插入预设')
+    assert.ok(previewIndex >= 0 && insertIndex > previewIndex, '预览按钮应在插入预设之前')
+    await click('.flow-preset-preview-btn')
+    let panel = view.one('.flow-preset-preview-panel')
+    assert.ok(panel, '点击预览应打开弹窗')
+    let summary = panel.querySelector('.flow-preset-preview-summary').textContent.replace(/\s+/g, ' ')
+    assert.match(summary, /共 5 行 · 仅展示，不参与计算/)
+    let rows = panel.querySelectorAll('.flow-preset-preview-list .sf-card')
+    assert.equal(rows.length, 5)
+    assert.deepEqual([...rows].map(row => row.querySelector('.sf-name')?.textContent.trim()), ['A', 'B', 'B', 'B', 'A'])
+    assert.deepEqual([...rows].map(row => row.querySelector('.af-step')?.textContent.trim()),
+      ['×1', '×1', '×1', '×1', '×1'])
+    assert.ok([...rows].every(row => !row.classList.contains('sf-card--skip')))
+    assert.equal(panel.querySelectorAll('.flow-preset-preview-list input, .flow-preset-preview-list button').length, 0,
+      '预览只是展示，不提供可操作控件')
+    view.one('[aria-label="关闭预设预览"]').click()
+    await view.settle()
+    assert.equal(view.all('.flow-preset-preview-panel').length, 0, '关闭后弹窗消失')
+
+    const group = store.presetSkillGroups[0]
+    store.presetSkillGroups = [{ ...group, members: [...group.members,
+      { skillId: 'missing', order: 3, count: 2, includeInFlow: true }] }]
+    await view.settle()
+    await click('.flow-preset-preview-btn')
+    panel = view.one('.flow-preset-preview-panel')
+    summary = panel.querySelector('.flow-preset-preview-summary').textContent.replace(/\s+/g, ' ')
+    assert.match(summary, /共 7 行/)
+    assert.match(summary, /1 个成员不可用/)
+    rows = panel.querySelectorAll('.flow-preset-preview-list .sf-card')
+    assert.equal(rows.length, 7)
+    assert.equal(panel.querySelectorAll('.flow-preset-preview-list .sf-card--skip').length, 2)
+    assert.match(rows[5].textContent, /missing/)
+    assert.match(panel.textContent, /招式缺失或不可用于当前角色/)
+    store.presetSkillGroups = [group]
+  })
+  await test('组栏允许移除整组并保留组外出招', async () => {
+    await mount([], [
+      { id: 'g1', skillId: 'A', skillSource: 'preset', ownerAgentId: 'a', count: 1, staggerPhase: 'normal', critMode: 'expected', editorGroupId: 'grp' },
+      { id: 'g2', skillId: 'B', skillSource: 'preset', ownerAgentId: 'a', count: 1, staggerPhase: 'normal', critMode: 'expected', editorGroupId: 'grp' },
+      { id: 'solo', skillId: 'C', skillSource: 'preset', ownerAgentId: 'a', count: 1, staggerPhase: 'normal', critMode: 'expected' },
+    ])
+    await click('.flow-group-remove')
+    assert.deepEqual(slot().flow.map(row => row.id), ['solo'])
+  })
   await test('预设重复插入各自编组，删除模板和解散不改变出招', async () => {
     const prep = [{ id: 'p', skillId: 'C', skillSource: 'preset' }]
     const group = store.presetSkillGroups[0]

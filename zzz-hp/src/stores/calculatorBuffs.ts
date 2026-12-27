@@ -66,6 +66,7 @@ import {
   packFromEffects,
   registerSkillNameLookup,
 } from '@/utils/buffEffect'
+import { registerSkillTargetIconLookup } from '@/utils/skillTargetIcons'
 import { invalidateBuffCatalogCache } from '@/utils/panelBuffCalc'
 import { getDefaultCalculatorStorage } from '@/utils/calculatorStorage'
 import { checkCalculatorStorage } from '@/utils/calculatorStorageMigration'
@@ -698,6 +699,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
         const skill = directory.records.get(skillId)
         return skill?.source === source ? skill.name : undefined
       })
+      registerSkillTargetIconLookup((skillId) => directory.records.get(skillId))
     },
     { immediate: true },
   )

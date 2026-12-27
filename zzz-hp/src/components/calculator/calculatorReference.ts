@@ -14,6 +14,8 @@ import { anomalyTypeOfStat, damageTypeLabel, damageTypesOf } from '@/utils/buffD
 import { buffStatDisplayLabel, buffStatLabelOf, buffStatUnitOf } from '@/utils/buffStatZones'
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import { allPairIds } from '@/utils/driveDiscBuild'
+import { skillTargetIcon } from '@/utils/skillTargetIcons'
+import type { SkillTypeIconInfo } from '@/utils/skillTypeIcons'
 import type { TeamSlot } from './DamageCalcPage.vue'
 
 export const sourceTypes = { agent: '角色', wengine: '音擎', bangboo: '邦布', disc: '驱动盘' } as const
@@ -48,6 +50,7 @@ export interface ReferenceHit {
   target: string
   condition: string
   skills: string[]
+  skillItems: { key: string; label: string; icon?: SkillTypeIconInfo }[]
   limits: string
   amount: string
   explanation: string
@@ -149,7 +152,13 @@ function effectText(effect: BuffEffect) {
   const explicit = damageTypesOf(effect)
   const inferred = anomalyTypeOfStat(effect.stat)
   const types = explicit.length ? explicit : inferred ? [inferred] : []
-  const skills = effect.skillTargetsPendingReview ? [] : getEffectSkillTargets(effect).map(formatSkillTargetBracket)
+  const targets = effect.skillTargetsPendingReview ? [] : getEffectSkillTargets(effect)
+  const skills = targets.map(formatSkillTargetBracket)
+  const skillItems = targets.map((target) => ({
+    key: target.kind === 'skill' ? `skill:${target.skillId}` : `type:${target.skillType}`,
+    label: formatSkillTargetBracket(target),
+    icon: skillTargetIcon(target),
+  }))
   const limits = [
     effect.skillTargetsPendingReview ? '招式待补' : '',
     types.map(damageTypeLabel).join('、'), formatApplySituationLabel(effect),
@@ -179,7 +188,7 @@ function effectText(effect: BuffEffect) {
     amount = values.length === 1 ? values[0]!.value : '按人数'
     explanation = values.map(v => v.count + ' 人 ' + v.value).join(' · ')
   }
-  return { label: attributeName(effect.stat), target: BUFF_APPLY_TARGET_LABELS[effect.applyTarget ?? 'self'], condition, skills, limits, amount, explanation }
+  return { label: attributeName(effect.stat), target: BUFF_APPLY_TARGET_LABELS[effect.applyTarget ?? 'self'], condition, skills, skillItems, limits, amount, explanation }
 }
 
 export function referenceRows(entry: ReferenceEntry, groups: ReferenceGroup[]): ReferenceHit[] {

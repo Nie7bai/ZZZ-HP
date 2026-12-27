@@ -46,7 +46,7 @@ import {
   setAffixLibraryGroupExcluded,
   statKeyOfTarget,
 } from '../src/utils/affixLibrary.ts'
-import { affixRelativeWeights, computeAffixBenefitSeriesForTable, computeAffixBenefitTable } from '../src/utils/affixBenefitAnalysis.ts'
+import { affixRelativeWeights, computeAffixBenefitSeriesForTable, computeAffixBenefitTable, computeCurrentAffixBenefitSeriesForTable } from '../src/utils/affixBenefitAnalysis.ts'
 import {
   buildOptimalEvalContext,
   computeDiffAnalysis,
@@ -924,6 +924,135 @@ console.log('\n[9] 组规则：不占词条数（2026-09-18 用户口径，普�
   check(
     '老存档没有这个键 → 不豁免（行为不变）',
     legacy.groups.every((group) => group.excludedFromTotalRolls !== true),
+  )
+}
+
+// ---------- 10. 当前词条收益 ----------
+console.log('\n[10] 当前词条收益（与新增档收益可切换）')
+{
+  const currentTable = computeAffixBenefitTable({
+    ctx,
+    baseCounts,
+    entries: library,
+    rollsPerStep: 1,
+    currentCounts: baseCounts,
+    currentMainStats: driveDiscMainStats,
+  })
+  const crit = currentTable.rows.find((row) => row.target === 'panel:critRate')
+  check('当前暴击词条档数回填', crit?.currentRolls === 3, String(crit?.currentRolls))
+  const expected = evaluateAffixCounts(ctx, baseCounts).grandTotal -
+    evaluateAffixCounts(ctx, { ...baseCounts, critRate: 2 }).grandTotal
+  check(
+    '当前暴击词条收益 = 当前第 3 档（只移除 1 档）的单独伤害差',
+    crit != null && Math.abs(crit.currentDamageDelta - expected) < 1e-4,
+    `${crit?.currentDamageDelta} vs ${expected}`,
+  )
+  const allCritRollsDelta = evaluateAffixCounts(ctx, baseCounts).grandTotal -
+    evaluateAffixCounts(ctx, { ...baseCounts, critRate: 0 }).grandTotal
+  check(
+    '当前这一档收益区别于移除整条 3 档暴击的总收益',
+    crit != null && Math.abs(crit.currentDamageDelta - allCritRollsDelta) > 1e-4,
+    `${crit?.currentDamageDelta} vs 总收益 ${allCritRollsDelta}`,
+  )
+  check(
+    '当前词条总收益 = 移除该词条当前全部 3 档暴击的伤害差',
+    crit != null && Math.abs((crit.currentTotalDamageDelta ?? 0) - allCritRollsDelta) < 1e-4,
+    `${crit?.currentTotalDamageDelta} vs ${allCritRollsDelta}`,
+  )
+  check('当前词条收益率 > 0', crit != null && crit.currentPercentDelta > 0, String(crit?.currentPercentDelta))
+  const critRows = currentTable.rows.filter((row) => row.target === 'panel:critRate')
+  const critSeries = computeCurrentAffixBenefitSeriesForTable(
+    {
+      ctx,
+      baseCounts,
+      entries: library,
+      rollsPerStep: 1,
+      currentCounts: baseCounts,
+      currentMainStats: driveDiscMainStats,
+      maxCurveSeries: 10,
+    },
+    { rows: critRows },
+  ).find((series) => series.key === crit?.entryId)
+  check(
+    '当前词条曲线从 0 档画到当前 3 档（4 个点）',
+    critSeries?.cumulativePercent.length === 4,
+    String(critSeries?.cumulativePercent.length),
+  )
+  const zeroCritDamage = evaluateAffixCounts(ctx, { ...baseCounts, critRate: 0 }).grandTotal
+  const fullCritDamage = evaluateAffixCounts(ctx, baseCounts).grandTotal
+  check(
+    '当前词条曲线第 3 档累计 = 相对 0 档全投入的提升',
+    critSeries != null &&
+      Math.abs(critSeries.cumulativePercent[3] - ((fullCritDamage - zeroCritDamage) / zeroCritDamage) * 100) < 1e-4,
+    `${critSeries?.cumulativePercent[3]} vs ${((fullCritDamage - zeroCritDamage) / zeroCritDamage) * 100}`,
+  )
+  check(
+    '当前词条曲线逐档递增且边际收益为正',
+    critSeries != null &&
+      critSeries.cumulativePercent[0] === 0 &&
+      critSeries.cumulativePercent.every((value, index, arr) => index === 0 || value >= arr[index - 1]) &&
+      critSeries.marginalPercent.slice(1).every((value) => value > 0),
+    JSON.stringify(critSeries?.marginalPercent),
+  )
+  const mixedSeries = computeCurrentAffixBenefitSeriesForTable(
+    {
+      ctx,
+      baseCounts,
+      entries: library,
+      rollsPerStep: 1,
+      currentCounts: baseCounts,
+      currentMainStats: driveDiscMainStats,
+      maxCurveSeries: 10,
+    },
+    {
+      rows: currentTable.rows.filter(
+        (row) => row.target === 'panel:critRate' || row.target === 'panel:atkPercent',
+      ),
+    },
+  )
+  const mixedCrit = mixedSeries.find((series) => series.key === crit?.entryId)
+  const mixedAtk = mixedSeries.find(
+    (series) => series.key === currentTable.rows.find((row) => row.target === 'panel:atkPercent')?.entryId,
+  )
+  check(
+    '档数不同的当前词条曲线长度各自到当前档（3 档 / 4 档，不补齐）',
+    mixedCrit?.cumulativePercent.length === 4 && mixedAtk?.cumulativePercent.length === 5,
+    `${mixedCrit?.cumulativePercent.length} / ${mixedAtk?.cumulativePercent.length}`,
+  )
+  check(
+    '当前词条曲线只有最后一档标记为「最后一词」',
+    mixedCrit != null &&
+      mixedCrit.cappedAt[3] === true &&
+      mixedCrit.cappedAt.slice(0, 3).every((value) => value === false),
+    JSON.stringify(mixedCrit?.cappedAt),
+  )
+  const total = currentTable.currentTotal
+  check('当前词条总档数只统计副词条（12 档，不含主属性）', total.rolls === 12, String(total.rolls))
+  check('主属性项数另计（4/5/6 共 3 项）', total.mainStatCount === 3, String(total.mainStatCount))
+  check(
+    '当前词条总收益 = 移除全部当前词条后的伤害差',
+    total.damageDelta > 0 && total.percentDelta > 0 &&
+      Math.abs(total.damageDelta - expected) > 0 &&
+      Math.abs(total.percentDelta - (total.damageDelta / currentTable.baselineDamage) * 100) < 1e-6,
+    `${total.damageDelta} / ${total.percentDelta}%`,
+  )
+  const mainTable = computeAffixBenefitTable({
+    ctx,
+    baseCounts,
+    entries: createDriveDiscMainStatAffixEntries(),
+    rollsPerStep: 1,
+    currentCounts: baseCounts,
+    currentMainStats: driveDiscMainStats,
+  })
+  const main = mainTable.rows.find((row) => row.entryId === 'main:slot4:critDmg')
+  check('当前 4 号位主属性条目识别为已投入 1 档', main?.currentRolls === 1, String(main?.currentRolls))
+  const withoutCurrent = computeAffixBenefitTable({ ctx, baseCounts, entries: library, rollsPerStep: 1 })
+  check(
+    '未提供当前词条时当前收益全为 0',
+    withoutCurrent.rows.every((row) => row.currentRolls === 0 && row.currentDamageDelta === 0 && row.currentTotalDamageDelta === 0) &&
+      withoutCurrent.currentTotal.rolls === 0 &&
+      withoutCurrent.currentTotal.mainStatCount === 0 &&
+      withoutCurrent.currentTotal.damageDelta === 0,
   )
 }
 

@@ -260,7 +260,7 @@ main.calculator-page.calc-arcade {
 .calc-arcade :is(.arc-toolbar,.arc-analysis) button:disabled { cursor: default; opacity: .65 }
 .calc-arcade :is(.arc-toolbar,.arc-analysis,.arcade-rail) :focus-visible { outline: 3px solid #55a5ff; outline-offset: -2px }
 
-.calc-arcade .damage-page > #damage-calc-history { display: none }
+.calc-arcade .damage-page #damage-calc-history { display: none }
 .calc-arcade ~ .theme-toggle { display: none }
 .calc-arcade [data-section="stat"] #flow-damage.sf-rec-panel { display: flex; flex-direction: column; gap: 0 }
 .calc-arcade #flow-records .sf-rec-actions { flex-wrap: wrap }

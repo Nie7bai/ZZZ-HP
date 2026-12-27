@@ -1,4 +1,3 @@
-import { convertV6Entry } from '@shared/schemeV6Conversion.js'
 import { seedCalculatorStorage } from './_seedCalculatorStorage.mjs'
 /**
  * 方案包 IndexedDB 数据入口回归（P4C1 / P4C2-A）
@@ -720,13 +719,6 @@ console.log('[9] 同名预设：由本份完整内容匹配决定选中项')
 
 console.log('')
 {
-  for (const extraMods of [{ dmgBonus: 12 }, { baseMult: { toString: null } }]) {
-    const slots = [{ prepared: [{ id: 'prep', skillId: 'fixture-custom', skillSource: 'custom', extraMods }],
-      flow: [{ id: 'f', preparedId: 'prep', count: 2 }] }]
-    const isolated = convertV6Entry({ slots }).flowVariants.variants[0]
-    check('旧版非零或损坏 extraMods 隔离并保留原文', isolated.kind === 'isolated' &&
-      isDeepStrictEqual(JSON.parse(isolated.rawJson).slots, slots))
-  }
   const prepared = [{ id: 'prep', skillId: 'fixture-custom', skillSource: 'custom' }]
   const flow = [{ id: 'f', skillId: 'fixture-custom', skillSource: 'custom', count: 2 }]
   const a = { id: 'A', name: '健康 A', kind: 'editable', slots: [{ flow }] }

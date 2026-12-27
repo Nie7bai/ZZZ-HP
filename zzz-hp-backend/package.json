@@ -13,6 +13,8 @@
     "start": "node src/app.js",
     "migrate:skill-multiplier": "node scripts/migrate-skill-multiplier-format.mjs",
     "migrate:skill-multiplier:write": "node scripts/migrate-skill-multiplier-format.mjs --write",
+    "migrate:boss-defense-precision": "node scripts/migrate-boss-defense-precision.mjs",
+    "migrate:boss-defense-precision:write": "node scripts/migrate-boss-defense-precision.mjs --write",
     "dev": "node --watch src/app.js",
     "import:nanoka": "node scripts/import-nanoka.mjs",
     "import:nanoka:dry": "node scripts/import-nanoka.mjs --dry-run",

@@ -2,6 +2,7 @@
 import type { BuffModSource } from '@/utils/panelBuffCalc'
 import BuffModsDisplay from '@/components/calculator/BuffModsDisplay.vue'
 import BuffRichText from '@/components/calculator/BuffRichText.vue'
+import BuffNoteParagraphs from '@/components/calculator/BuffNoteParagraphs.vue'
 import { effectSummaryLabel } from '@/utils/buffEffect'
 import { hasNonZeroBuffMods } from '@/utils/calculatorUi'
 import { computed } from 'vue'
@@ -36,7 +37,7 @@ function statLabel(stat: string) {
         <span v-if="source.blockName" class="buff-block-tag">{{ source.blockName }}</span>
       </p>
       <p v-if="source.note?.trim()" class="buff-source-note">
-        <BuffRichText :text="source.note" />
+        <BuffNoteParagraphs :text="source.note" />
       </p>
       <div
         v-if="hasNonZeroBuffMods(source.mods)"

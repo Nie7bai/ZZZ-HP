@@ -137,6 +137,43 @@ try {
   await click('.ref-help .arc-dismiss')
   assert.equal(JSON.stringify(props), original)
   console.log('1E 资料库通过 · 四类查阅、队内筛选、等级隔离、注释、反查定位和返回')
+
+  view.unmount()
+  view = null
+  const { registerSkillTargetIconLookup } = await import('../src/utils/skillTargetIcons.ts')
+  const { registerSkillNameLookup } = await import('../src/utils/buffEffect.ts')
+  registerSkillNameLookup(id => (id === 'sk-a' ? '测试招式' : undefined))
+  registerSkillTargetIconLookup(id => (id === 'sk-a'
+    ? { damageType: 'normal', skillTypes: ['basic'], element: '火' }
+    : undefined))
+  view = await mountCalculatorComponent('ReferenceDetail', {
+    entry: {
+      kind: 'agent', id: 'icon-test', name: '测试角色', avatar: null, meta: '火 · 锋御', summary: '未设置',
+      groups: [{
+        rank: 0, note: '',
+        blocks: [{
+          id: 'icon-block', name: '核心被动',
+          effects: [{
+            id: 'icon-effect', kind: 'fixed', stat: 'critDmg', value: 20, applyTarget: 'self',
+            skillTargets: [
+              { kind: 'skill', skillId: 'sk-a' },
+              { kind: 'skillType', skillType: 'basic' },
+            ],
+          }],
+        }],
+      }],
+    },
+    rank: 0, cumulative: false,
+    'onUpdate:rank': value => { view.state.rank = value },
+    'onUpdate:cumulative': value => { view.state.cumulative = value },
+  })
+  await view.settle()
+  await click('.ref-range')
+  assert.equal(length('.ref-skill-list li'), 2)
+  assert.equal(length('.ref-skill-list li .skill-type-icon'), 2)
+  assert.match(view.one('.ref-skill-list').textContent, /测试招式/)
+  assert.match(view.one('.ref-skill-list').textContent, /普通攻击/)
+  console.log('1E 资料库适用招式弹层：指定招式与类型都有图标')
 } finally {
   view?.unmount()
   await disposeStatsDomHarness()

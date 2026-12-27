@@ -10,11 +10,14 @@ const props = defineProps<{
   agents: { id: string; name: string }[]
   needsAgents: (row: FlowEntry) => boolean
   hasSelection: boolean
+  collapsed: boolean
 }>()
 const emit = defineEmits<{
   edit: [members: FlowEntry[], field: FlowEditField, value: string]
   append: []
+  toggle: []
   dissolve: []
+  remove: []
   drag: [event: DragEvent]
   end: []
   position: []
@@ -49,11 +52,15 @@ const fields = computed(() => {
 </script>
 
 <template>
-  <li class="flow-editor-group" :aria-label="'组 ' + group.number + ' 批改'">
+  <li class="flow-editor-group" :class="{ 'is-collapsed': collapsed }" :aria-label="'组 ' + group.number + ' 批改'">
     <button type="button" class="flow-group-grip" draggable="true"
       title="拖动整组，或点击指定位置" @click="emit('position')"
       @dragstart="emit('drag', $event)" @dragend="emit('end')">
       ⠿ 组{{ group.number }} · {{ group.members.length }} 招
+    </button>
+    <button type="button" class="flow-group-toggle" :aria-expanded="!collapsed"
+      :title="collapsed ? '展开组内出招' : '收起组内出招'" @click="emit('toggle')">
+      {{ collapsed ? '展开' : '收起' }}
     </button>
     <label v-for="field in fields" :key="field.key" :class="{ mixed: field.value === undefined }">
       {{ field.label }}
@@ -67,6 +74,7 @@ const fields = computed(() => {
     </label>
     <button type="button" class="flow-group-append" :disabled="!hasSelection" @click="emit('append')">加入勾选行</button>
     <button type="button" class="flow-group-dissolve" @click="emit('dissolve')">解散</button>
+    <button type="button" class="flow-group-remove" @click="emit('remove')">移除整组</button>
   </li>
 </template>
 
@@ -112,4 +120,5 @@ const fields = computed(() => {
 }
 .flow-editor-group button:disabled { opacity: .55; cursor: default }
 .flow-group-append { margin-left: auto }
+.flow-group-remove { color: #ffb4a8; border-color: #8f4a43; }
 </style>
