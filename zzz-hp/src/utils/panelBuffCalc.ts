@@ -343,6 +343,24 @@ export function resolvePanelBuffSelectionForSlot(ctx: PanelCalcContext, slotInde
   return resolveLoadoutSelection(ctx, slotIndex, items)
 }
 
+function dropEmptySlotSelection(multi: MultiSlotBuffSelection, slotIndex: number) {
+  const slot = multi.bySlot[slotIndex]
+  if (slot && !Object.keys(slot.enabledIds).length && !Object.keys(slot.stacksByEffectId).length &&
+      !Object.keys(slot.manualTouchedIds ?? {}).length && !Object.keys(slot.singleRecipients ?? {}).length) {
+    delete multi.bySlot[slotIndex]
+  }
+}
+
+/** 场地效果缺省关闭。自动关闭与从未开启等价，手动关停、指定受益者和零层均须保留。 */
+export function compactEnvironmentSelections(multi: MultiSlotBuffSelection) {
+  for (const store of [multi.team, ...Object.values(multi.bySlot)]) {
+    for (const [id, enabled] of Object.entries(store.enabledIds)) {
+      if (!enabled && !store.manualTouchedIds?.[id] && isEnvironmentBuffSourceKey(id)) delete store.enabledIds[id]
+    }
+  }
+  for (const key of Object.keys(multi.bySlot)) dropEmptySlotSelection(multi, Number(key))
+}
+
 export function setBuffEffectEnabled(
   multi: MultiSlotBuffSelection,
   slotIndex: number,
@@ -351,6 +369,14 @@ export function setBuffEffectEnabled(
   enabled: boolean,
   options?: { manual?: boolean },
 ): void {
+  if (options?.manual === false && !enabled && isEnvironmentBuffSourceKey(effectId)) {
+    const store = buffStoreForEffect(multi, slotIndex, applyTarget)
+    if (!store) return
+    delete store.enabledIds[effectId]
+    delete store.manualTouchedIds?.[effectId]
+    if (!usesSharedSelection(applyTarget)) dropEmptySlotSelection(multi, slotIndex)
+    return
+  }
   const store = ensureBuffStoreForEffect(multi, slotIndex, applyTarget)
   store.enabledIds = { ...store.enabledIds, [effectId]: enabled }
   if (options?.manual === false) {
@@ -391,8 +417,10 @@ export function syncEnvironmentEffectEnabled(
   multi: MultiSlotBuffSelection,
   slotIndex: number,
   effect: BuffEffect,
-  enabled: boolean,
+  active: boolean,
+  teamSlots: Array<{ agentId?: string | null }>,
 ) {
+  const enabled = active && (usesSharedSelection(effect.applyTarget) || !!teamSlots[slotIndex]?.agentId)
   const store = buffStoreForEffect(multi, slotIndex, effect.applyTarget)
   if (store?.manualTouchedIds?.[effect.id] || (store?.enabledIds[effect.id] ?? false) === enabled) return
   setBuffEffectEnabled(multi, slotIndex, effect.id, effect.applyTarget, enabled, { manual: false })
@@ -436,7 +464,7 @@ export function syncTeamProfessionAutoEnabled(
     const provider = item.providerSlot ?? slotIndex
     if (isEnvironmentBuffSourceKey(item.sourceKey)) {
       if (envBlockActive.has(environmentBlockKey(item))) {
-        syncEnvironmentEffectEnabled(multi, provider, effect, resolveEnvironmentBlockItemEnabled(effect, teamSlots, agents))
+        syncEnvironmentEffectEnabled(multi, provider, effect, resolveEnvironmentBlockItemEnabled(effect, teamSlots, agents), teamSlots)
       }
       continue
     }

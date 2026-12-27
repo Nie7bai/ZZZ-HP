@@ -82,7 +82,7 @@ export interface DamageCalcTeamSlotSnapshot {
 export interface DamageCalcPanelSnapshot {
   externalPanel: PanelStats
   /**
-   * 每人一份五大类技能等级（面板导入配置；缺省全 12）。
+   * 每人一份五大类技能等级，缺省按影画上限取值（见 skillTalentLevels）。
    * 用于按技能等级成长的招式倍率和读取技能等级的增益。
    */
   skillTalentLevelsByAgent?: Record<

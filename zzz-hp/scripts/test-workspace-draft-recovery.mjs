@@ -76,7 +76,7 @@ async function verify(label, fault, test, options = {}) {
       if (request) dependencies[key] = { ...imports[key], [method]: request }
     }
     page = mountVueSetup(url, { plugins: [pinia], imports: dependencies, expose: [
-      'previewImport', 'importSchemePack', 'retryPersistWorkingDraft', 'enemyInput', 'crisisPhases', 'defenseSeasons',
+      'previewImport', 'importSchemePack', 'retryPersistWorkingDraft', 'enemyInput', 'crisisPhases', 'currentDefenseSeasons',
       'multiSlotBuffSelection', 'mainSlotBuffSelection', 'buffPickerViewSlotIndex', 'buildBuffCollectContext', 'loadEnvironmentBuffCatalogs', 'buffPickerOpen',
       'restoreWorkingState', 'panelCalcSectionRef', 'activeHistoryId', 'loadHistoryEntry', 'saveHistoryEntry',
       'overwriteHistoryEntry', 'draftSaveWarning', 'catalogSnapshot', 'refreshCatalogSnapshot', 'captureWorkingDraft',
@@ -85,6 +85,7 @@ async function verify(label, fault, test, options = {}) {
       'envBuffPhaseId', 'envBuffFrontierId', 'envBuffNodeId', 'comparisonSession',
       'historySectionRef', 'extraGains', 'schemeSlots', 'slotPanels', 'applyUnifiedImport',
       'teamSlots', 'clearSlot', 'envSchemeNotice', 'envBuffFilterHint', 'battleContext', 'restoreCommittedSchemePack',
+      'activeSlot', 'resolveImportPreview', 'configurationCalculationRuntime',
     ] })
     const vm = page.vm
     vm.panelCalcSectionRef = {
@@ -604,11 +605,11 @@ for (const slots of [undefined, {}, [null], [{}, {}, {}, {}]]) {
 const defense = { seasonId:'season', phase:'01',version:'2.0',frontiers:[{id:'current',title:'第五防线',rooms:[]}] }
 for (const order of ['恢复前', '恢复后']) {
   await verify('R5 防卫目录在' + order + '到达，不能改选已下架的防线', '', async ({vm,seed}) => {
-    if (order==='恢复前') vm.defenseSeasons = [defense]
+    if (order==='恢复前') vm.currentDefenseSeasons = [defense]
     const result = await vm.loadHistoryEntry(seed.created[1].entry.id)
     assert.ok(result.ok,result.message)
     const before = vm.captureWorkingDraft()
-    if (order==='恢复后') vm.defenseSeasons = [defense]
+    if (order==='恢复后') vm.currentDefenseSeasons = [defense]
     await nextTick()
     await vm.persistWorkingDraftNow()
     assert.equal(vm.envBuffFrontierId,'unavailable')
@@ -630,7 +631,7 @@ for (const change of ['其他增益','取消房间']) {
         createEmptyBuffEffect({ id:name,stat:'dmgBonus',value:5,applyTarget:'team',scope:'general',enabledDefault:false })
       ]}]},
     }))
-    vm.defenseSeasons=[{...defense,frontiers:[{...defense.frontiers[0],rooms}]}]
+    vm.currentDefenseSeasons=[{...defense,frontiers:[{...defense.frontiers[0],rooms}]}]
     vm.envBuffMode='defense'
     await nextTick()
     vm.envBuffPhaseId='season'
@@ -725,11 +726,11 @@ const withRoom = { ...defense, frontiers: [{ ...defense.frontiers[0], rooms: [{
 }] }] }
 for (const order of ['恢复前','恢复后']) {
   await verify('R5 有效防线目录在' + order + '到达不修改勾选、不新建草稿', '', async ({vm,seed}) => {
-    if (order === '恢复前') vm.defenseSeasons = [withRoom]
+    if (order === '恢复前') vm.currentDefenseSeasons = [withRoom]
     const result = await vm.loadHistoryEntry(seed.created[1].entry.id)
     assert.ok(result.ok,result.message)
     const original = await storage.readRestoreSnapshot()
-    if (order === '恢复后') vm.defenseSeasons = [withRoom]
+    if (order === '恢复后') vm.currentDefenseSeasons = [withRoom]
     await nextTick()
     const { collectAllBuffEffects } = await import('@/utils/panelBuffCalc')
     const { isEffectEnabled } = await import('@/utils/buffEffect')
@@ -916,7 +917,7 @@ await verify('N10 来源无法应用后只改流程，重开不猜测原方案�
 const {defaultAgentBuffDocs} = await import('@/data/calculatorBuffDefaults')
 const pair = defaultAgentBuffDocs.slice(0,2)
 await verify('N11 切换受益角色再切回，不补写未勾选的环境增益', '', async ({vm,seed}) => {
-  vm.defenseSeasons = [withRoom]
+  vm.currentDefenseSeasons = [withRoom]
   assert.ok((await vm.loadHistoryEntry(seed.created[1].entry.id)).ok)
   const before = vm.captureWorkingDraft().multiSlotBuffSelection
   vm.buffPickerViewSlotIndex = 1
@@ -935,7 +936,7 @@ await verify('N11 切换受益角色再切回，不补写未勾选的环境增�
 await verify('N11 环境勾选快照是唯一来源时，恢复和改回后的比较结果一致', '', async ({vm}) => {
   const { collectAllBuffEffects } = await import('@/utils/panelBuffCalc')
   const { SCHEME_PACK_VERSION } = await import('@shared/schemeValidation.js')
-  vm.defenseSeasons = [withRoom]
+  vm.currentDefenseSeasons = [withRoom]
   vm.envBuffMode = 'defense'
   await nextTick()
   vm.envBuffFrontierId = 'current'
@@ -1188,7 +1189,7 @@ for (const mode of ['默认关闭','层数与职业条件']) {
     effects.push({...effects[0], id:'conditional', teamProfession:pair[0].profession || '强攻',applyTarget:'self'})
   }
   await verify('R3 未勾选环境效果的' + mode + '不能让改回原值的方案误报未保存', '', async ({vm,seed}) => {
-    vm.defenseSeasons=[field]
+    vm.currentDefenseSeasons=[field]
     assert.ok((await vm.loadHistoryEntry(seed.created[1].entry.id)).ok)
     await nextTick()
     const before=vm.captureWorkingDraft()
@@ -1403,6 +1404,202 @@ await verify('R2 / R3 未单列技能等级的角色随影画取上限，改回�
     return {A:e}
   },
 })
+
+for (const failed of ['new', 'old']) {
+  let refresh = false
+  let recovered = false
+  await verify('F1 重试目录时只替换成功部分，继续计算 ' + failed, '', async ({ vm }) => {
+    const before = vm.captureWorkingDraft().multiSlotBuffSelection
+    assertEnvironmentEnabled(vm, 'defense-buff-181')
+    refresh = true
+    await vm.loadEnvironmentBuffCatalogs()
+    assert.match(vm.battleContext.error, /503/)
+    assert.ok(vm.battleContext.defense.some(s => s.seasonId === 'other-v2'))
+    assertEnvironmentEnabled(vm, 'defense-buff-181')
+    assert.deepEqual(vm.captureWorkingDraft().multiSlotBuffSelection, before)
+    assert.equal(vm.hasUnsavedChanges, false)
+    recovered = true
+    await vm.loadEnvironmentBuffCatalogs()
+    assert.equal(vm.battleContext.error, '')
+    assert.deepEqual(vm.battleContext.defense.map(s => s.seasonId), ['other-v2'], '成功的空目录必须生效')
+  }, {
+    beforeMount(store) { store.agents = pair },
+    schemes: ({ entry }) => ({ A: defenseEntry(twoAgents(entry)) }),
+    fetchDefense: async variant => {
+      if (variant !== failed) return [{ ...defense, seasonId: refresh ? 'other-v2' : 'other-v1' }]
+      if (recovered) return []
+      if (refresh) throw Error('503')
+      return [withRoom]
+    },
+  })
+}
+
+await verify('F2 再点已选角色不能清掉影画和手填等级', '', async ({ vm }) => {
+  const editor = mountVueSetup(editRoleUrl, {
+    props: { open: false, teamSlots: vm.teamSlots, activeSlot: 1, agents: pair, wengines: [], driveDiscs: [],
+      skillTalentLevelsByAgent: vm.captureWorkingDraft().panelState.skillTalentLevelsByAgent },
+    imports: { ...roleImports, '@/composables/useArcadeDialog': { useArcadeDialog: () => ({}) } },
+    expose: ['selected', 'draftSkillTalentLevels', 'pickAgent'],
+  })
+  try {
+    editor.props.open = true
+    await nextTick()
+    editor.vm.draftSkillTalentLevels.special = 8
+    editor.vm.pickAgent(pair[1].id)
+    await nextTick()
+    assert.deepEqual([editor.vm.selected.rank, editor.vm.draftSkillTalentLevels.basic,
+      editor.vm.draftSkillTalentLevels.special], [1, 7, 8])
+    editor.vm.pickAgent(pair[0].id)
+    await nextTick()
+    assert.deepEqual([editor.vm.selected.rank, editor.vm.draftSkillTalentLevels.basic], [0, 6])
+  } finally { editor.unmount() }
+}, { beforeMount(store) { store.agents = pair }, schemes: ({ entry }) => ({ A: twoAgents(entry, 1) }) })
+
+for (const mode of ['affix', 'panel']) {
+  const convert = { ...roomBuff.effectBlocks[0].effects[0], id: 'scale', kind: 'convert', applyTarget: 'self',
+    convert: { from: 'skillLevelSpecial', panelSource: 'final', ratioPercent: 150, initialBase: 0 } }
+  const roles = [{ ...pair[0], mindscapeBuffs: [{ effectBlocks: [{ id: 'growth', name: '技能增伤', effects: [convert] }] }] }, pair[1]]
+  await verify('F3 ' + mode + ' 编辑中的等级同时送到面板、普通与额外增益，确认前不污染工作区', '', async ({ vm }) => {
+    const levels = vm.captureWorkingDraft().panelState.skillTalentLevelsByAgent
+    const agent = roles[0].id
+    const input = { agents: roles, teamSlots: vm.teamSlots, wengines: [], driveDiscs: [], slotPanels: vm.slotPanels,
+      skillTalentLevelsByAgent: levels }
+    const editor = mountVueSetup(editRoleUrl, {
+      props: { ...input, open: false, activeSlot: 0, resolvePanelPreview: vm.resolveImportPreview,
+        onConfirm: payload => vm.applyUnifiedImport(payload) },
+      imports: { ...roleImports, '@/composables/useArcadeDialog': { useArcadeDialog: () => ({}) } },
+      expose: ['draftSkillTalentLevels', 'liveFinalPanel', 'buffAdvancedOpen', 'advancedConfigurationParameters', 'confirm', 'draftAffixCounts', 'entryMode', 'draftExternalPanel'],
+    })
+    try {
+      editor.props.open = true
+      await nextTick()
+      editor.vm.entryMode = mode
+      for (const k in editor.vm.draftAffixCounts) editor.vm.draftAffixCounts[k] = 0
+      for (const k in editor.vm.draftExternalPanel) editor.vm.draftExternalPanel[k] = 0
+      Object.assign(editor.vm.draftExternalPanel, { hp: 20000, atk: 2000, def: 1000 })
+      await nextTick()
+      const before = editor.vm.liveFinalPanel.dmgBonus
+      editor.vm.draftSkillTalentLevels.special = 7
+      await nextTick()
+      const edited = editor.vm.liveFinalPanel.dmgBonus
+      editor.vm.buffAdvancedOpen = true
+      const params = Object.values(editor.vm.advancedConfigurationParameters)
+      assert.deepEqual(params.map(v => [v.convertBase?.value, v.amount]), [[7, 10.5], [7, 14]])
+      assert.equal(before - edited, 17.5, '普通增益 7.5、额外 Buff 10 个百分点')
+      assert.equal(vm.captureWorkingDraft().panelState.skillTalentLevelsByAgent[agent].special, 12)
+      editor.vm.confirm()
+      await nextTick()
+      assert.equal(vm.captureWorkingDraft().panelState.skillTalentLevelsByAgent[agent].special, 7)
+      assert.equal(vm.configurationCalculationRuntime.getGlobalPanelStages(0).finalBreakdown.finalPanel.dmgBonus, edited)
+    } finally { editor.unmount() }
+  }, {
+    beforeMount(store) { store.agents = roles },
+    schemes: ({ entry }) => {
+      const e = twoAgents(entry)
+      e.panelState.extraGains = [{ id: 'gain', name: '额外技能增伤', applySlot: 0, sourceSlot: 0,
+        effects: [{ ...convert, id: 'extra-level', convert: { ...convert.convert, ratioPercent: 200 } }] }]
+      return { A: e }
+    },
+  })
+}
+
+await verify('F4 原样确认不补写缺省等级，主动改低仍可暂存和恢复', '', async ({ vm }) => {
+  const values = () => vm.captureWorkingDraft().panelState.skillTalentLevelsByAgent
+  const id = pair[0].id
+  const payload = { ...vm.captureWorkingDraft().teamSlots[0], panelSource: 'imported',
+    externalPanel: vm.slotPanels[id].importedPanel, panelSourceDetail: 'manual',
+    importedConvertBaked: vm.slotPanels[id].importedConvertBaked,
+    affixDriveDiscMainStats: vm.slotPanels[id].affixDriveDiscMainStats, skillTalentLevels: createDefaultSkillTalentLevels(1) }
+  assert.equal(values()[id], undefined)
+  vm.applyUnifiedImport(payload)
+  await nextTick()
+  assert.equal(values()[id], undefined)
+  await vm.persistWorkingDraftNow()
+  assert.equal(vm.hasUnsavedChanges, false)
+  assert.equal((await storage.readRestoreSnapshot()).draft, null)
+  vm.applyUnifiedImport({ ...payload, skillTalentLevels: { ...payload.skillTalentLevels, special: 7 } })
+  await nextTick()
+  await vm.persistWorkingDraftNow()
+  assert.equal(vm.hasUnsavedChanges, true)
+  storage.close()
+  await vm.restoreWorkingState()
+  assert.equal(values()[id].special, 7)
+  assert.equal(values()[pair[1].id].basic, 7)
+  vm.applyUnifiedImport(payload)
+  await nextTick()
+  await vm.persistWorkingDraftNow()
+  assert.equal(vm.hasUnsavedChanges, false, '改回原等级时不应有未保存提示')
+  // 已有草稿须覆盖中间值。重开不能恢复改低时的等级，也不能改变队友。
+  storage.close()
+  await vm.restoreWorkingState()
+  assert.equal(values()[id]?.special ?? createDefaultSkillTalentLevels(1).special, 12)
+  assert.equal(values()[pair[1].id].basic, 7)
+  assert.equal(vm.hasUnsavedChanges, false)
+}, {
+  beforeMount(store) { store.agents = pair },
+  schemes: ({ entry }) => {
+    const e = twoAgents(entry, 1)
+    delete e.panelState.skillTalentLevelsByAgent[pair[0].id]
+    const { writePanelSource, writeAffixInputsIntoSource } = imports['@/utils/agentPanelSources']
+    e.slotPanels = { [pair[0].id]: writeAffixInputsIntoSource(
+      writePanelSource(undefined, 'imported', { atk: 2400 }, { importedAt: 1, source: 'manual' }),
+      { affixDriveDiscMainStats: {} },
+    ) }
+    return { A: e }
+  },
+})
+
+for (const target of ['team', 'self']) {
+  const roles = [{ ...pair[0], profession: '支援' }, { ...pair[1], profession: '强攻' }]
+  await verify('F5 场地人数条件满足再撤销不留下自动关停记录 ' + target, '', async ({ vm }) => {
+    const selection = () => vm.captureWorkingDraft().multiSlotBuffSelection
+    const before = selection()
+    const id = 'defense-buff-181::b::' + target + '::conditional'
+    const current = () => target === 'self' ? selection().bySlot[0] : selection().team
+    assert.equal(current()?.enabledIds[id], undefined)
+    const teamSlots = vm.teamSlots.map((slot, index) => index === 1 ? { ...slot, agentId: roles[1].id } : slot)
+    const preview = vm.resolveImportPreview({ teamSlots, slotIndex: 1, externalPanel: { atk: 2000 },
+      skillTalentLevels: createDefaultSkillTalentLevels(), driveDiscMainStats: {} })
+    assert.deepEqual(selection(), before, '试选队友不能提前修改场地选择')
+    vm.activeSlot = 1
+    vm.applyUnifiedImport({ ...teamSlots[1], panelSource: 'imported', importedConvertBaked: {},
+      externalPanel: { atk: 2000 }, skillTalentLevels: createDefaultSkillTalentLevels(), affixDriveDiscMainStats: {} })
+    await nextTick()
+    assert.equal(current().enabledIds[id], true)
+    const actual = vm.configurationCalculationRuntime.getGlobalPanelStages(1).finalBreakdown.finalPanel.dmgBonus
+    assert.equal(actual, 50, '两条原有增伤合计 20%，新职业档 +30%')
+    assert.equal(preview.finalPanel.dmgBonus, actual, '试选与确认后的场地职业档应一致')
+    if (target === 'self') {
+      assert.equal(selection().bySlot[1]?.enabledIds[id], true)
+      assert.equal(selection().bySlot[2]?.enabledIds[id], undefined)
+    }
+    vm.clearSlot(1)
+    await nextTick()
+    assert.deepEqual(selection(), before)
+    await vm.persistWorkingDraftNow()
+    assert.equal(vm.hasUnsavedChanges, false)
+    assert.equal((await storage.readRestoreSnapshot()).draft, null)
+    const { setBuffEffectEnabled, setBuffEffectStacks } = await import('@/utils/panelBuffCalc')
+    setBuffEffectEnabled(vm.multiSlotBuffSelection, 0, id, target, false)
+    setBuffEffectStacks(vm.multiSlotBuffSelection, 0, id, target, 0)
+    vm.teamSlots[1].agentId = roles[1].id
+    await nextTick()
+    assert.equal(current().enabledIds[id], false)
+    assert.equal(current().stacksByEffectId[id], 0)
+    assert.equal(current().manualTouchedIds[id], true)
+  }, {
+    beforeMount(store) { store.agents = roles },
+    schemes: ({ entry }) => ({ A: defenseEntry({ ...entry, teamSlots: [{ agentId: roles[0].id }] }) }),
+    fetchDefense: async variant => {
+      if (variant === 'old') return []
+      const field = structuredClone(withRoom)
+      const effects = field.frontiers[0].rooms[0].roomBuff.effectBlocks[0].effects
+      effects.push({ ...effects[0], id: 'conditional', applyTarget: target, teamProfession: '强攻',
+        teamProfessionValues: [30, null, null], kind: 'stacked', valuePerStack: 30, stackable: true, maxStacks: 3 })
+      return [field]
+    },
+  })
+}
 
 const pickerUrl = new URL('../src/components/calculator/EnemyBossPickerModal.vue',import.meta.url)
 const pickerImports = await loadVueSetupImports(pickerUrl)

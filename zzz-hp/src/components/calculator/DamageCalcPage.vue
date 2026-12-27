@@ -58,6 +58,7 @@ import TeamBuilderSection from '@/components/calculator/TeamBuilderSection.vue'
 import TeamSlotSwitcher from '@/components/calculator/TeamSlotSwitcher.vue'
 import UnifiedPresetPicker, {
   type PresetTab,
+  type ResolvePanelPreview,
   type UnifiedPresetConfirmPayload,
 } from '@/components/calculator/UnifiedPresetPicker.vue'
 import type { DamageCalcSectionId } from '@/constants/damageCalcNav'
@@ -86,6 +87,7 @@ import type {
 } from '@/types/calculator'
 import {
   createDefaultSkillTalentLevels,
+  isDefaultSkillTalentLevels,
   fillSkillTalentLevels,
   type SkillTalentLevels,
 } from '@/utils/skillTalentLevels'
@@ -143,7 +145,7 @@ import {
 import { pruneRecipients, recipientSlot } from '@/utils/singleBuffRecipient'
 import { isEffectEnabled } from '@/utils/buffEffect'
 import { isEnvironmentBuffSourceKey } from '@/utils/buffEffect'
-import { buildDefaultBuffSelection, collectAllBuffEffects, excludeExtraGainEntries, createEmptyMultiSlotBuffSelection, getBuffEffectEnabled, mergeDefaultBuffSelectionIntoMulti, resolveLoadoutSelection, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, slotHasPanelConvertEffect, syncEnvironmentEffectEnabled, syncTeamProfessionAutoEnabled, toTeammateView, type MultiSlotBuffSelection, type ConvertResolveInputs, type ResolvedEffectParameters, type BuffSelectionState } from '@/utils/panelBuffCalc'
+import { buildDefaultBuffSelection, collectAllBuffEffects, compactEnvironmentSelections, excludeExtraGainEntries, createEmptyMultiSlotBuffSelection, getBuffEffectEnabled, mergeDefaultBuffSelectionIntoMulti, resolveLoadoutSelection, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, slotHasPanelConvertEffect, syncEnvironmentEffectEnabled, syncTeamProfessionAutoEnabled, toTeammateView, type MultiSlotBuffSelection, type ConvertResolveInputs, type ResolvedEffectParameters, type BuffSelectionState } from '@/utils/panelBuffCalc'
 import { computeExternalPanelFromTeamSlot, restoreAffixPanelPrecision } from '@/utils/affixPanelCalc'
 import { MULTI_SLOT_BUFF_SELECTION_KEY } from '@/utils/presetBuffScope'
 import {
@@ -185,7 +187,7 @@ import {
   resolveSkillPreviews,
   buildGenericPanelSkillContext,
 } from '@/utils/resolvedHit'
-import { createBuffCalculationRuntime, evaluateFlowHitMaps, type SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
+import { createBuffCalculationRuntime, evaluateFlowHitMaps, type BuffCalculationRuntimeInput, type SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import FixedDamageComparison from '@/components/calculator/FixedDamageComparison.vue'
 import { captureComparisonSkills, type FixedDamageComparisonInputs } from '@/utils/fixedDamageComparison'
 import { snapshotCalculationInput } from '@/utils/reactiveUnwrap'
@@ -516,7 +518,9 @@ const { envBuffMode, envBuffVersion, envBuffPhaseId, envBuffFrontierId, envBuffN
 /** 方案加载时环境恢复的提示（期数不可用 / 勾选按效果身份匹配） */
 const envSchemeNotice = ref('')
 const crisisPhases = ref<PhaseData[]>([])
-const defenseSeasons = ref<DefenseSeason[]>([])
+const currentDefenseSeasons = ref<DefenseSeason[]>([])
+const previousDefenseSeasons = ref<DefenseSeason[]>([])
+const defenseSeasons = computed(() => [...currentDefenseSeasons.value, ...previousDefenseSeasons.value])
 const deductionPeriods = ref<DeductionPeriod[]>([])
 type EnvironmentMode = Exclude<EnvironmentBuffFilterMode, 'none'>
 const environmentErrors = reactive<Partial<Record<EnvironmentMode, string>>>({})
@@ -884,7 +888,9 @@ async function fetchEnvironmentCatalog(mode: EnvironmentMode) {
       read('防卫(新)', signal => fetchDefenseSeasons('new', signal)),
       read('防卫(旧)', signal => fetchDefenseSeasons('old', signal)),
     ])
-    if (current || previous) defenseSeasons.value = [...(current ?? []), ...(previous ?? [])]
+    // 两个目录独立刷新。请求失败保留该侧已选场地，成功返回空数组仍替换。
+    if (current) currentDefenseSeasons.value = current
+    if (previous) previousDefenseSeasons.value = previous
   }
   environmentErrors[mode] = errors.join('；')
 }
@@ -1070,6 +1076,7 @@ function clearEnvironmentBuffSelections() {
   for (const store of Object.values(multiSlotBuffSelection.bySlot)) {
     clearStore(store)
   }
+  compactEnvironmentSelections(multiSlotBuffSelection)
   prevEnabledBossFieldKeys.value = []
   prevEnabledDefenseKeys.value = []
   prevEnabledDeductionNodeKeys.value = []
@@ -1190,10 +1197,13 @@ const calculationContextInput = computed(() => ({
   hits: hits.value, triggerAnomalyAgentId: triggerAnomalyAgentId.value,
   environmentBuffs: activeEnvironmentBuffs.value,
 }))
-const configurationCalculationRuntime = computed(() => createBuffCalculationRuntime({
-  contextInput: calculationContextInput.value, externalPanelPolicy: 'configured', mainExternal: null,
-  sourceExtraGains: [], staggerPhase: staggerPhase.value, globalDamageKind: damageKind.value,
-}))
+function createConfigurationRuntime(contextInput: BuffCalculationRuntimeInput['contextInput']) {
+  return createBuffCalculationRuntime({
+    contextInput, externalPanelPolicy: 'configured', mainExternal: null, sourceExtraGains: [],
+    staggerPhase: staggerPhase.value, globalDamageKind: damageKind.value,
+  })
+}
+const configurationCalculationRuntime = computed(() => createConfigurationRuntime(calculationContextInput.value))
 const flowCalculationRuntime = computed(() => createBuffCalculationRuntime({
   contextInput: calculationContextInput.value, externalPanelPolicy: 'configured',
   mainExternal: skillFlowPanelResolved.value.mainExternal,
@@ -1306,10 +1316,10 @@ const buffPickerSlotOptions = computed(() => {
   return options
 })
 
-function buildBuffCollectContext(mainSlotIdx: number) {
-  const agent = agents.value.find((item) => item.id === teamSlots[mainSlotIdx]?.agentId)
+function buildBuffCollectContext(mainSlotIdx: number, team: TeamSlot[] = teamSlots) {
+  const agent = agents.value.find((item) => item.id === team[mainSlotIdx]?.agentId)
   return {
-    teamSlots,
+    teamSlots: team,
     agents: agents.value,
     wengines: wengines.value,
     bangboo: selectedBangboo.value,
@@ -1494,7 +1504,7 @@ function discCalculationSource(): ReturnType<InventoryBridge['source']> {
     sync(team, selections) {
       // 试穿仅填充本次试算的副本，不能写回编辑中的选择。
       for (const { index } of buffPickerSlotOptions.value) {
-        const effects = collectAllBuffEffects({ ...buildBuffCollectContext(index), teamSlots: team })
+        const effects = collectAllBuffEffects(buildBuffCollectContext(index, team))
         mergeDefaultBuffSelectionIntoMulti(selections, index, effects, buildDefaultBuffSelection(effects))
         syncTeamProfessionAutoEnabled(selections, index, effects, team, agents.value)
       }
@@ -1537,19 +1547,8 @@ watch(
       ...agents.value.map((agent) => `${agent.id}:${agent.profession}`),
     ].join('|'),
   () => {
-    if (restoringWorkingState || !activeEnvironmentBuffs.value.length) return
-    for (const opt of buffPickerSlotOptions.value) {
-      const effects = collectAllBuffEffects(buildBuffCollectContext(opt.index))
-        .filter(item => isEnvironmentBuffSourceKey(item.sourceKey))
-      syncTeamProfessionAutoEnabled(
-        multiSlotBuffSelection,
-        opt.index,
-        effects,
-        teamSlots,
-        agents.value,
-      )
-    }
-    if (props.arcade && linkedTarget.value) syncTargetEffects()
+    if (restoringWorkingState) return
+    syncTeamEnvironment(teamSlots, multiSlotBuffSelection)
   },
 )
 
@@ -1819,27 +1818,31 @@ const importFinalPanelToken = computed(() =>
   }),
 )
 
-function resolveImportFinalPanel(external: PanelStats, draftSlots?: TeamSlot[]): PanelStats | null {
-  const slotIndex = activeSlot.value
-  if (panelCalcMode.value === 'optimal') {
-    return (
-      optimalAffixSectionRef.value?.previewFinalPanel?.(external, slotIndex, draftSlots) ??
-      panelCalcSectionRef.value?.previewFinalPanel?.(external, slotIndex, draftSlots) ??
-      null
-    )
+const resolveImportPreview: ResolvePanelPreview = ({
+  slotIndex, teamSlots, externalPanel, skillTalentLevels, driveDiscMainStats,
+}) => {
+  const context = calculationContextInput.value
+  const agentId = teamSlots[slotIndex]!.agentId
+  const profession = context.agents.find(agent => agent.id === agentId)?.profession
+  let slotBuffSelections = context.slotBuffSelections
+  if (teamSlots[slotIndex]?.agentId !== context.teamSlots[slotIndex]?.agentId) {
+    slotBuffSelections = cloneDraftAsPlainJson(slotBuffSelections)
+    pruneRecipients(slotBuffSelections.team, teamSlots)
+    syncTeamEnvironment(teamSlots, slotBuffSelections)
   }
-  return panelCalcSectionRef.value?.previewFinalPanel?.(external, slotIndex, draftSlots) ?? null
+  const runtime = createConfigurationRuntime({
+    ...context, teamSlots, slotBuffSelections, mainSlotIndex: slotIndex, driveDiscMainStats,
+    isMb: profession === '命破', isFengYu: profession === '锋御',
+    activeSlotPanels: { ...context.activeSlotPanels, [agentId]: fillPanelStatsDefaults(externalPanel) },
+    skillTalentLevelsByAgent: { ...context.skillTalentLevelsByAgent, [agentId]: skillTalentLevels },
+  })
+  return {
+    finalPanel: runtime.getGlobalPanelStages(slotIndex).finalBreakdown.finalPanel,
+    get configurationParameters() {
+      return runtime.getConfigurationInputs(slotIndex, 'global').configurationParameters
+    },
+  }
 }
-
-const activeFinalPanelPreview = computed(() => {
-  if (panelCalcMode.value === 'optimal') {
-    const evalResult = optimalAffixSectionRef.value?.displayEval as
-      | { finalPanel?: PanelStats }
-      | undefined
-    return evalResult?.finalPanel ?? null
-  }
-  return panelCalcSectionRef.value?.panelBreakdown?.finalPanel ?? null
-})
 
 /**
  * 「确定导入」——**唯一**的面板写盘入口（`dev-docs/calculator/affixes/affix-calc-manual.md` §1.4）。
@@ -1885,10 +1888,11 @@ function applyUnifiedImport(payload: UnifiedPresetConfirmPayload) {
       affixDriveDiscMainStats: { ...payload.affixDriveDiscMainStats },
     })
   }
-  skillTalentLevelsByAgent[agentId] = fillSkillTalentLevels(
-    payload.skillTalentLevels,
-    payload.rank,
-  )
+  const levels = fillSkillTalentLevels(payload.skillTalentLevels, payload.rank)
+  // 未单独设置过的角色继续按影画取默认值，避免仅确认弹窗就写出一份新配置。
+  if (skillTalentLevelsByAgent[agentId] || !isDefaultSkillTalentLevels(levels, payload.rank)) {
+    skillTalentLevelsByAgent[agentId] = levels
+  }
   nextTick(() => {
     panelCalcSectionRef.value?.syncLivePanelFromCommitted?.()
   })
@@ -2038,6 +2042,7 @@ async function prepareWorkspaceState<T extends WorkspaceInput>(input: T, generat
   }), team)
   const selection = cloneDraftAsPlainJson(input.multiSlotBuffSelection ?? createEmptyMultiSlotBuffSelection())
   pruneRecipients(selection.team, team)
+  compactEnvironmentSelections(selection)
   const inspected = inspectLocalScheme({
     customSkills: entry.customSkills,
     panelState: input.panelState,
@@ -3132,15 +3137,22 @@ const battleContext = computed<BattleContext>(() => {
   }
 })
 
-function syncTargetEffects() {
-  const linked = linkedTarget.value
-  if (!linked) return
-  for (const index of teamSlots.keys()) {
-    const effects = collectAllBuffEffects(buildBuffCollectContext(index))
+/** 换人预览和确认共用。选择了关联目标时由目标指定场地，其余只联动已选的效果块。 */
+function syncTeamEnvironment(team: TeamSlot[], selections: MultiSlotBuffSelection) {
+  if (!activeEnvironmentBuffs.value.length) return
+  const linked = props.arcade ? linkedTarget.value : null
+  for (const index of team.keys()) {
+    // 离队槽位也要撤销自动启用的自身效果，手动配置仍由同步入口保留。
+    if (!linked && !team[index]?.agentId && !selections.bySlot[index]) continue
+    const effects = collectAllBuffEffects(buildBuffCollectContext(index, team))
+      .filter(item => isEnvironmentBuffSourceKey(item.sourceKey))
+    if (!linked) {
+      syncTeamProfessionAutoEnabled(selections, index, effects, team, agents.value)
+      continue
+    }
     for (const { sourceKey, effect } of effects) {
-      if (!isEnvironmentBuffSourceKey(sourceKey)) continue
-      const enabled = linked.sources.has(sourceKey) && resolveEnvironmentBlockItemEnabled(effect, teamSlots, agents.value)
-      syncEnvironmentEffectEnabled(multiSlotBuffSelection, index, effect, enabled)
+      const enabled = linked.sources.has(sourceKey) && resolveEnvironmentBlockItemEnabled(effect, team, agents.value)
+      syncEnvironmentEffectEnabled(selections, index, effect, enabled, team)
     }
   }
 }
@@ -3157,7 +3169,7 @@ async function applyBattleTarget(selection: BattleSelection) {
     envBuffNodeId.value = ''
     enemyInput.value = normalizeDamageEnemyInput(selection.enemy)
     clearEnvironmentBuffSelections()
-    syncTargetEffects()
+    syncTeamEnvironment(teamSlots, multiSlotBuffSelection)
     await nextTick()
   } finally {
     applyingTarget = false
@@ -3533,21 +3545,9 @@ defineExpose({ scrollToSection, notifyWorkspaceLeave })
       :active-slot="activeSlot"
       :slot-panels="slotPanels"
       :skill-talent-levels-by-agent="skillTalentLevelsByAgent"
-      :final-panel-preview="activeFinalPanelPreview"
       :final-panel-token="importFinalPanelToken"
       :trial-discs="trialDiscs"
-      :resolve-final-panel="resolveImportFinalPanel"
-      :buff-attr-defaults="
-        panelCalcSectionRef?.getAttrDefaultsForSlot?.(activeSlot) ??
-        panelCalcSectionRef?.convertAttrDefaults ??
-        {}
-      "
-      :buff-panel-source-values="
-        panelCalcSectionRef?.getPanelSourceValuesForSlot?.(activeSlot) ??
-        panelCalcSectionRef?.convertPanelSourceValues ??
-        undefined
-      "
-      :buff-skill-talent-levels-by-agent="skillTalentLevelsByAgent"
+      :resolve-panel-preview="resolveImportPreview"
       @confirm="applyUnifiedImport"
       @update:active-panel-source="setSlotPanelActiveSource"
     />
@@ -3624,10 +3624,9 @@ defineExpose({ scrollToSection, notifyWorkspaceLeave })
       :active-agent="activeAgent"
       :slot-panels="slotPanels"
       :skill-talent-levels-by-agent="skillTalentLevelsByAgent"
-      :final-panel-preview="activeFinalPanelPreview"
       :final-panel-token="importFinalPanelToken"
       :trial-discs="trialDiscs"
-      :resolve-final-panel="resolveImportFinalPanel"
+      :resolve-panel-preview="resolveImportPreview"
       @update:active-panel-source="setSlotPanelActiveSource"
       @select-slot="selectSlot"
       @assign-agent="assignAgent"
@@ -3731,10 +3730,6 @@ defineExpose({ scrollToSection, notifyWorkspaceLeave })
       :slot-options="buffPickerSlotOptions"
       :team-slots="teamSlots"
       :agents="agents"
-      :attr-defaults="panelCalcSectionRef?.getAttrDefaultsForSlot?.(buffPickerViewSlotIndex) ?? panelCalcSectionRef?.convertAttrDefaults ?? {}"
-      :panel-source-values="panelCalcSectionRef?.getPanelSourceValuesForSlot?.(buffPickerViewSlotIndex) ?? panelCalcSectionRef?.convertPanelSourceValues ?? undefined"
-      :panel-source-values-by-slot="panelCalcSectionRef?.panelSourceValuesBySlot ?? undefined"
-      :skill-talent-levels-by-agent="skillTalentLevelsByAgent"
     >
       <template #environment-filter>
         <EnvironmentBuffFilterBar

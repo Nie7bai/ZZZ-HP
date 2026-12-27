@@ -3399,7 +3399,6 @@ defineExpose({
   },
   buffBreakdown: computed(() => displayEval.value?.breakdown ?? null),
   displayEval,
-  previewFinalPanel,
   /**
    * 原 `slotPanelPreviews`（把本区结算面板灌进槽位卡片）已删除。
    *
@@ -3407,17 +3406,6 @@ defineExpose({
    * 结果面板改由招式流程区「查看面板」展示（局外 + 局内，基于三选项，见 skillFlowPanelSource.ts）。
    */
 })
-
-function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots = props.teamSlots): PanelStats | null {
-  const index = slotIndex ?? mainSlotIndex.value
-  if (index < 0 || index >= props.teamSlots.length) return null
-  const agentId = teamSlots[index]?.agentId
-  return createBuffCalculationRuntime({ contextInput: { ...allocationInput.value, teamSlots,
-    activeSlotPanels: { ...effectiveAnomalySlotPanels.value, ...(agentId ? { [agentId]: fillPanelStatsDefaults(external) } : {}) },
-  }, externalPanelPolicy: 'configured', mainExternal: null, sourceExtraGains: [],
-    staggerPhase: props.staggerPhase, globalDamageKind: props.damageKind,
-  }).getGlobalPanelStages(index).finalBreakdown.finalPanel
-}
 </script>
 
 <template>

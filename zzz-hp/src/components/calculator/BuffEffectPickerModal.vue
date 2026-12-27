@@ -10,18 +10,15 @@ import BuffRichText from '@/components/calculator/BuffRichText.vue'
 import NumberStepper from '@/components/common/NumberStepper.vue'
 import { canChooseRecipient, chooseRecipient, recipientSlot } from '@/utils/singleBuffRecipient'
 import { useMaskClose } from '@/composables/useMaskClose'
-import type { CharacterAttrKey } from '@/types/calculator'
 import type {
   CollectedEffect,
   MultiSlotBuffSelection,
-  PanelSourceValues,
   ResolvedEffectParameters,
 } from '@/utils/panelBuffCalc'
 import { availableBuffGroupTabs, resolveLoadoutSelection, isEnvironmentBuffGroup, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, setBuffEffectStacks } from '@/utils/panelBuffCalc'
 import { formatConvertDetail, formatBuffEffectResultText, formatApplySituationLabel, isEffectEnabled, isEnvironmentBuffSourceKey } from '@/utils/buffEffect'
 
 import { formatCalcSigned } from '@/utils/calcNumberFormat'
-import type { SkillTalentLevels } from '@/utils/skillTalentLevels'
 import { buffStatFieldLabel, BUFF_STAT_FIELDS } from '@/utils/calculatorUi'
 import { buffStatLabelOf } from '@/utils/buffStatZones'
 
@@ -30,10 +27,6 @@ const props = defineProps<{
   embedded?: boolean
   locateEffect?: string
   effects: CollectedEffect[]
-  attrDefaults?: Partial<Record<CharacterAttrKey, number>>
-  panelSourceValues?: PanelSourceValues
-  /** 按队伍槽位的局外/局内转模取值（队友转模来源） */
-  panelSourceValuesBySlot?: Record<number, PanelSourceValues>
   /** 可选角色槽位（Buff 勾选视角） */
   slotOptions?: { index: number; label: string }[]
   /** 强制显示的分组（如场地，即使当前无效果） */
@@ -42,8 +35,6 @@ const props = defineProps<{
   teamSlots?: Array<{ agentId?: string | null }>
   /** 代理人列表（读取 profession） */
   agents?: Array<{ id: string; profession?: string | null }>
-  /** 技能等级转模来源：按角色 id 的五大类技能等级 */
-  skillTalentLevelsByAgent?: Record<string, Partial<SkillTalentLevels> | null>
   /**
    * 共享效果参数解析结果（Spec §2.3 第 6 项 / §5.1）：按显式查看槽位的全局上下文解析。
    * 提供时基数与折算值都读它 —— 未启用的效果同样能显示待选参数，且与结算同一套算法。

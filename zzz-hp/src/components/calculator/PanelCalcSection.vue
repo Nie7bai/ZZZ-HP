@@ -9,13 +9,11 @@ import type {
   AgentBuffDoc,
   AnomalyDamageSubKind,
   BangbooBuffDoc,
-  CharacterAttrKey,
   DriveDiscBuffDoc,
-  SkillCalcContext,
   WengineBuffDoc,
 } from '@/types/calculator'
 import type { DamageCalcPanelSnapshot, FlowBuffOverride } from '@/types/damageCalcHistory'
-import { createDefaultExternalPanel, createEmptyAffixCounts, createEmptyAffixDriveDiscMainStats, fillPanelStatsDefaults, type AffixCounts, type AffixDriveDiscMainStats, type PanelCalcMode, type PanelStats } from '@/types/calculatorPanel'
+import { createDefaultExternalPanel, createEmptyAffixCounts, createEmptyAffixDriveDiscMainStats, type AffixCounts, type AffixDriveDiscMainStats, type PanelCalcMode, type PanelStats } from '@/types/calculatorPanel'
 import {
   panelOfSource,
   resolveActivePanel,
@@ -223,10 +221,6 @@ const selectedBangboo = computed(
     emptyBangboo,
 )
 
-const convertAttrDefaults = computed<Partial<Record<CharacterAttrKey, number>>>(() =>
-  globalCalculationRuntime.value.getConfigurationInputs(mainSlotIndex.value, 'global').attrDefaults,
-)
-
 /**
  * 某槽位的局外面板 —— **只认该角色自己存着的那份（激活那份）**。
  *
@@ -277,25 +271,6 @@ function getConfigurationParametersForSlot(slotIndex: number, rowOverride?: Flow
   return globalCalculationRuntime.value.getConfigurationInputs(slotIndex, rowOverride ? 'unavailable' : 'global', rowOverride).configurationParameters
 }
 
-function getAttrDefaultsForSlot(slotIndex: number) {
-  return globalCalculationRuntime.value.getConfigurationInputs(slotIndex, 'global').attrDefaults
-}
-
-function getPanelSourceValuesForSlot(slotIndex: number) {
-  return getPanelSourceValuesBySlot(slotIndex)[slotIndex]
-}
-
-function getPanelSourceValuesBySlot(
-  slotIndex: number,
-  rowOverride?: FlowBuffOverride | null,
-  skillContext?: SkillCalcContext,
-  hit?: ResolvedHit,
-) {
-  if (hit) return getEventBuffPreviewInputs(slotIndex, hit, rowOverride).panelSourceValuesBySlot ?? {}
-  void skillContext
-  return globalCalculationRuntime.value.getConfigurationInputs(slotIndex, rowOverride ? 'unavailable' : 'global', rowOverride).panelSourceValuesBySlot ?? {}
-}
-
 function getEventBuffPreviewInputs(slotIndex: number, hit: ResolvedHit, rowOverride?: FlowBuffOverride | null) {
   return props.flowCalculationRuntime?.getHitBuffPreview(slotIndex, hit, rowOverride)
     ?? { contextKind: 'unavailable' as const, configurationOnly: true, configurationParameters: {}, attrDefaults: {} }
@@ -313,9 +288,6 @@ const slotBuffSelectionsSignature = computed(() =>
 )
 
 const panelBreakdown = computed(() => globalCalculationRuntime.value.getGlobalPanelStages(mainSlotIndex.value).finalBreakdown)
-
-const convertPanelSourceValues = computed(() => globalCalculationRuntime.value.getGlobalPanelSources(mainSlotIndex.value)[mainSlotIndex.value])
-const panelSourceValuesBySlot = computed(() => globalCalculationRuntime.value.getGlobalPanelSources(mainSlotIndex.value))
 
 /** 导入确认后：刷新 live 面板编辑器 —— 面板页编辑的是「面板导入」那份，故按该来源取数 */
 function syncLivePanelFromCommitted() {
@@ -518,22 +490,6 @@ function loadSnapshot(
   if (!options.isRestoreReplay) extraGainsDiscardedCount.value = options.discardedCount
 }
 
-/** 导入草稿等场景：用指定局外 + 当前增益上下文实时算局内 */
-function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots = props.teamSlots): PanelStats | null {
-  const index = slotIndex ?? mainSlotIndex.value
-  if (index < 0 || index >= props.teamSlots.length) return null
-  try {
-    const agentId = teamSlots[index]?.agentId
-    const activeSlotPanels = { ...resolvedActiveSlotPanels.value, ...(agentId ? { [agentId]: fillPanelStatsDefaults(external) } : {}) }
-    return createBuffCalculationRuntime({ contextInput: { ...calculationContextInput.value, teamSlots, activeSlotPanels },
-      externalPanelPolicy: 'configured', mainExternal: null, sourceExtraGains: [], staggerPhase: props.staggerPhase,
-      globalDamageKind: props.damageKind,
-    }).getGlobalPanelStages(index).finalBreakdown.finalPanel
-  } catch {
-    return null
-  }
-}
-
 defineExpose({
   resolveFlowCalculationDetail(hitId: string) {
     if (props.calcSuspended || !damageCalcEnabled.value) return null
@@ -546,14 +502,7 @@ defineExpose({
   beginRestore,
   endRestore,
   syncLivePanelFromCommitted,
-  previewFinalPanel,
-  convertAttrDefaults,
-  convertPanelSourceValues,
-  panelSourceValuesBySlot,
-  getAttrDefaultsForSlot,
   getConfigurationParametersForSlot,
-  getPanelSourceValuesForSlot,
-  getPanelSourceValuesBySlot,
   getEventBuffPreviewInputs,
   panelBreakdown,
   enemyInput,

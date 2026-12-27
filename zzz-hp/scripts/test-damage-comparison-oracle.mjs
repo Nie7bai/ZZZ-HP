@@ -380,7 +380,7 @@ await test('缺少穿透档数打开即提示并停用预览，补齐后立即�
   const view = mountVueSetup(path, { imports: await loadVueSetupImports(path),
     expose: ['draftAffixCounts', 'confirm', 'confirmHint', 'liveFinalPanel'],
     props: { agents: context.agents, wengines: weapons, driveDiscs: [], teamSlots, activeSlot: 0,
-      slotPanels: partialSource, open: false, resolveFinalPanel: p => p } })
+      slotPanels: partialSource, open: false, resolvePanelPreview: ({ externalPanel }) => ({ finalPanel: externalPanel }) } })
   try {
     view.props.open = true
     await nextTick()
@@ -403,7 +403,7 @@ await test('角色配置不可把缺失型号默认为未装备，主动卸下�
   const view = mountVueSetup(path, { imports: await loadVueSetupImports(path),
     expose: ['selected', 'confirm', 'confirmHint', 'liveFinalPanel', 'summary'],
     props: { agents: context.agents, wengines: weapons, driveDiscs: [], teamSlots: input.context.teamSlots,
-      activeSlot: 0, slotPanels: input.panelSources, open: false, resolveFinalPanel: p => p, onConfirm: v => { received = v } } })
+      activeSlot: 0, slotPanels: input.panelSources, open: false, resolvePanelPreview: ({ externalPanel }) => ({ finalPanel: externalPanel }), onConfirm: v => { received = v } } })
   try {
     view.props.open = true
     await nextTick()

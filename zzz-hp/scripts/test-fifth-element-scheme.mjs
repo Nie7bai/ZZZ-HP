@@ -21,7 +21,7 @@ import { restoreFifthElement } from '../src/utils/driveDiscBuild.ts'
 import { restoreAffixPanelPrecision } from '../src/utils/affixPanelCalc.ts'
 import { createEmptyAffixCounts, normalizeAffixDriveDiscMainStats, fillPanelStatsDefaults,
   resetSchemeExcludedPanelFields } from '../src/types/calculatorPanel.ts'
-import { fillSkillTalentLevels } from '../src/utils/skillTalentLevels.ts'
+import { fillSkillTalentLevels, isDefaultSkillTalentLevels } from '../src/utils/skillTalentLevels.ts'
 import { activeFlowVariant, normalizeSingleFlow } from '../src/utils/skillFlowVariants.ts'
 import { createCalculatorStorage, CalculatorV4WriteRejectedError, StorageVersionConflictError } from '../src/utils/calculatorStorage.ts'
 import { catalogNameConflictType, catalogExpectedFromSnapshot, createCatalogSchemeV4, readCatalogSnapshot } from '../src/utils/damageCalcCatalog.ts'
@@ -85,7 +85,7 @@ const page = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPa
     panelCalcSectionRef: ref(null), buffPickerSlotOptions: ref([]), skillTalentLevelsByAgent: {}, nextTick,
     createEmptyAffixCounts, normalizeAffixDriveDiscMainStats, fillPanelStatsDefaults, resetSchemeExcludedPanelFields,
     restoreFifthElement, restoreAffixPanelPrecision, resolveActivePanel, writePanelSource, writeAffixInputsIntoSource,
-    fillSkillTalentLevels, theoryModeNames, buildTheoryEquipment, describeStorageFailure: String,
+    fillSkillTalentLevels, isDefaultSkillTalentLevels, theoryModeNames, buildTheoryEquipment, describeStorageFailure: String,
   })
 
 function calculate(slots = initial) {

@@ -108,9 +108,10 @@ cases.set('K20', async () => {
     const configured=runtimeFor(f,{contextInput:{enemyInput:{...f.context.enemyInput,level:75}}})
     const section=await mountSection('PanelCalcSection',f,{configurationCalculationRuntime:configured})
     try{
-      deepEqual(section.vm.getAttrDefaultsForSlot(0),configured.getConfigurationInputs(0,'global').attrDefaults)
-      equal(section.vm.convertAttrDefaults.level,75)
-      deepEqual(section.vm.getPanelSourceValuesForSlot(0),configured.getGlobalPanelSources(0)[0])
+      const inputs = configured.getConfigurationInputs(0, 'global')
+      equal(inputs.attrDefaults.level, 75)
+      deepEqual(section.vm.getConfigurationParametersForSlot(0), inputs.configurationParameters)
+      deepEqual(inputs.panelSourceValuesBySlot[0], configured.getGlobalPanelSources(0)[0])
       equal(section.vm.slotPanelPreviews[0].final.dmgBonus,150)
       deepEqual(section.vm.slotPanelPreviews[0].external,configured.getGlobalPanelStages(0).externalPanel)
     }finally{section.unmount()}

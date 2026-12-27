@@ -1,5 +1,6 @@
 import type { DamageCalcWorkingDraft } from '@/types/damageCalcHistory'
 import type { DraftWriteMode } from '@/utils/calculatorStorage'
+import { isDefaultSkillTalentLevels } from '@/utils/skillTalentLevels'
 
 /**
  * 去掉 slots 与保存时间后的草稿主体，用于判断是否只需写 slots / 只需写主体。
@@ -38,7 +39,15 @@ export function resolveDraftWriteMode(
 export function businessContent(draft: DamageCalcWorkingDraft) {
   const { savedAt: _time, activeSlot: _view, loadedSchemeId: _id, loadedSchemeRevision: _revision,
     envBuffChecks: _checks, panelState, slotPanels, flowVariants, ...config } = draft
-  const { externalPanel: _viewPanel, ...panel } = panelState ?? {}
+  const { externalPanel: _viewPanel, ...panel }: Partial<NonNullable<DamageCalcWorkingDraft['panelState']>> = panelState ?? {}
+  // 只在比较副本里折叠等价的显式上限。原件和手填等级保持原样。
+  if (panel.skillTalentLevelsByAgent) {
+    const levels = { ...panel.skillTalentLevelsByAgent }
+    for (const { agentId, rank } of draft.teamSlots ?? []) {
+      if (agentId && levels[agentId] && isDefaultSkillTalentLevels(levels[agentId], rank)) delete levels[agentId]
+    }
+    panel.skillTalentLevelsByAgent = levels
+  }
   const panels = Object.fromEntries(Object.entries(slotPanels ?? {}).map(([agent, panel]) => {
     const { importedAt: _imported, affixDerivedAt: _derived, ...provenance } = panel.provenance ?? {}
     return [agent, { ...panel, provenance }]
