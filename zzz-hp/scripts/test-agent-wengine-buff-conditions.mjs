@@ -27,14 +27,15 @@ function sample(name, rank, { team = false, element, profession, kind, types, pa
   element ??= skill?.element || (team ? '火' : a?.element || '火')
   const damageType = kind ?? skill?.damageType ?? 'normal'
   const skillId = skill?.id ?? 'test'
+  const skillSource = skill ? 'preset' : 'custom'
   const f = eventFixture({
     agents: [testAgent('owner', { profession, element }), testAgent('power', {
       profession: (a ?? w).profession, element: a?.element ?? '火',
     })],
     damageType, effects: [],
-    prepared: [{ id: 'prepared', skillId, skillSource: 'custom', anomalyPowerAgentId: 'owner', triggerAgentId: 'owner' }],
+    prepared: [{ id: 'prepared', skillId, skillSource, anomalyPowerAgentId: 'owner', triggerAgentId: 'owner' }],
     skillDefinition: {
-      ...skill, id: skillId, source: 'custom', agentId: 'owner', element, damageType,
+      ...skill, id: skillId, source: skillSource, agentId: 'owner', element, damageType,
       skillTypes: types ?? skill?.skillTypes ?? ['basic'],
       multiplierMode: ['normal', 'pierce', 'sharpen'].includes(damageType) ? 'fixed' : 'event',
       baseMult: 100,
@@ -134,14 +135,18 @@ assert.equal(hit('知更鸟', 2, { team: true, types: ['ultimate'] }).finalPanel
 const ice = sample('伊德海莉', 1, { part: '碎惘沉击·一段' })
 assert.equal(ice.evaluate().finalPanel.resPen, 20)
 assert.equal(ice.evaluate({ elementOverride: '物理' }).finalPanel.resPen, 0)
-const orphie = panel('奥菲丝&「鬼火」', 1, '燥焰迸射')
+const orphieSample = sample('奥菲丝&「鬼火」', 1, { part:'燥焰迸射' })
+const orphie = orphieSample.evaluate().finalPanel
+const sameIdCustom = { ...orphieSample.hit.skill, source: 'custom' }
+assert.equal(orphieSample.evaluate({ skill:sameIdCustom }).finalPanel.resPen, 0)
+assert.equal(orphieSample.evaluate().finalPanel.resPen, 15)
 assert.equal(orphie.resPen, 15)
 assert.equal(orphie.dmgBonus, 20)
 assert.equal(panel('奥菲丝&「鬼火」', 1, '小心脚下').resPen, 0)
 const billy = panel('比利', 4, '清场时间')
 assert.equal(billy.critRate, 47)
 assert.equal(billy.dmgBonus, 0)
-// 爱芮 2 影：8% 无视防御覆盖直伤与异放，16% 只覆盖异放
+// 保留的数据快照：爱芮 2 影 8% 无视防御覆盖直伤与异放，16% 只覆盖异放
 assert.equal(hit('爱芮', 2).result.effectiveDefense, 920)
 assert.equal(hit('爱芮', 2, { kind: 'anomalyRelease' }).result.effectiveDefense, 760)
 assert.equal(hit('爱芮', 2, { kind: 'disorder' }).result.effectiveDefense, 1000)

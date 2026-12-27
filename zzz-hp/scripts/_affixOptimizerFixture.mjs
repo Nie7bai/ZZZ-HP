@@ -1,3 +1,5 @@
+import { invalidFlowOption } from '../../zzz-hp-backend/src/shared/skillFlowArchive.js'
+import { diagnosticSchemes, resolveDiagnosticScheme } from './_diagnosticScheme.mjs'
 import { createDefaultAffixDriveDiscMainStats } from '../src/types/calculatorPanel.ts'
 import { createEmptyAgentBasePanel } from '../src/utils/calculatorUi.ts'
 import { buildOptimalEvalContext } from '../src/utils/optimalAffixAlloc.ts'
@@ -89,7 +91,7 @@ export function readPenRateFixture() {
 
 // 复用原有角色、空盘与增益条件。独立指定普通出招，不读取或转换旧组内容。
 export function makePenRateFixture() {
-  const { pack, scheme } = readPenRateFixture()
+  const { scheme } = readPenRateFixture()
   const prepared = [
     { id: 'a', skillId: 'sk-yeshunguang-direct-mtsgty6b', skillSource: 'preset' },
     { id: 'b', skillId: 'sk-yeshunguang-nk-1431025-main', skillSource: 'preset' },
@@ -100,18 +102,23 @@ export function makePenRateFixture() {
       id: 'pen-' + index, ownerAgentId: 'yeshunguang', skillId: prepared.find(p => p.id === preparedId).skillId, skillSource: 'preset', count: 1,
       staggerPhase: 'stagger', critMode: 'expected',
     }))
-  const slots = scheme.teamSlots.map((_, index) => index === 0 ? { prepared, flow } : { prepared: [], flow: [] })
-  return makeSchemeFixture(pack, { ...scheme, slots }, 'atk')
+  const slots = scheme.teamSlots.map((_, index) => ({ flow: index === 0 ? flow : [] }))
+  const buffs = readJson(BUFFS_JSON)
+  return buildSchemeFixture(buffs, resolveDiagnosticScheme({ ...scheme, slots, preparation: slots.map((_, i) => i ? [] : prepared), customSkills: [] }, buffs), 'atk')
 }
 
-export function makeSchemeFixture(pack, scheme, baseDamageSource) {
+export function makeSchemeFixture(pack, entry, baseDamageSource) {
+  const issue = invalidFlowOption(entry?.slots)
+  if (issue) throw new Error(issue)
+  diagnosticSchemes(pack)
   const buffs = readJson(BUFFS_JSON)
+  return buildSchemeFixture(buffs, resolveDiagnosticScheme(entry, buffs), baseDamageSource)
+}
+
+function buildSchemeFixture(buffs, { scheme, skillById }, baseDamageSource) {
   const mainSlot = scheme?.teamSlots?.[Number(scheme.activeSlot ?? 0)]
   const mainAgent = buffs.agents?.find((a) => a.id === mainSlot?.agentId)
   if (!mainAgent) throw new Error('缺少方案或主槽角色：' + (scheme?.name ?? '未选择'))
-  const skillById = new Map(
-    [...(buffs.skills ?? []), ...(pack.customSkills ?? [])].map((s) => [s.id, s]),
-  )
   const flowOptions = {
     slots: scheme.slots,
     teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId })),

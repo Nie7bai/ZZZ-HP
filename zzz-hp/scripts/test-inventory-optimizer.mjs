@@ -212,7 +212,7 @@ const entry = {
   slots: [{ flow: f.hits.map(hit => ({ id: hit.id, skillId: f.skill.id, skillSource: 'preset', count: hit.count, ownerAgentId: 'owner' })) }],
 }
 const pack = buildDamageCalcHistoryPack({
-  store: { schemes: { [entry.id]: entry }, dirs: {} }, currentSchemeId: entry.id, customSkills: [], customGroups: [],
+  store: { schemes: { [entry.id]: { ...entry, customSkills: [] } }, dirs: {} }, currentSchemeId: entry.id,
 })
 const storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'joint' })
 const report = await importDamageCalcHistoryIntoStorage(JSON.stringify(pack), {

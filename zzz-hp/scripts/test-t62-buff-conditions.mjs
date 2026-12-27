@@ -35,9 +35,9 @@ function calculate(skillId, rank, { power = 'owner', factor = 100, row, selectio
     effects: extra ?? [],
     agents: [testAgent('owner', { profession: source.profession, element: source.element }), testAgent('power')],
     damageType: skill.damageType,
-    prepared: [{ id: 'prepared', skillId, skillSource: 'custom', anomalyPowerAgentId: power, triggerAgentId: 'owner' }],
-    skillDefinition: { ...skill, agentId: 'owner', source: 'custom' },
-    flow: [{ id: 'A', ownerAgentId: 'owner', skillId: skillId, skillSource: 'custom', anomalyPowerAgentId: power, triggerAgentId: 'owner', count: 1,
+    prepared: [{ id: 'prepared', skillId, skillSource: 'preset', anomalyPowerAgentId: power, triggerAgentId: 'owner' }],
+    skillDefinition: { ...skill, agentId: 'owner', source: 'preset' },
+    flow: [{ id: 'A', ownerAgentId: 'owner', skillId: skillId, skillSource: 'preset', anomalyPowerAgentId: power, triggerAgentId: 'owner', count: 1,
       staggerPhase: 'stagger', critMode: 'expected', buffOverrides: row }],
     panels: { owner: panel, power: { ...panel, atk: 2100, mastery: 250 } },
   })

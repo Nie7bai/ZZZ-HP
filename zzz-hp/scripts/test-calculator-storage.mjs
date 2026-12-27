@@ -29,6 +29,7 @@ function check(name, ok, detail) {
   }
 }
 
+const customSkill = { id: 's1', source: 'custom', name: '自建招式', damageType: 'normal', agentId: 'a', skillTypes: ['basic'], baseMult: 100, multiplierMode: 'fixed' }
 const emptyStore = () => ({ version: 4, dirs: {}, schemes: {} })
 const teamSlot = (agentId) => ({
   agentId,
@@ -47,6 +48,7 @@ const scheme = (over = {}) => ({
   selectedBangbooId: 'none',
   bangbooRefine: 1,
   panelCalcMode: 'optimal',
+  customSkills: [],
   panelState: { externalPanel: {}, enemyInput: {} },
   slots: [
     fixtureSlot('f1'),
@@ -58,6 +60,7 @@ const scheme = (over = {}) => ({
 })
 const draft = (over = {}) => ({
   savedAt: 2000,
+  customSkills: [],
   loadedSchemeId: '/方案A',
   teamSlots: [teamSlot('a')],
   activeSlot: 0,
@@ -123,14 +126,12 @@ console.log('[2] 条件初始化写入完整数据')
         version: 4,
         dirs: { '/目录': { createdAt: 1, order: 1 } },
         schemes: {
-          '/方案A': scheme(),
+          '/方案A': scheme({ customSkills: [customSkill] }),
           '/目录/方案B': scheme({ id: '/目录/方案B', name: '方案B', folder: '/目录', order: 2 }),
         },
       },
       draft: draft({ slots: [] }),
       loadedSchemeId: '/方案A',
-      customSkills: [{ id: 's1', damageType: 'normal', name: '自建招式' }],
-      customGroups: [{ id: 'g1', name: '自建组' }],
     },
   })
   const list = await storage.readSchemeList()
@@ -153,10 +154,10 @@ console.log('[2] 条件初始化写入完整数据')
   )
   const snapshot = await storage.readFullSnapshot()
   check(
-    '全量快照含五类数据',
+    '全量快照中的定义归属对应方案',
     Object.keys(snapshot.store.schemes).length === 2 &&
-      snapshot.customSkills.length === 1 &&
-      snapshot.customGroups.length === 1 &&
+      snapshot.store.schemes[listedA.id].customSkills[0].id === 's1' &&
+      single.entry.customSkills.length === 0 && !('customSkills' in snapshot) &&
       snapshot.currentSchemeId === listedA.id &&
       Array.isArray(snapshot.draft.slots),
   )
@@ -251,8 +252,8 @@ console.log('[6] body-only 不触碰 slots 记录')
 console.log('[7] 方案保存与列表投影')
 {
   const { storage } = makeStorage()
-  await seedCalculatorStorage(storage, { data: { store: emptyStore() } })
-  const saved = await storage.createSchemeV4({ makeCurrent: true, entry: scheme({ id: '/新方案', name: '新方案', order: 1 }) })
+  await seedCalculatorStorage(storage, { data: { store: { ...emptyStore(), schemes: { '/方案A': scheme() } } } })
+  const saved = await storage.createSchemeV4({ makeCurrent: true, expectedDraftRevision:(await storage.readVersion()).draftRevision, entry: scheme({ id: '/新方案', name: '新方案', order: 1 }) })
   check('首次保存正文版本独立于整库版本', saved.schemeRevision === 1 && saved.folderRevisions[''] === 2)
   const list = await storage.readSchemeList()
   const listed = list.find((item) => item.id === saved.entry.id)
@@ -263,7 +264,7 @@ console.log('[7] 方案保存与列表投影')
     '全量快照与当前方案一致',
     snapshot.currentSchemeId === saved.entry.id &&
       snapshot.store.schemes[saved.entry.id].name === '新方案' &&
-      snapshot.schemeList.length === 1,
+      snapshot.schemeList.length === 2,
   )
 }
 
@@ -364,18 +365,15 @@ console.log('[11] 恢复草稿的单事务读取视图')
   check('恢复视图带方案版本', restore.schemeRevision === 1)
 }
 
-console.log('[12] 自建招式与组一次读出')
+console.log('[12] 未关联草稿独立读回自建招式')
 {
   const { storage } = makeStorage()
   await seedCalculatorStorage(storage, {
-    data: {
-      store: emptyStore(),
-      customSkills: [{ id: 's1', damageType: 'normal', name: '招式' }],
-      customGroups: [{ id: 'g1', name: '组' }],
-    },
+    data: { store: emptyStore(), draft: draft({ loadedSchemeId: '', customSkills: [customSkill] }) },
   })
-  const { customSkills, customGroups } = await storage.readCustomSkillsAndGroups()
-  check('自建招式与组完整', customSkills.length === 1 && customGroups.length === 1)
+  storage.close()
+  const { draft: restored } = await storage.readWorkingDraft()
+  check('自建招式随草稿保留', restored.customSkills.length === 1 && restored.customSkills[0].name === customSkill.name)
 }
 console.log('[15] versionchange 释放连接')
 {
@@ -403,7 +401,8 @@ console.log('[15c] 打开或恢复时发现新增损坏，仅隔离目标')
   const { factory, databaseName, storage } = makeStorage()
   const ids = {}
   for (const name of ['A', 'B', 'C']) ids[name] = (await storage.createSchemeV4({ entry: scheme({ name }) })).entry.id
-  await storage.selectSchemeV4({ schemeId: ids.A, expectedSchemeRevision: 1, draft: draft(), expectedDraftRevision: 0 })
+  await storage.selectSchemeV4({ schemeId: ids.A, expectedSchemeRevision: 1, expectedDraftRevision: 0 })
+  await storage.saveWorkingDraftV4({draft:draft({loadedSchemeId:ids.A,loadedSchemeRevision:1}),expectedDraftRevision:1})
   const open = factory.open(databaseName)
   const raw = await new Promise((resolve, reject) => {
     open.onsuccess = () => resolve(open.result)
@@ -423,24 +422,33 @@ console.log('[15c] 打开或恢复时发现新增损坏，仅隔离目标')
     await storage.readScheme(ids.B) === null && !!await storage.readScheme(ids.C)
     && await storage.readCurrentSchemeId() === ids.A
     && JSON.stringify(await storage.readWorkingDraft()) === JSON.stringify(before))
+  const notices=[]
+  storage.observeSchemeIsolation((ids,unlink)=>notices.push({ids,unlink}))
   await corrupt(ids.A)
   const restored = await storage.readRestoreSnapshot()
+  check('AE5 隔离已提交后通知编辑页精确的解绑结果', notices.length===1 &&
+    notices[0].ids[0]===ids.A && notices[0].unlink.previousDraftRevision===before.revision &&
+    notices[0].unlink.draftRevision===restored.draftRevision)
   check('已载入项损坏时解除引用，草稿正文保留，不恢复损坏方案',
     restored.currentSchemeId === null && restored.scheme === null && restored.draft?.loadedSchemeId === ''
     && restored.draft.teamSlots[0]?.agentId === 'a' && restored.draftRevision === before.revision + 1)
   raw.close()
 }
 
-console.log('[16] 打开失败与 blocked 可结束并重试')
+console.log('[16] 打开失败后可在同一实例重试')
 {
-  const throwing = createCalculatorStorage({
+  const factory = new IDBFactory()
+  let firstOpen = true
+  const throwing = withFixtureCatalog(createCalculatorStorage({
     databaseName: 'broken',
     factory: {
-      open() {
+      open(...args) {
+        if (!firstOpen) return factory.open(...args)
+        firstOpen = false
         throw new Error('open boom')
       },
     },
-  })
+  }))
   let openError = null
   try {
     await throwing.readVersion()
@@ -449,11 +457,8 @@ console.log('[16] 打开失败与 blocked 可结束并重试')
   }
   check('open 抛错转为 StorageOpenError', openError instanceof StorageOpenError)
 
-  // [15b] 以真实的旧连接阻塞并恢复，v4 等待旧连接释放，不提前报错。
-  const { factory, databaseName } = makeStorage()
-  const retried = withFixtureCatalog(createCalculatorStorage({ factory, databaseName }))
-  await seedCalculatorStorage(retried, { data: { store: emptyStore() } })
-  check('失败后可重试打开', (await retried.readVersion()).storeRevision >= 1)
+  const saved = await throwing.createSchemeV4({ entry: scheme() })
+  check('失败后可重试打开', (await throwing.readVersion()).storeRevision === 1 && (await throwing.readScheme(saved.entry.id)).revision === 1)
 }
 
 console.log('[17] 同名重建分配新 ID，单事务与分次重建都拒绝旧覆盖')
@@ -530,7 +535,7 @@ console.log('[19] 批量命令清空草稿保留递增版本并拒绝陈旧草�
   const beforeClear = await storage.readWorkingDraft()
   check('清空前草稿含正文与 slots', beforeClear.draft != null && Array.isArray(beforeClear.draft.slots))
   const cleared = await storage.commitSchemeIdentityBatchV4({
-    draft: { draft: null },
+    currentSchemeId: null,
     expected: { draftRevision: saved.draftRevision },
   })
   check(
@@ -543,9 +548,9 @@ console.log('[19] 批量命令清空草稿保留递增版本并拒绝陈旧草�
   check('清空后保留新版草稿元数据', afterClear.revision === cleared.draftRevision)
   let staleDraft = null
   try {
-    await storage.commitSchemeIdentityBatchV4({
-      draft: { draft: draft({ savedAt: 4000, slots: [] }) },
-      expected: { draftRevision: saved.draftRevision },
+    await storage.saveWorkingDraftV4({
+      draft: draft({ savedAt: 4000, slots: [] }),
+      expectedDraftRevision: saved.draftRevision,
     })
   } catch (error) {
     staleDraft = error
@@ -568,7 +573,7 @@ console.log('[20] v4 跨页草稿首次写入、确认重试与来源身份')
   const databaseName = 'storage-v4-editor-source'
   const a = withFixtureCatalog(createCalculatorStorage({ factory, databaseName }))
   const b = withFixtureCatalog(createCalculatorStorage({ factory, databaseName }))
-  const original = await a.createSchemeV4({ entry: scheme({ id: '', name: '原名', savedAt: 2100 }), makeCurrent: true })
+  const original = await a.createSchemeV4({ entry: scheme({ id: '', name: '原名', savedAt: 2100 }), makeCurrent: true, expectedDraftRevision:0 })
   const id = original.entry.id
   const initial = await a.readRestoreSnapshot()
   await renameCatalogScheme({ storage: b, path: id, name: '改名' })
@@ -581,6 +586,23 @@ console.log('[20] v4 跨页草稿首次写入、确认重试与来源身份')
   })
   check('首次自动保存认原 UUID，不会错绑占用旧名的新方案', wrote.loadedSchemeId === id &&
     (await a.readRestoreSnapshot()).scheme.name === '改名')
+  const request = req => new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+  const raw = await request(factory.open(databaseName))
+  const meta = () => request(raw.transaction('draft').objectStore('draft').get('meta'))
+  const old = await meta()
+  check('AE14 首次落盘记录真实来源', old.sourceId === id)
+  delete old.sourceId
+  await request(raw.transaction('draft','readwrite').objectStore('draft').put(old))
+  const repaired = await a.readRestoreSnapshot()
+  check('AE14 旧草稿摘要由正文补齐，版本不变', (await meta()).sourceId === id && repaired.draftRevision === wrote.draftRevision)
+  await request(raw.transaction('draft','readwrite').objectStore('draft').put({...old, detached:true}))
+  const detached = await a.readRestoreSnapshot()
+  check('AE14 历史解绑不可因当前选中项重绑', (await meta()).sourceId === null &&
+    !detached.scheme && !detached.draft.loadedSchemeId)
+  raw.close()
   const otherDraft = await b.saveWorkingDraftV4({
     draft: draft({ loadedSchemeId: replacement.entry.id, savedAt: 5200 }),
     expectedDraftRevision: wrote.draftRevision,

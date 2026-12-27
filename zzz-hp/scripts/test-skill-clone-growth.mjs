@@ -19,7 +19,8 @@ import { PUBLIC_ANOMALY_SKILLS, mergePublicAnomalyPresets } from '../src/utils/p
 import { buildOptimalEvalContext } from '../src/utils/optimalAffixAlloc.ts'
 import { collectAllBuffEffects, invalidateBuffCatalogCache } from '../src/utils/panelBuffCalc.ts'
 import { parseCustomSkillList } from '../src/utils/skillLibrary.ts'
-import { mergeCustomSkills, rewriteScheme } from '../src/utils/schemePack.ts'
+import { buildDamageCalcHistoryPack } from '../src/utils/damageCalcHistory.ts'
+import { SCHEME_STORE_VERSION } from '../src/types/damageCalcHistory.ts'
 import { createDefaultAffixDriveDiscMainStats } from '../src/types/calculatorPanel.ts'
 import {
   dummyBangboo, extraCard, fixedEffect, makePanel, mindscapeWithEffects, testAgent, testSlot,
@@ -126,22 +127,28 @@ check('K2 普通增益和额外 Buff 对同一实际事件有同样的 ID、类�
   assert.deepEqual(allNumbers[0], allNumbers[1])
 })
 
-check('K5 自建招式成长类别随个人方案往返，同 ID 异定义换号并更新引用', () => {
+check('K5 自建招式成长类别随个人方案往返，同 ID 异定义在各自方案中独立解析', () => {
   const skill = { ...sourceSkill(), id: 'local-shared', source: 'custom', multiplierMode: 'growth',
     multiplierTalentLevelKey: 'basic', damagePercentage: 20000, damagePercentageGrowth: 1000 }
   const local = parseCustomSkillList([skill])
   const incoming = parseCustomSkillList([{ ...skill, multiplierTalentLevelKey: 'special' }])
-  const merged = mergeCustomSkills(local, incoming)
-  const newId = merged.idMap[skill.id]
-  assert.ok(newId && newId !== skill.id)
-  const rewritten = rewriteScheme({ preparation: [[{ id: 'prepare', skillId: skill.id, skillSource: 'custom' }]],
-    slots: [{ flow: [{ id: 'r', skillId: skill.id, skillSource: 'custom', count: 1 }] }] }, merged.idMap)
-  assert.equal(rewritten.preparation[0][0].skillId, newId)
-  assert.equal(rewritten.slots[0].flow[0].skillId, newId)
-  const byId = new Map(merged.skills.map(item => [item.id, item]))
-  assert.equal(byId.get(newId).multiplierTalentLevelKey, 'special')
-  assert.equal(byId.get(skill.id).multiplierTalentLevelKey, 'basic')
-  assert.equal(resolveEffectiveBaseMult(byId.get(newId), { basic: 12, special: 8 }, 0).baseMult, 270)
+  const scheme = (name, customSkills) => ({ id: name, name, folder: '', savedAt: 1, order: 0,
+    customSkills, teamSlots: [{ agentId: owner }], panelState: {},
+    preparation: [[{ id: 'prepare', skillId: skill.id, skillSource: 'custom' }]],
+    slots: [{ flow: [{ id: 'r', skillId: skill.id, skillSource: 'custom', count: 1 }] }] })
+  const store = { version: SCHEME_STORE_VERSION, dirs: {},
+    schemes: { local: scheme('local', local), incoming: scheme('incoming', incoming) } }
+  const pack = JSON.parse(JSON.stringify(buildDamageCalcHistoryPack({ store, currentSchemeId: 'incoming' })))
+  assert.equal(Object.keys(pack.schemes).length, 2)
+  for (const entry of Object.values(pack.schemes)) {
+    assert.equal(entry.preparation[0][0].skillId, skill.id)
+    assert.equal(entry.slots[0].flow[0].skillId, skill.id)
+    const [definition] = entry.customSkills
+    assert.equal(definition.id, skill.id)
+    const isLocal = entry.name === 'local'
+    assert.equal(definition.multiplierTalentLevelKey, isLocal ? 'basic' : 'special')
+    assert.equal(resolveEffectiveBaseMult(definition, { basic: 12, special: 8 }, 0).baseMult, isLocal ? 310 : 270)
+  }
 })
 
 check('K3 四种等级下，采集、自建和克隆招式都按本次事件的成长设置结算', () => {

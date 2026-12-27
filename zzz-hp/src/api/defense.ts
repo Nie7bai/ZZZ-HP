@@ -69,8 +69,9 @@ function normalizeSeason(season: DefenseSeason): DefenseSeason {
   }
 }
 
-export async function fetchDefenseSeasons(variant: DefenseVariant): Promise<DefenseSeason[]> {
+export async function fetchDefenseSeasons(variant: DefenseVariant, signal?: AbortSignal): Promise<DefenseSeason[]> {
   const response = await fetch(`/api/defense/seasons?variant=${variant}`, {
+    signal,
     headers: adminAuthHeaders(),
   })
   if (!response.ok) {

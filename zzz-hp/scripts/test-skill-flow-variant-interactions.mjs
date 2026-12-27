@@ -1,4 +1,3 @@
-import { seedCalculatorStorage } from './_seedCalculatorStorage.mjs'
 import assert from 'node:assert/strict'
 import { IDBFactory } from 'fake-indexeddb'
 import { disposeStatsDomHarness, mountCalculatorComponent } from './_skillFlowStatsDomHarness.mjs'
@@ -99,9 +98,8 @@ async function menuAndRename() {
 async function retiredGroupSafety() {
   const storage = getDefaultCalculatorStorage()
   const group = { id: 'group-g', source: 'custom', agentId: 'alice', name: '测试组 G', members: [] }
-  await seedCalculatorStorage(storage, { data: {
-    store: { version: 4, dirs: {}, schemes: {} }, customSkills: [], customGroups: [group],
-  } })
+  const before = await storage.readFullSnapshot()
+  assert.equal(Object.hasOwn(before, 'customGroups'), false)
   const pinia = createPinia()
   const catalog = useCalculatorBuffStore(pinia)
   await catalog.initializeLocalArchive()
@@ -142,7 +140,7 @@ async function retiredGroupSafety() {
     assert.equal(catalog.findSkillRecord('private').ownerGroupId, group.id)
     assert.ok(!catalog.skillsForAgent('alice').some(item => item.id === 'private'))
     assert.ok(!catalog.skillsSelectableForGroup('alice').some(item => item.id === 'private'))
-    assert.equal((await storage.readCustomSkillsAndGroups()).customGroups[0].id, group.id)
+    assert.deepEqual(await storage.readFullSnapshot(), before)
   } finally {
     view.unmount()
     disposePinia(pinia)

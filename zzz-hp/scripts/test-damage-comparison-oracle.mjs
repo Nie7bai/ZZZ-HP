@@ -223,8 +223,8 @@ async function restorePanel(panelSources, discs = [], original = originalSlot) {
   const factory = new IDBFactory()
   const storage = createCalculatorStorage({ factory })
   const pack = buildDamageCalcHistoryPack({
-    store: { schemes: { [entry.id]: entry }, dirs: {} }, currentSchemeId: entry.id,
-    customSkills: [fixture.skill], customGroups: [],
+    store: { schemes: { [entry.id]: { ...entry, customSkills: [fixture.skill] } }, dirs: {} }, currentSchemeId: entry.id,
+
   })
   const report = await importDamageCalcHistoryIntoStorage(JSON.stringify(pack), { mode: 'merge', storage })
   storage.close()
@@ -232,12 +232,11 @@ async function restorePanel(panelSources, discs = [], original = originalSlot) {
   const reopened = createCalculatorStorage({ factory })
   const loaded = Object.values((await reopened.readFullSnapshot()).store.schemes)[0]
   reopened.close()
-  const slotPanels = {}
-  const { applySlotPanels } = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
-    ['applySlotPanels'], { slotPanels, teamSlots: loaded.teamSlots, fillPanelStatsDefaults, normalizeAffixDriveDiscMainStats,
+  const { prepareSlotPanels } = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
+    ['prepareSlotPanels'], { fillPanelStatsDefaults, normalizeAffixDriveDiscMainStats,
       resetSchemeExcludedPanelFields, createEmptyAffixCounts, restoreFifthElement, restoreAffixPanelPrecision,
       agents: { value: context.agents }, wengines: { value: weapons }, driveDiscs: { value: discs } })
-  applySlotPanels(loaded.slotPanels)
+  const slotPanels = prepareSlotPanels(loaded.slotPanels, loaded.teamSlots)
   const ctx = { ...weaponComparison.context, teamSlots: loaded.teamSlots, driveDiscs: discs,
     activeSlotPanels: { ...context.activeSlotPanels, owner: slotPanels.owner.affixDerivedPanel } }
   return { ...weaponComparison, panelSources: slotPanels, context: ctx, flows: [{ id: 'a', name: 'A', slots: activeSchemeSlots(loaded) }] }
@@ -381,7 +380,7 @@ await test('缺少穿透档数打开即提示并停用预览，补齐后立即�
   const view = mountVueSetup(path, { imports: await loadVueSetupImports(path),
     expose: ['draftAffixCounts', 'confirm', 'confirmHint', 'liveFinalPanel'],
     props: { agents: context.agents, wengines: weapons, driveDiscs: [], teamSlots, activeSlot: 0,
-      slotPanels: partialSource, open: false, resolveFinalPanel: p => p } })
+      slotPanels: partialSource, open: false, resolvePanelPreview: ({ externalPanel }) => ({ finalPanel: externalPanel }) } })
   try {
     view.props.open = true
     await nextTick()
@@ -404,7 +403,7 @@ await test('角色配置不可把缺失型号默认为未装备，主动卸下�
   const view = mountVueSetup(path, { imports: await loadVueSetupImports(path),
     expose: ['selected', 'confirm', 'confirmHint', 'liveFinalPanel', 'summary'],
     props: { agents: context.agents, wengines: weapons, driveDiscs: [], teamSlots: input.context.teamSlots,
-      activeSlot: 0, slotPanels: input.panelSources, open: false, resolveFinalPanel: p => p, onConfirm: v => { received = v } } })
+      activeSlot: 0, slotPanels: input.panelSources, open: false, resolvePanelPreview: ({ externalPanel }) => ({ finalPanel: externalPanel }), onConfirm: v => { received = v } } })
   try {
     view.props.open = true
     await nextTick()

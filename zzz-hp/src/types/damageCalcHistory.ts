@@ -82,7 +82,7 @@ export interface DamageCalcTeamSlotSnapshot {
 export interface DamageCalcPanelSnapshot {
   externalPanel: PanelStats
   /**
-   * 每人一份五大类技能等级（面板导入配置；缺省全 12）。
+   * 每人一份五大类技能等级，缺省按影画上限取值（见 skillTalentLevels）。
    * 用于按技能等级成长的招式倍率和读取技能等级的增益。
    */
   skillTalentLevelsByAgent?: Record<
@@ -190,6 +190,7 @@ export interface SchemeFlowStorage {
 
 /** 计算页当前工作草稿（刷新后恢复；不是方案库里的命名方案） */
 export interface DamageCalcWorkingDraft extends SchemeFlowStorage {
+  customSkills: import('@/types/calculator').Skill[]
   savedAt: number
   loadedSchemeId: string
   /** 打开来源正文时的版本；旧草稿缺省时保持未知。 */
@@ -201,8 +202,7 @@ export interface DamageCalcWorkingDraft extends SchemeFlowStorage {
   panelCalcMode: PanelCalcMode
   /**
    * 面板快照 —— 「敌方与环境」与「额外 Buff」**只在这里**，没有顶层字段。
-   * **可缺省**：取不到子组件快照时落盘不写这个键；写 `null` 会在恢复端被静默跳过，
-   * 导致这两块被默认值覆盖（见 dev-docs/storage/damage-calc-state-storage.md）。
+   * 卸载时允许省略，只能沿用同一份草稿的面板。恢复要求完整快照。
    */
   panelState?: DamageCalcSchemePanelSnapshot | null
   /** @deprecated v4 起改用 `slotPanels`（迁移时读取，写完即清） */
@@ -221,9 +221,24 @@ export interface DamageCalcWorkingDraft extends SchemeFlowStorage {
   envBuffChecks?: DamageCalcHistoryEntry['envBuffChecks']
 }
 
+type WorkspaceEnvironment = Pick<DamageCalcWorkingDraft,
+  'envBuffMode' | 'envBuffVersion' | 'envBuffPhaseId' | 'envBuffFrontierId' | 'envBuffNodeId'>
+
+/** 每份配置独立补齐环境，缺项不能继承当前页面。 */
+export function resolveWorkspaceEnvironment(source: WorkspaceEnvironment = {}): Required<WorkspaceEnvironment> {
+  return {
+    envBuffMode: source.envBuffMode ?? 'none',
+    envBuffVersion: source.envBuffVersion ?? '',
+    envBuffPhaseId: source.envBuffPhaseId ?? '',
+    envBuffFrontierId: source.envBuffFrontierId ?? '',
+    envBuffNodeId: source.envBuffNodeId ?? '',
+  }
+}
+
 /** 命名方案进入编辑会话的可持久快照，不带方案路径、来源和展示信息。 */
 export function draftFromScheme(entry: DamageCalcHistoryEntry, revision?: number): DamageCalcWorkingDraft {
   return {
+    customSkills: JSON.parse(JSON.stringify(entry.customSkills)),
     loadedSchemeId: entry.id,
     ...(revision !== undefined ? { loadedSchemeRevision: revision } : {}),
     savedAt: Date.now(),
@@ -236,19 +251,16 @@ export function draftFromScheme(entry: DamageCalcHistoryEntry, revision?: number
     slotPanels: entry.slotPanels,
     anomalySlotPanels: entry.anomalySlotPanels,
     preparation: entry.preparation,
-    ...(entry.flowVariants !== undefined ? { flowVariants: entry.flowVariants } : { slots: entry.slots }),
+    ...(entry.flowVariants !== undefined ? { flowVariants: entry.flowVariants } : { slots: entry.slots ?? [] }),
     staggerPhase: entry.staggerPhase,
     multiSlotBuffSelection: entry.multiSlotBuffSelection,
-    envBuffMode: entry.envBuffMode,
-    envBuffVersion: entry.envBuffVersion,
-    envBuffPhaseId: entry.envBuffPhaseId,
-    envBuffFrontierId: entry.envBuffFrontierId,
-    envBuffNodeId: entry.envBuffNodeId,
+    ...resolveWorkspaceEnvironment(entry),
     envBuffChecks: entry.envBuffChecks,
   }
 }
 
 export interface DamageCalcHistoryEntry extends SchemeFlowStorage {
+  customSkills: import('@/types/calculator').Skill[]
   /** 本机使用稳定 UUID，交换包使用路径键 */
   id: string
   name: string
@@ -329,10 +341,6 @@ export interface DamageCalcHistoryExport {
   dirs: Record<string, SchemeFolderMeta>
   schemes: Record<string, DamageCalcHistoryEntry>
   currentId?: string | null
-  /** 浏览器自建招式库全文。与方案里的 skillId 成套，导入时整包覆盖。 */
-  customSkills?: import('@/types/calculator').Skill[]
-  /** 自建组库备份，独立于流程编排 */
-  skillGroups?: import('@/types/calculator').SkillGroup[]
   /** 导出时的缺失招式及重名提醒 */
   warnings?: string[]
 }
@@ -344,15 +352,12 @@ export interface DamageCalcHistoryImportResult {
   added: number
   skipped: number
   quarantinedCount?: number
+  isolationWarning?: string
   /** 方案内隔离流程的位置及原因，与整条方案隔离分开提示 */
   isolatedFlowWarnings?: string[]
   errors: string[]
   customSkillCount: number
-  customGroupCount: number
   renamed: number
-  remappedSkills: number
-  remappedGroups: number
-  missingSkillCount: number
   pendingSkillTargetCount?: number
   mode: SchemePackImportMode
   /** 旧导出包没有自建招式字段，覆盖后流程可能变成「招式已删除」 */

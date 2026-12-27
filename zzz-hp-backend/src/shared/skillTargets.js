@@ -14,7 +14,7 @@ const SKILL_TYPE_LABELS = Object.freeze({
 })
 
 /** @typedef {keyof typeof SKILL_TYPE_LABELS} SkillTypeId */
-/** @typedef {{ kind: 'skillType', skillType: SkillTypeId } | { kind: 'skill', skillId: string }} BuffSkillTarget */
+/** @typedef {{ kind: 'skillType', skillType: SkillTypeId } | { kind: 'skill', skillId: string, skillSource?: 'preset' | 'custom' }} BuffSkillTarget */
 
 /** @type {{ id: SkillTypeId, label: string }[]} */
 export const SKILL_TYPE_OPTIONS = Object.entries(SKILL_TYPE_LABELS).map(([id, label]) => ({
@@ -54,7 +54,12 @@ export function normalizeNewBuffSkillTarget(value) {
   }
   if (target.kind === 'skill' && typeof target.skillId === 'string') {
     const skillId = target.skillId.trim()
-    if (skillId) return { kind: 'skill', skillId }
+    if (skillId) {
+      const source = target.skillSource
+      return source === 'custom' || source === 'preset'
+        ? { kind: 'skill', skillId, skillSource: source }
+        : { kind: 'skill', skillId }
+    }
   }
   return null
 }

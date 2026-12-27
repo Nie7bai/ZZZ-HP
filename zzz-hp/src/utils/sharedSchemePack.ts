@@ -1,6 +1,5 @@
-import type { Skill, SkillGroup } from '@/types/calculator'
 import type { DamageCalcHistoryEntry, DamageCalcHistoryExport } from '@/types/damageCalcHistory'
-import { schemeVersionIssue } from '@shared/schemeValidation.js'
+import { isSchemeRecord, schemeVersionIssue } from '@shared/schemeValidation.js'
 
 /** 服务端共用方案的最小形状（与 api/sharedSchemes.ts 的 SharedSchemeDoc 对齐） */
 export interface SharedSchemePackInput {
@@ -9,19 +8,20 @@ export interface SharedSchemePackInput {
   name: string
   folder: string
   payload?: DamageCalcHistoryEntry
-  dependencies?: {
-    customSkills?: Skill[]
-    skillGroups?: SkillGroup[]
-  }
+  dependencies?: Record<string, never>
 }
 
 /**
  * 把一条服务端预设包成「zzz-hp-schemes」导出包，交给现有合并导入逻辑。
- * 只含这一条方案与它引用的自建招式 / 技能组，不会把别人的整库带进来。
+ * 只含这一条方案与它引用的自建招式，不会把别人的整库带进来。
  */
 export function buildSharedSchemePack(preset: SharedSchemePackInput): DamageCalcHistoryExport {
   const issue = schemeVersionIssue(preset.version, '共用方案 ' + preset.name)
   if (issue) throw new Error(issue)
+  if (preset.dependencies !== undefined &&
+    (!isSchemeRecord(preset.dependencies) || Object.keys(preset.dependencies).length)) {
+    throw new Error('新版共用方案的依赖容器必须为空')
+  }
   const payload = preset.payload
   if (!payload) throw new Error('该预设缺少方案内容')
   const folder = preset.folder || payload.folder || ''
@@ -40,7 +40,5 @@ export function buildSharedSchemePack(preset: SharedSchemePackInput): DamageCalc
         folder,
       },
     },
-    customSkills: preset.dependencies?.customSkills ?? [],
-    skillGroups: preset.dependencies?.skillGroups ?? [],
   }
 }

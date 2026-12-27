@@ -30,6 +30,7 @@ import {
   teamHasConvertSupportSlots,
 } from '../src/utils/panelBuffCalc.ts'
 import { BUFFS_JSON, artifactPath, resolveSchemePath } from './_paths.mjs'
+import { diagnosticSchemes, resolveDiagnosticScheme } from './_diagnosticScheme.mjs'
 
 const BUFFS = BUFFS_JSON
 /** 方案库参考配置：fixture 放开发目录 artifacts/profiles（见 dev-docs/workflow/scripts-conventions.md） */
@@ -48,15 +49,13 @@ const log = (...args) => {
 
 const buffs = JSON.parse(fs.readFileSync(BUFFS, 'utf8'))
 const pack = JSON.parse(fs.readFileSync(schemeFile, 'utf8'))
-const skillById = new Map(
-  [...(buffs.skills ?? []), ...(pack.customSkills ?? [])].map((s) => [s.id, s]),
-)
 
-const schemes = Object.values(pack.schemes).filter(
+const schemes = diagnosticSchemes(pack).filter(
   (s) => !nameFilter || String(s.name ?? '').includes(nameFilter),
 )
 
-for (const scheme of schemes) {
+for (const entry of schemes) {
+  const { scheme, skillById } = resolveDiagnosticScheme(entry, buffs)
   const activeSlot = Number(scheme.activeSlot ?? 0)
   const mainSlot = scheme.teamSlots[activeSlot]
   const agents = buffs.agents

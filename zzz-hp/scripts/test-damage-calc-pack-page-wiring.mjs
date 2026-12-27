@@ -1,6 +1,6 @@
 /**
  * P4C2-B 页面接线回归：确认方案库三个入口都等待 IndexedDB 方案包 API，
- * 事务协调、冲突重试与失败保留都留在父页面。
+ * 父页面负责事务协调和已提交后的只读恢复。
  * 运行：npx vite-node scripts/test-damage-calc-pack-page-wiring.mjs
  */
 import fs from 'node:fs'
@@ -41,7 +41,7 @@ check(
 )
 check('合并/覆盖走父页面 async prop', /await props\.importSchemePack\(\{ json, mode, expected \}\)/.test(section))
 check('共用方案走父页面 async prop', /await props\.useSharedSchemePreset\(preset\)/.test(section))
-check('冲突再次提交走父页面', /await props\.retrySchemePack\(\)/.test(section))
+check('提交后重读走父页面', /await props\.retrySchemePack\(\)/.test(section))
 check(
   'section 不再同步写旧键',
   !/\b(importDamageCalcHistory|exportDamageCalcHistory|listAllDamageCalcHistory|saveDamageCalcHistory)\(/.test(
@@ -55,11 +55,10 @@ check('页面走共用方案 IndexedDB 入口', /useSharedSchemeIntoStorage\(/.t
 check('提交前暂停并等待保存队列', /pauseDraftWrites\(\)[\s\S]{0,120}await waitForDraftWrites\(\)/.test(page))
 check(
   '携带页面所见版本',
-  /pageSeenPackExpected\(\)/.test(page) && /expected\.draftRevision = savedDraftRevision/.test(page),
+  /pageSeenPackExpected\(/.test(page) && /expected\.draftRevision = confirmedWorkspaceRevision\(\)/.test(page),
 )
 check(
-  '冲突按提示版本重试',
-  /packConflictExpected\(expected, error\)/.test(page) && /describePackConflict\(error, action\)/.test(page),
+  '取消冻结重提', !page.includes('packConflictExpected'),
 )
 const recovery = page.slice(
   page.indexOf('async function restoreCommittedSchemePack('),
@@ -67,22 +66,20 @@ const recovery = page.slice(
 )
 check('成功提交和恢复共用唯一读回入口', /return restoreCommittedSchemePack\(\)/.test(page))
 check('恢复用严格目录读取而不是吞错', /catalogSnapshot\.value = await readCatalogSnapshot\(\)/.test(page))
-check('查到没有草稿和当前方案才显示空白', /else if \(live\.currentSchemeId && live\.scheme\)/.test(recovery))
-check('已提交后恢复失败不再提交且暂停旧草稿', /committedSchemePack\.value\) return/.test(page)
+check('已提交后恢复失败不再提交且暂停旧草稿', /committedSchemePack\.value\) \{/.test(page)
   && !/importDamageCalcHistoryIntoStorage\(|useSharedSchemeIntoStorage\(/.test(recovery)
-  && /schemePackConflict\.value = \{ message, readOnly: true \}/.test(recovery))
-check('再次提交与重试读取分开', /if \(committedSchemePack\.value\) return restoreCommittedSchemePack\(\)/.test(page)
-  && /packConflict\.readOnly \? '重试读取' : '再次提交'/.test(section))
-check('恢复只采用同一快照版本，不另写草稿', /savedDraftRevision = live\.draftRevision/.test(recovery) && !/persistWorkingDraftNow\(/.test(recovery)
+  && page.includes('packReadError.value = message'))
+check('仅重试提交后读取', page.includes(':retry-scheme-pack="restoreCommittedSchemePack"'))
+check('恢复只采用同一快照版本，不另写草稿', /await restoreSnapshot\(live\)/.test(recovery) && !/persistWorkingDraftNow\(/.test(recovery)
   && /await getDefaultCalculatorStorage\(\)\.readRestoreSnapshot\(\)/.test(recovery))
-check('提交前失败释放挂起', /} catch \(error\) \{\s+resumeDraftWrites\(\)/.test(page))
+check('\u5de5\u4f5c\u533a\u5199\u5165\u7edf\u4e00\u91ca\u653e\u6302\u8d77', /finally \{\s+replacingWorkspace.value = false\s+workspaceBusy = false\s+resumeDraftWrites\(\)/.test(page))
 check(
   '共用方案不重复提交选中项',
   !/setCatalogCurrentSchemeId\(\{ currentSchemeId: shared\.loadedId/.test(page),
 )
 check(
-  '接线 props 覆盖三个入口与冲突',
-  ['import-scheme-pack', 'use-shared-scheme-preset', 'retry-scheme-pack', 'pack-conflict'].every(
+  '接线 props 覆盖三个入口与重读',
+  ['import-scheme-pack', 'use-shared-scheme-preset', 'retry-scheme-pack', 'pack-read-error'].every(
     (name) => page.includes(`:${name}="`),
   ),
 )
@@ -118,7 +115,8 @@ try {
   const originals = Object.fromEntries(Object.values(CALCULATOR_LEGACY_STORAGE_KEYS).map(key => [key, '{原文-' + key]))
   for (const [key, value] of Object.entries(originals)) localStorage.setItem(key, value)
   const storage = createCalculatorStorage({ factory })
-  await assert.rejects(checkCalculatorStorage({ storage, factory }), /打开存档数据库失败/)
+  await assert.rejects(storage.readVersion(), /打开存档数据库失败/)
+  assert.ok((await checkCalculatorStorage({ factory })).legacySource)
   storage.close()
   const originalArchiveError = { value: '' }
   const { requestOriginalArchive } = bindVueFunctions(new URL('../src/views/CharacterCalculatorView.vue', import.meta.url),
@@ -140,16 +138,17 @@ try {
   globalThis.fetch = async () => Response.json({ schemes: [] })
   globalThis.FileReader = class {
     static LOADING = 1
-    readAsText(file) { reader = this; this.readyState = 1; this.result = file.name }
+    readAsText(file) { reader = Object.assign(this, { readyState: 1, result: file.name }) }
     abort() { this.aborted = true }
     finish() { this.readyState = 2; return this.onload() }
   }
+  let uses = 0
   const success = async () => ({ ok: true })
   view = await mountCalculatorComponent('DamageCalcHistorySection', {
     ref: value => { library = value },
     catalogSnapshot: null, agents: [], wengines: [], driveDiscs: [],
     refreshCatalog: success, saveScheme: success, overwriteScheme: success, clearLoaded: success,
-    loadScheme: success, useSharedSchemePreset: success, retrySchemePack: success,
+    loadScheme: success, useSharedSchemePreset: () => { uses++; return success() }, retrySchemePack: success,
     previewImport(json) {
       const request = Promise.withResolvers()
       previews.set(json, request)
@@ -166,6 +165,20 @@ try {
   for (let retry = 0; retry < 30 && !download; retry++) await view.settle()
   assert.deepEqual(JSON.parse(await download.text()), recovered)
   check('方案库与备用入口取回相同原件并提示下载', document.querySelector('.scheme-header-message')?.textContent.includes('下载'))
+  const { useSharedScheme } = bindVueFunctions(new URL('../src/components/calculator/DamageCalcHistorySection.vue', import.meta.url),
+    ['useSharedScheme'], { confirmAlways:library.confirmAlways, packBusy:{value:false}, formMessage:{value:''},
+      props:view.state, applyPackOutcome:()=>{} })
+  await useSharedScheme({name:'预设',payload:{}})
+  await view.settle()
+  check('取用预设前明确提示替换草稿', uses === 0 && document.querySelector('.scheme-confirm-msg')?.textContent.includes('草稿'))
+  document.querySelector('.scheme-confirm-cancel')?.click()
+  await view.settle()
+  check('取消取用不提交', uses === 0)
+  await useSharedScheme({name:'预设',payload:{}})
+  await view.settle()
+  document.querySelector('.scheme-confirm-ok')?.click()
+  await view.settle()
+  check('确认取用只提交一次', uses === 1)
   const reading = selectFile('读取中')
   library.closeModal()
   await library.openModal()
@@ -222,22 +235,28 @@ try {
   await disposeStatsDomHarness()
 }
 
-async function playCommittedRecovery({ kind, retry, draftRevision, currentSchemeId, storeRevision = 3, count = 13, hasDraft = true, targetRevision = storeRevision, previousSchemeId = 's:/旧方案' }) {
+async function playCommittedRecovery({ kind, retry, draftRevision, currentSchemeId, storeRevision = 3, count = 13, hasDraft = true, targetRevision = storeRevision, previousSchemeId = 's:/旧方案', loadedId = 's:/预设' }) {
   const calls = []
   const committedSchemePack = { value: { restoreTarget: true,
-    outcome: { ok: true, kind, report: { committedDraftRevision: 4, committedStoreRevision: 3, loadedId: 's:/预设' } },
+    outcome: { ok: true, kind, report: { committedDraftRevision: 4, committedStoreRevision: 3, loadedId } },
   } }
   const activeHistoryId = { value: previousSchemeId }
   const comparisonSession = { value: 0 }
+  const { applyWorkingSelection } = bindVueFunctions(
+    new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
+    ['applyWorkingSelection'], { comparisonSession, activeHistoryId, setEditorBasis: () => {} },
+  )
   const { restoreCommittedSchemePack } = bindVueFunctions(
     new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
-    ['restoreCommittedSchemePack'],
+    ['restoreCommittedSchemePack', 'restoreSnapshot', 'applyWorkspaceSnapshot'],
     {
       committedSchemePack, committedSchemePackBusy: { value: false }, activeHistoryId, comparisonSession,
-      historyMessage: { value: '' }, schemePackConflict: { value: null },
-      savedDraftRevision: 0, savedDraftStoreRevision: null, lastPersistedDraft: null, lastSavedPanelState: null,
-      draftSaveConflict: { value: null }, draftSaveWarning: { value: '' },
-      refreshPackCatalogAndCustom: async () => {},
+      historyMessage: { value: '' }, packReadError: { value: null },
+      acceptWorkspaceRevision: revision => calls.push(['revision', revision]), markFormalContent: () => {},
+      emptyContent: '', formalContent: '',
+      workspaceState: { value: 'ready' }, nextTick: async () => {}, applyWorkingSelection,
+      draftSaveWarning: { value: '' }, recoveryNotice: { value: '' }, lastPersistedDraft: null,
+      refreshCatalogSnapshot: async () => {},
       getDefaultCalculatorStorage: () => ({ readRestoreSnapshot: async () => ({
         currentSchemeId, storeRevision, draftRevision,
         scheme: currentSchemeId ? { name: '库内当前方案', loadedSchemeId: currentSchemeId } : null,
@@ -245,10 +264,17 @@ async function playCommittedRecovery({ kind, retry, draftRevision, currentScheme
         draft: hasDraft ? { loadedSchemeId: 's:/另一页的方案', count } : null,
       }) }),
       setEditorBasis: () => {},
-      fillDraftFromScheme: (draft) => draft,
-      applyWorkingState: async (data) => calls.push(data.count == null ? ['target', data.loadedSchemeId] : ['draft', data.count]),
+      calculatorBuffStore: { skillTargetCatalogReady: true },
+      ensureWorkspaceCatalog: async () => {},
+      draftFromScheme: entry => entry,
+      prepareWorkspaceState: entry => entry,
+      prepareEmptySchemeState: () => ({}),
+      applyWorkingState: async (data, selection) => {
+        applyWorkingSelection(selection)
+        calls.push(data.count == null ? ['target', selection.id] : ['draft', data.count])
+      },
       applyEmptySchemeState: async () => calls.push(['target', '']),
-      captureWorkingDraft: () => ({ loadedSchemeId: activeHistoryId.value }),
+      captureWorkingDraft: () => ({ loadedSchemeId: activeHistoryId.value, panelState: {} }),
       clearSchemePackState: () => {},
       resumeDraftWrites: () => {},
       persistWorkingDraftNow: async (...args) => {
@@ -261,55 +287,27 @@ async function playCommittedRecovery({ kind, retry, draftRevision, currentScheme
   const result = await restoreCommittedSchemePack(retry)
   return { result, calls, comparisonSession: comparisonSession.value }
 }
-const restoredPreset = await playCommittedRecovery({ kind: 'shared', retry: true, draftRevision: 4, currentSchemeId: 's:/预设' })
-check('预设重读恢复事务已写入的草稿，绝不补写',
+const restoredPreset = await playCommittedRecovery({ kind: 'shared', retry: true, draftRevision: 4, currentSchemeId: 's:/预设', hasDraft: false })
+check('共用预设只读取已选正式方案，绝不补写',
   restoredPreset.result.ok &&
-    JSON.stringify(restoredPreset.calls) === JSON.stringify([['draft', 13]]),
+    JSON.stringify(restoredPreset.calls) === JSON.stringify([['target', 's:/预设'], ['revision', 4]]),
   JSON.stringify(restoredPreset.calls))
 const restoredOtherTab = await playCommittedRecovery({ kind: 'shared', retry: true, draftRevision: 5, currentSchemeId: 's:/预设' })
-check('已有其他页新草稿，恢复同一快照的内容，不用新版号重存预设',
-  restoredOtherTab.result.ok && JSON.stringify(restoredOtherTab.calls) === JSON.stringify([['draft', 13]])
-    && restoredOtherTab.result.message.includes('较新草稿'))
-check('恢复另一份实际打开的草稿时清除原方案对比',
-  restoredOtherTab.result.ok && restoredOtherTab.comparisonSession === 1)
-const restoredSame = await playCommittedRecovery({
-  kind: 'shared', retry: true, draftRevision: 5, currentSchemeId: 's:/预设', previousSchemeId: 's:/另一页的方案',
-})
-check('恢复同一方案正文时保留对比配置，留待有效输入检查',
-  restoredSame.result.ok && restoredSame.comparisonSession === 0)
-const changed = await playCommittedRecovery({
-  kind: 'shared', retry: true, draftRevision: 4, currentSchemeId: 's:/改名后', storeRevision: 4, count: 9,
-})
-check('当前项变化时只消费原子快照内实际存在的草稿',
-  changed.result.ok && JSON.stringify(changed.calls) === JSON.stringify([['draft', 9]]) &&
-    !changed.result.message?.includes('较新草稿'))
-const reusedPath = await playCommittedRecovery({
-  kind: 'shared', retry: true, draftRevision: 4, currentSchemeId: 's:/预设', storeRevision: 5, count: 9,
-})
-check('重读时同 ID 不能替更早的预设目标证明身份',
-  reusedPath.result.ok && JSON.stringify(reusedPath.calls) === JSON.stringify([['draft', 9]]))
-const unrelatedDirectoryChange = await playCommittedRecovery({
-  kind: 'shared', retry: true, draftRevision: 4, currentSchemeId: 's:/预设', storeRevision: 5, targetRevision: 3,
-})
-check('无关目录变化不触发草稿补写',
-  unrelatedDirectoryChange.result.ok &&
-    JSON.stringify(unrelatedDirectoryChange.calls) === JSON.stringify([['draft', 13]]))
-const changedWithNewDraft = await playCommittedRecovery({
-  kind: 'shared', retry: true, draftRevision: 5, currentSchemeId: null, storeRevision: 4,
-})
-check('目标与草稿同时变化，描述两个事实且不重复补存',
-  changedWithNewDraft.result.ok && JSON.stringify(changedWithNewDraft.calls) === JSON.stringify([['draft', 13]]) &&
-    changedWithNewDraft.result.message.includes('较新草稿') &&
-    !changedWithNewDraft.result.message.includes('已保存在方案库'))
+check('提交后草稿已变化，不接收未知版本也不补写', !restoredOtherTab.result.ok && !restoredOtherTab.calls.length)
 const noDraft = await playCommittedRecovery({
   kind: 'shared', retry: true, draftRevision: 4, currentSchemeId: null, storeRevision: 4, hasDraft: false,
 })
-check('预设消失且没有草稿，提示没有可恢复的草稿，不重建预设',
-  noDraft.result.ok && JSON.stringify(noDraft.calls) === JSON.stringify([['target', '']]) &&
-    noDraft.result.message.includes('没有可恢复的草稿'))
+check('预设消失不能误清空工作区', !noDraft.result.ok && !noDraft.calls.length)
 const restoredFile = await playCommittedRecovery({ kind: 'import', retry: true, draftRevision: 4, currentSchemeId: 's:/预设', hasDraft: false })
 check('普通文件重读不产生第二次写入',
-  restoredFile.result.ok && JSON.stringify(restoredFile.calls) === JSON.stringify([['target', 's:/预设']]))
+  restoredFile.result.ok && JSON.stringify(restoredFile.calls) === JSON.stringify([['target', 's:/预设'], ['revision', 4]]))
+for (const previousSchemeId of ['', 's:/原方案']) {
+  const blank = await playCommittedRecovery({ kind: 'import', retry: true, draftRevision: 4, currentSchemeId: null,
+    loadedId: '', hasDraft: false, previousSchemeId })
+  check('整包覆盖后没有选中项，切换为空白、重新试算且不补写草稿 ' + (previousSchemeId || '无来源'),
+    blank.result.ok && blank.comparisonSession === 1 &&
+    JSON.stringify(blank.calls) === JSON.stringify([['target', ''], ['revision', 4]]))
+}
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

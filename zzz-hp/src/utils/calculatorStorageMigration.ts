@@ -1,9 +1,9 @@
 import { requestResult } from './calculatorDirectory'
 import { INCOMPATIBLE_SCHEME } from '@shared/schemeValidation.js'
 import { getDefaultCalculatorStorage, type CalculatorStorage } from './calculatorStorage'
-import { normalizeSkillForWrite } from './skillLibrary'
-import type { Skill } from '@/types/calculator'
 
+export const V7_DATABASE = 'zzz-hp-calculator-schemes-v7'
+export const V6_DATABASE = 'zzz-hp-calculator-schemes-v6'
 const OLD_DATABASE = 'zzz-hp-calculator-storage'
 export const CALCULATOR_LEGACY_STORAGE_KEYS = {
   schemeStore: 'zzz-hp-damage-calc-history',
@@ -28,10 +28,18 @@ async function databaseInfo(factory: IDBFactory) {
 }
 
 // 不指定版本。探测与打开之间若旧库已被删除，终止创建事务。
-async function readOriginalStores(factory: IDBFactory, selected?: string[]) {
-  const request = factory.open(OLD_DATABASE)
+export async function readOriginalStores(factory: IDBFactory, selected?: string[], name = OLD_DATABASE) {
+  const request = factory.open(name)
   request.onupgradeneeded = () => request.transaction?.abort()
-  const db = await requestResult(request)
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    let blocked = false
+    request.onblocked = () => {
+      blocked = true
+      reject(new Error('原库被占用，请关闭旧页面后重试'))
+    }
+    request.onsuccess = () => blocked ? request.result.close() : resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
   try {
     const names = Array.from(db.objectStoreNames).filter(name => !selected || selected.includes(name))
     if (!names.length) return { version: db.version, stores: {} }
@@ -50,7 +58,7 @@ async function readOriginalStores(factory: IDBFactory, selected?: string[]) {
   } finally { db.close() }
 }
 
-function serializeOriginalArchive(payload: object) {
+export function serializeOriginalArchive(payload: object) {
   // IndexedDB 保留显式 undefined，JSON 会省略对象键或把数组项改成 null。
   const undefinedPaths: string[][] = []
   const path: string[] = []
@@ -94,11 +102,15 @@ export async function exportOriginalArchive({ factory = globalThis.indexedDB, ge
 
 export async function downloadOriginalArchive() {
   const json = await exportOriginalArchive()
+  downloadArchiveJson(json, 'zzz-hp-originals')
+}
+
+export function downloadArchiveJson(json: string, prefix: string) {
   const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
   try {
     const link = document.createElement('a')
     link.href = url
-    link.download = 'zzz-hp-originals-' + Date.now() + '.json'
+    link.download = prefix + '-' + Date.now() + '.json'
     link.click()
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
@@ -131,28 +143,9 @@ export async function clearConfirmedLegacyArchive({
   }
 }
 
-function independentCatalog(values: unknown[]): { skills: Skill[]; omitted: number } {
-  const skills = new Map<string,Skill>()
-  const reserved = new Set<string>()
-  for (const [index, raw] of values.entries()) {
-    if (!raw || typeof raw !== 'object') continue
-    const row = raw as Record<string,unknown>
-    if (typeof row.id !== 'string' || !row.id.trim() || row.id.trim() !== row.id) continue
-    if (reserved.has(row.id)) { skills.delete(row.id); continue }
-    reserved.add(row.id)
-    if (row.ownerGroupId != null || row.source !== 'custom' || row.cloneRelationMode === 'follow' ||
-        !row.damageType || !row.multiplierMode) continue
-    try { skills.set(row.id, normalizeSkillForWrite(row, null, index, true)) }
-    catch { /* 不能确认属于现行格式，原定义留在原库。 */ }
-  }
-  return { skills: [...skills.values()], omitted: values.length - skills.size }
-}
-
-/** 新库可独立使用，旧库查看或读取失败不影响新草稿。 */
 export async function checkCalculatorStorage({
-  storage = getDefaultCalculatorStorage(), factory = globalThis.indexedDB, getLegacyItem = readKey, readPresetSkills,
-}: ArchiveOptions & { readPresetSkills: () => Promise<Skill[]> }) {
-  const copied = await storage.importedSkillCatalog()
+  storage = getDefaultCalculatorStorage(), factory = globalThis.indexedDB, getLegacyItem = readKey,
+}: ArchiveOptions = {}) {
   let notice = ''
   let legacySource = ''
   try {
@@ -162,19 +155,19 @@ export async function checkCalculatorStorage({
       legacySource = [db && (OLD_DATABASE + ' v' + db.version), ...keys].filter(Boolean).join('、')
       notice = `旧档${INCOMPATIBLE_SCHEME}。在「方案库 → 更多」中可取回旧版原件。`
     }
-    if (!copied && (db || keys.length)) {
-      const saved = db ? await readOriginalStores(factory, ['customSkills']) : null
-      const existing = saved?.stores.customSkills?.values
-      const values = existing ?? JSON.parse(getLegacyItem(CALCULATOR_LEGACY_STORAGE_KEYS.customSkills) ?? '[]')
-      if (!Array.isArray(values)) throw new Error('自建招式目录不是数组')
-      const catalog = independentCatalog(values)
-      const presets = catalog.skills.length ? await readPresetSkills() : []
-      const conflicts = await storage.addIndependentSkillsOnce(catalog.skills, new Set(presets.map(skill => skill.id)))
-      if (catalog.omitted) notice += ' 保留在原位置的非独立或无法确认的招式 ' + catalog.omitted + ' 条。'
-      if (conflicts.length) notice += ' 预设或本机已有同号招式，未覆盖：' + conflicts.join('、')
-    }
   } catch (err) {
     notice = '旧档读取未完成，原件仍在原位置。' + String(err) + '。请在方案库取回原件或刷新重试。'
+  }
+  try {
+    const dbs = await factory.databases()
+    for (const version of [7, 6] as const) {
+      if (dbs.some(db => db.name === (version === 7 ? V7_DATABASE : V6_DATABASE)) && !await storage.hasUpgradeArchive(version)) {
+        notice += ' 检测到 v' + version + ' 方案库，可在「方案库 → 更多」取回原件并升级。'
+      }
+
+    }
+  } catch (error) {
+    notice += ' 无法确认历史方案库状态，请在「方案库 → 更多」重试取回。' + String(error)
   }
   return { status: 'ready' as const, notice, legacySource }
 }

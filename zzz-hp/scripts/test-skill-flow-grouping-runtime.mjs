@@ -156,7 +156,7 @@ for (const mode of ['ordinary', 'extra-team']) {
   assert.ok(before.values[2] < before.values[0])
   const repeated = flow.slice(0, 3).map(row => ({ ...row, skillId: 'x', skillSource: 'custom' }))
   const columns = buildFlowBuffTableColumns({ items: f.items, teamSlots: f.teamSlots, slotLabels: ['甲', '乙'] })
-  const rowsOf = flow => buildFlowBuffTableRows({ flow, preparedName: row => row.skillId })
+  const rowsOf = flow => buildFlowBuffTableRows({ flow, flowSkillName: row => row.skillId })
   const rows = rowsOf(repeated)
   assert.deepEqual(rows.map(row => row.key), ['r', second.id, 'A3'])
   assert.deepEqual(rows, rowsOf(plain(repeated)))

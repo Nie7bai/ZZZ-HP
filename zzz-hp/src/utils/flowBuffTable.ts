@@ -377,17 +377,17 @@ export function buildFlowBuffTableColumns(input: {
 /** 行与流程出招同源同序，重复招式各保留自己的编号。 */
 export function buildFlowBuffTableRows(input: {
   flow: FlowEntry[]
-  preparedName: (entry: FlowEntry) => string
+  flowSkillName: (entry: FlowEntry) => string
 }): FlowBuffTableRow[] {
   const rows: FlowBuffTableRow[] = []
   const total = new Map<string, number>()
   for (const entry of input.flow) {
-    const name = input.preparedName(entry)
+    const name = input.flowSkillName(entry)
     total.set(name, (total.get(name) ?? 0) + 1)
   }
   const seen = new Map<string, number>()
   for (const entry of input.flow) {
-    const name = input.preparedName(entry)
+    const name = input.flowSkillName(entry)
     const nth = (seen.get(name) ?? 0) + 1
     seen.set(name, nth)
     // 重名才给标记：圆圈数字（2026-09-22 定稿，取代原来的「第 x 次」文字）

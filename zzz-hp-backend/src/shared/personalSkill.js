@@ -1,4 +1,4 @@
-import { definitionId } from './skillFlowArchive.js'
+import { findRetiredSkillField } from './skillTargets.js'
 import {
   isLegacyFixedZeroSkillDefinition,
   isSkillDamageType,
@@ -7,6 +7,29 @@ import {
   resolveSkillDamageFormula,
   SkillMultiplierValidationError,
 } from './skillDefinition.js'
+
+/** 只整理招式引用。准备项和事件的自身编号是原样匹配的，隔离原文不经过这里。 */
+export function skillReferenceId(value) {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+// 旧定义及组成员允许安全整数。普通事件与准备项自身的编号仍遵守字符串契约。
+export function definitionId(value) {
+  return Number.isSafeInteger(value) ? String(value) : skillReferenceId(value)
+}
+
+export function skillDefinitionFingerprint(row) {
+  // 不能先折叠掉一条待迁移定义，让发布校验的结果取决于输入顺序。
+  const original = () => stableJson({ multSource: null, ...row })
+  if (findRetiredSkillField(row)) return original()
+  // 旧直伤尚未转换，不能用当前默认值覆盖原始定义。
+  try {
+    const skill = normalizePersonalSkill(row, null, true)
+    return stableJson([personalSkillFingerprint(skill), skill.ownerGroupId ?? '', readOptionalCloneFields(row)])
+  } catch {
+    return original()
+  }
+}
 
 export function readOptionalFinite(value) {
   if (value == null || value === '') return undefined

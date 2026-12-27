@@ -258,7 +258,6 @@ export async function deleteCatalogItemsV4(
   const result = await storage.commitSchemeIdentityBatchV4({
     deleteSchemes,
     directories: { delete: deleteDirectories },
-    unlinkDeletedDraftSource: true,
     expected: v4Expected(snapshot, explicit, guardedFolders, [...schemeIds]),
   })
   const currentSchemeId = snapshot.currentSchemeId && schemeIds.has(snapshot.currentSchemeId)

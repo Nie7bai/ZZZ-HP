@@ -159,7 +159,7 @@ export type SkillFlowDamageRecordCommit =
   | { status: 'saved'; raw: string }
   | { status: 'conflict' | 'unreadable' | 'unavailable' | 'failed' }
 
-/** 比对和写入必须在同一个同源 Web Lock 内，两个标签页不能同时通过检查。 */
+/** 独立的 localStorage 记录没有事务，旧版仍只持记录锁。比较原文与写入须共用该锁。 */
 export async function commitSkillFlowDamageRecords(
   raw: string,
   expected: Pick<SkillFlowDamageRecordSnapshot, 'raw' | 'readable'>,
