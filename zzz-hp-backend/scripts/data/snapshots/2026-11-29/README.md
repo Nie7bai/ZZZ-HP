@@ -25,3 +25,8 @@ npm run export:boss-info -- --file scripts/data/snapshots/2026-11-29/zzz-hp-boss
 - 删除 0 条
 - 内容有变化 9 条：`城防戍卫布`、`幻矢单元`、`库萨里库`、`异构·基塔布鲁·滞变畸兽`、`狂乱暴徒`、`盛怒恶霸`、`离子体·杜拉罕`、`秽息蚀者·阿瓦鲁斯`、`秽蚀·特里诺斯`
   （场地 Buff / 得分机制 / 弱点套或图片路径调整）
+
+## 防御精度归一（2026-12-13）
+
+防御精确值自 2026-12-01 起为 952.8 / 476.2。本快照的 `defense` 已归一：953 → 952.8（61 条）、477 → 476.2（4 条）。
+导入前确认 `boss_info.defense` 为 DECIMAL(8,1)；老库用 `cd zzz-hp-backend && npm run migrate:boss-defense-precision` 预检、加 `:write` 回填。
