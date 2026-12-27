@@ -51,7 +51,7 @@ async function withReleaseFlow({ environmentSlot, fieldStacks, thirdMember = fal
   const prepared = [{ id: 'p', skillId: f.skill.id, skillSource: 'custom',
     anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }]
   const flow = ['first', 'repeat'].map(id => ({
-    id, preparedId: 'p', ownerAgentId: 'owner', count: 1, staggerPhase: 'stagger',
+    id, skillId: f.skill.id, skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner', ownerAgentId: 'owner', count: 1, staggerPhase: 'stagger',
   }))
   const slots = ref([{ prepared, flow }, { prepared: [], flow: [] }, { prepared: [], flow: [] }])
   const runtime = createBuffCalculationRuntime(eventRuntimeInput(f, {

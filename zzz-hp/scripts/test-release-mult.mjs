@@ -216,14 +216,11 @@ const basicCoords = {
   damageKind: 'anomaly',
   anomalySubKind: 'anomalyRelease',
   element: '以太',
-  categoryId: 'basic',
-  subcategoryId: basicSub,
+  skillSource: 'preset',
   skillId: basicSub,
 }
 const ultCoords = {
   ...basicCoords,
-  categoryId: 'ultimate',
-  subcategoryId: ultSub,
   skillId: ultSub,
 }
 const basicOnly = resolveAnomalyReleaseSkillConvertMods(

@@ -1,6 +1,7 @@
+import { SCHEME_PACK_VERSION } from '../src/types/damageCalcHistory.ts'
 import assert from 'node:assert/strict'
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
-import { CALCULATOR_STORAGE_SCHEMA, createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
+import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 import {
   exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage, schemeStats,
 } from '../src/utils/damageCalcHistory.ts'
@@ -8,22 +9,22 @@ import { resolveDraftWriteMode } from '../src/utils/draftWriteMode.ts'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
-import { collectSchemeRefs, rewriteScheme } from '../src/utils/schemePack.ts'
+import { collectCatalogSkillIds } from '@shared/skillFlowArchive.js'
 import {
-  activeFlowVariant, duplicateFlowSlots, flowArchiveForStorage, flowVariantRecoveryFile,
-  normalizeFlowVariantArchive, normalizeSingleFlow, slotsWithSharedPreparation, splitSharedPreparation,
+  activeFlowVariant, duplicateFlowSlots, flowVariantRecoveryFile,
+  normalizeFlowVariantArchive, normalizeSingleFlow, slotsWithSharedPreparation,
 } from '../src/utils/skillFlowVariants.ts'
 
 const teamSlots = [{ agentId: 'alice', rank: 0, wengineId: '', wengineRefine: 1 }]
 const base = {
+  customSkills: ['one', 'two', 'three'].map(id => ({ id, name: id, source: 'custom', damageType: 'normal', multiplierMode: 'fixed', baseMult: 100 })),
   id: 's:/测试', name: '测试', savedAt: 1, teamSlots, activeSlot: 0,
   selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'panel', panelState: {},
   folder: '', order: 0,
 }
 const flow = (id, skillId, count = 1) => ({
   id, name: id, kind: 'editable', slots: [{
-    prepared: [{ id: 'prep', skillSource: 'custom', skillId }],
-    flow: [{ id: 'hit', preparedId: 'prep', ownerAgentId: 'alice', count, critMode: 'expected',
+    flow: [{ id: 'hit', skillSource: 'custom', skillId, ownerAgentId: 'alice', count, critMode: 'expected',
       staggerPhase: 'normal', buffOverrides: { disabledEffectIds: ['a'] } }],
   }],
 })
@@ -92,14 +93,10 @@ function optionVariant(field, value, isMember) {
 for (const earlier of [[], [{ memberKey: '5:other', skillId: 'other', elementOverride: '火' }]]) {
   const variant = optionVariant('elementOverride', '火', true)
   const row = variant.slots[0].flow[0]
-  for (const [identity, expected] of [
-    [{ memberKey: '3:slash', skillId: 'slash' }, '技能组招式（3:slash）'],
-    [{ skillId: 'slash' }, '技能组招式（slash）'],
-    [{}, '技能组招式'],
-  ]) {
+  for (const identity of [{ memberKey: '3:slash', skillId: 'slash' }, { skillId: 'slash' }, {}]) {
     row.memberOverrides = [...earlier, { ...identity, elementOverride: { toString: null } }]
     const [bad] = normalizeFlowVariantArchive({ activeId: 'B', variants: [variant] }).variants
-    assert.ok(bad.reason.includes('槽位 1 第 1 行' + expected + '的元素指定无效'))
+    assert.match(bad.reason, /槽位 1 第 1 行/)
     assert.match(bad.reason, /旧技能组.*自行重建/)
     assert.deepEqual(JSON.parse(bad.rawJson), variant)
   }
@@ -112,11 +109,11 @@ for (const [field, label, invalidValues] of badOptions) {
       assert.equal(checked.activeId, null)
       assert.deepEqual(checked.variants.map(v => v.kind), ['editable', 'isolated', 'editable'])
       const savedBad = JSON.parse(flowVariantRecoveryFile(checked.variants[1]))
-      assert.ok(savedBad.reason.includes(label))
+      if (!isMember) assert.ok(savedBad.reason.includes(label))
       assert.equal(savedBad.reason.includes('技能组'), isMember)
       assert.deepEqual(savedBad.raw, b)
-      const split = splitSharedPreparation(checked)
-      assert.deepEqual(split.prepared[0].map(item => item.skillId), ['one', 'three'])
+      assert.deepEqual(checked.variants.filter(v => v.kind === 'editable').map(v => v.slots[0].flow[0].skillId),
+        ['one', 'three'])
       assert.deepEqual(JSON.parse(flowVariantRecoveryFile(normalizeSingleFlow(b.slots).variants[0])).raw.slots, b.slots)
     }
     for (const value of [undefined, null]) {
@@ -138,21 +135,13 @@ for (const key of ['baseMult', 'settlementMult', 'dmgBonus', 'critRate', 'critDm
   for (const value of [{ toString: null }, '1', [], Infinity, NaN, undefined, null, 0, -0.25, 1.5]) {
     for (const activeId of ['B', 'C']) {
       const b = flow('B', 'two')
-      b.slots[0].prepared[0].extraMods = { [key]: value }
-      b.slots[0].flow = [] // 未引用的准备项一样不能污染健康流程
+      b.slots[0].prepared = [{ id: 'old', skillId: 'two', skillSource: 'custom', extraMods: { [key]: value } }]
+      b.slots[0].flow = []
       const parsed = normalizeFlowVariantArchive({ activeId, variants: [a, b, c] })
-      const invalid = value != null && !Number.isFinite(value)
-      assert.equal(parsed.activeId, invalid && activeId === 'B' ? null : activeId)
-      const { archive: split, prepared } = splitSharedPreparation(parsed)
-      const reverted = flowArchiveForStorage(split, prepared)
-      assert.deepEqual(normalizeFlowVariantArchive(reverted), reverted)
-      if (invalid) {
-        assert.deepEqual(parsed.variants.map(v => v.kind), ['editable', 'isolated', 'editable'])
-        assert.deepEqual(JSON.parse(flowVariantRecoveryFile(parsed.variants[1])).raw, JSON.parse(JSON.stringify(b)))
-        assert.deepEqual(prepared[0].map(item => item.skillId), ['one', 'three'])
-      } else {
-        assert.equal(parsed.variants[1].slots[0].prepared[0].extraMods[key], value)
-      }
+      assert.equal(parsed.activeId, activeId === 'B' ? null : activeId)
+      assert.deepEqual(normalizeFlowVariantArchive(parsed), parsed)
+      assert.deepEqual(parsed.variants.map(v => v.kind), ['editable', 'isolated', 'editable'])
+      assert.deepEqual(JSON.parse(flowVariantRecoveryFile(parsed.variants[1])).raw, JSON.parse(JSON.stringify(b)))
     }
   }
 }
@@ -167,54 +156,40 @@ for (const count of [2, 0, { toString: null }, '2', null, undefined]) {
   }
 }
 assert.equal(activeFlowVariant(normalizeSingleFlow([])).slots.length, 0)
-assert.deepEqual(activeFlowVariant(normalizeSingleFlow([{ flow: [] }])).slots, [{ prepared: [], flow: [] }])
+assert.deepEqual(activeFlowVariant(normalizeSingleFlow([{ flow: [] }])).slots, [{ flow: [] }])
 
 const copy = duplicateFlowSlots(a.slots)
 copy[0].flow[0].buffOverrides.disabledEffectIds.push('only-copy')
-copy[0].prepared[0].id = 'copy-prep'
-assert.equal(a.slots[0].prepared[0].id, 'prep')
+copy[0].flow[0].skillId = 'copy-skill'
+assert.equal(a.slots[0].flow[0].skillId, 'one')
 assert.deepEqual(a.slots[0].flow[0].buffOverrides.disabledEffectIds, ['a'])
 
 
 const duplicate = flow('copy-of-a', 'one', 7)
-const dangling = { ...flow('unresolved', 'one'), slots: [{
-  prepared: [{ id: 'prep~2', skillId: 'other', skillSource: 'custom' }],
-  flow: [flow('dummy', 'one').slots[0].flow[0]],
-}] }
+const dangling = flow('unresolved', 'missing')
 const legacy = normalizeFlowVariantArchive({
   activeId: 'C', variants: [a, malformed, c, duplicate, dangling],
 })
-const shared = splitSharedPreparation(legacy)
-const prep0 = shared.prepared[0]
-assert.deepEqual(prep0.map(row => [row.id, row.skillId]), [
-  ['prep', 'one'], ['prep~3', 'three'], ['prep~2', 'other'],
-])
-assert.equal(shared.archive.activeId, 'C')
-assert.equal(shared.archive.variants[1].rawJson, legacy.variants[1].rawJson)
-const live = id => slotsWithSharedPreparation(shared.archive.variants.find(row => row.id === id).slots, shared.prepared)
+const preparation = [[{ id: 'prep', skillId: 'one', skillSource: 'custom' },
+  { id: 'prep~2', skillId: 'other', skillSource: 'custom' }]]
+const live = id => slotsWithSharedPreparation(legacy.variants.find(row => row.id === id).slots, preparation)
 assert.equal(live('A')[0].prepared, live('C')[0].prepared)
-assert.equal(live('C')[0].flow[0].preparedId, 'prep~3')
+assert.equal(live('C')[0].flow[0].skillId, 'three')
 assert.equal(live('C')[0].flow[0].count, 3)
-assert.equal(live('copy-of-a')[0].flow[0].preparedId, 'prep')
+assert.equal(live('copy-of-a')[0].flow[0].skillId, 'one')
 assert.equal(live('copy-of-a')[0].flow[0].count, 7)
-assert.ok(!prep0.some(row => row.id === live('unresolved')[0].flow[0].preparedId))
-assert.equal(legacy.variants[2].slots[0].flow[0].preparedId, 'prep')
-prep0[0].alias = '全方案共用的新名字'
+preparation[0][0].alias = '全方案共用的新名字'
 assert.equal(live('C')[0].prepared[0].alias, '全方案共用的新名字')
-const savedShared = JSON.parse(JSON.stringify(flowArchiveForStorage(shared.archive, shared.prepared)))
-assert.deepEqual(splitSharedPreparation(normalizeFlowVariantArchive(savedShared)), shared)
-assert.deepEqual([...collectSchemeRefs({ shared: { ...base, flowVariants: savedShared } }).skillIds],
-  ['one', 'three', 'other'])
-assert.equal(savedShared.variants[1].rawJson, legacy.variants[1].rawJson)
+const shared = JSON.parse(JSON.stringify({ ...base, preparation, flowVariants: legacy }))
+assert.deepEqual(normalizeFlowVariantArchive(shared.flowVariants), legacy)
+assert.deepEqual([...collectCatalogSkillIds({ shared })].sort(), ['missing', 'one', 'other', 'three'])
+preparation[0].splice(0)
+assert.deepEqual(live('A')[0].prepared, [])
+assert.deepEqual(live('C')[0].prepared, [])
 
 const scheme = { ...base, flowVariants: archive }
 assert.equal(schemeStats(scheme).skillN, 1)
-assert.deepEqual([...collectSchemeRefs({ a: scheme }).skillIds], ['one', 'three'])
-const rewritten = rewriteScheme(scheme, { three: 'new-three', two: 'should-not-rewrite' })
-assert.equal(activeFlowVariant(rewritten.flowVariants).slots[0].prepared[0].skillId, 'new-three')
-assert.equal(rewritten.flowVariants.variants[1].rawJson, archive.variants[1].rawJson)
-assert.equal(Object.hasOwn(rewritten, 'slots'), false)
-
+assert.deepEqual([...collectCatalogSkillIds({ a: scheme })], ['one', 'three'])
 const missing = normalizeFlowVariantArchive({ activeId: 'B', variants: [flow('B', 'missing')] })
 assert.equal(missing.activeId, 'B')
 const resolve = slots => resolveFlow({
@@ -242,6 +217,7 @@ for (const count of [2, 10, 30]) {
 const hitFixture = eventFixture({ mode: 'ordinary', damageType: 'normal', effects: [] })
 const aDamageFlow = flow('first', hitFixture.skill.id, 1)
 const bDamageFlow = flow('second', hitFixture.skill.id, 2)
+for (const variant of [aDamageFlow, bDamageFlow]) variant.slots[0].flow[0].ownerAgentId = hitFixture.teamSlots[0].agentId
 const damageFor = (activeId) => {
   const selected = activeFlowVariant(normalizeFlowVariantArchive({ activeId, variants: [aDamageFlow, bDamageFlow] }))
   const status = resolveFlow({ slots: selected.slots, teamSlots: hitFixture.teamSlots, findSkill: () => hitFixture.skill })
@@ -255,11 +231,11 @@ assert.equal(damageFor('first'), aDamage)
 
 const flatSkill = { ...hitFixture.skill, baseMult: 100, multiplierMode: 'fixed' }
 const row = optionVariant('staggerPhase', null, false).slots[0].flow[0]
+row.ownerAgentId = hitFixture.teamSlots[0].agentId
 const flat = { id: 'flat', name: 'flat', kind: 'editable', slots: [{
-  prepared: [{ id: 'p1', skillId: 'two', skillSource:flatSkill.source }, { id: 'p2', skillId: 'three',skillSource:flatSkill.source }],
   flow: [
-    { ...row, id: 'direct-1', preparedId: 'p1', count: 1, staggerPhase: 'normal', elementOverride: '冰' },
-    { ...row, id: 'direct-2', preparedId: 'p2', count: 1, staggerPhase: 'stagger', elementOverride: '火' },
+    { ...row, id: 'direct-1', skillId: 'two', count: 1, staggerPhase: 'normal', elementOverride: '冰' },
+    { ...row, id: 'direct-2', skillId: 'three', count: 1, staggerPhase: 'stagger', elementOverride: '火' },
   ],
 }] }
 const grouped = { ...flat, id: 'B', slots: duplicateFlowSlots(flat.slots) }
@@ -301,15 +277,17 @@ const body = { ...switched, savedAt: 3, bangbooRefine: 5 }
 assert.equal(resolveDraftWriteMode(body, switched), 'body-only')
 await reopened.saveWorkingDraftV4({ draft: body, expectedDraftRevision: (await reopened.readWorkingDraft()).revision, writeMode: 'body-only' })
 assert.deepEqual((await reopened.readWorkingDraft()).draft.flowVariants, switched.flowVariants)
-await storage.commitSchemeIdentityBatchV4({customSkills:{put:['one','two','three'].map(id=>({id,name:id,source:'custom',damageType:'normal',multiplierMode:'fixed',baseMult:100}))}})
 await storage.createSchemeV4({ entry: scheme })
 const exported = await exportDamageCalcHistoryFromStorage({ storage })
-assert.equal(JSON.parse(exported).version, 6)
+assert.equal(JSON.parse(exported).version, SCHEME_PACK_VERSION)
 const dest = createCalculatorStorage({ factory, databaseName: 'skill-flow-pack-round-trip' })
 const imported = await importDamageCalcHistoryIntoStorage(exported, { storage: dest, mode: 'replace' })
 assert.equal(imported.added, 1)
 const roundTrip = Object.values((await dest.readFullSnapshot()).store.schemes)[0]
 assert.deepEqual(roundTrip.flowVariants, archive)
+assert.equal(activeFlowVariant(roundTrip.flowVariants).slots[0].flow[0].skillId, 'three')
+assert.equal(roundTrip.flowVariants.variants[1].rawJson, archive.variants[1].rawJson)
+assert.equal(Object.hasOwn(roundTrip, 'slots'), false)
 const mixed = JSON.stringify({ ...JSON.parse(exported), schemes: {
   [base.id]: { ...base, flowVariants: { activeId: 'C', variants: [a, malformed, c] } },
 } })

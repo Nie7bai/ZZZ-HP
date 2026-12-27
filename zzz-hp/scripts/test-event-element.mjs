@@ -89,10 +89,10 @@ for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
 {
   const f = r5Fixture('ordinary', 'normal')
   const flow = ['火', '冰'].map((elementOverride, i) => ({
-    id: 'row-' + i, preparedId: 'p' + i, count: 1, staggerPhase: 'normal', critMode: 'expected', elementOverride, editorGroupId: 'g',
+    id: 'row-' + i, skillId: f.skill.id, skillSource: f.skill.source, count: 1, staggerPhase: 'normal', critMode: 'expected', elementOverride, editorGroupId: 'g',
   }))
   const options = { teamSlots: f.teamSlots, slots: [{
-    prepared: flow.map(row => ({ id: row.preparedId, skillId: f.skill.id, skillSource: f.skill.source })), flow,
+    prepared: flow.map(row => ({ id: row.id, skillId: f.skill.id, skillSource: f.skill.source })), flow,
   }], findSkill: () => f.skill }
   check('E3 group/member own values', resolveFlow(options).hits.map(hit => hit.elementOverride), ['火', '冰'])
   delete flow[1].elementOverride
@@ -105,7 +105,7 @@ for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
   for (const value of [null, '', ' ', 'invalid']) {
     for (const member of [true, false]) {
       const flow = [member ? null : value, member ? value : null].map((elementOverride, i) =>
-        ({ id: 'e' + i, preparedId: 'p', count: 1, editorGroupId: 'g', elementOverride }))
+        ({ id: 'e' + i, skillId: 'x', skillSource: 'custom', count: 1, editorGroupId: 'g', elementOverride }))
       const slots = [{ prepared: [{ id: 'p', skillId: 'x', skillSource: 'custom' }], flow }]
       const result = normalizeStoredFlows({ slots })
       if (value === null) {
@@ -248,9 +248,9 @@ check('E6 luminous keeps existing filter semantics', effectMatchesElement(create
 }
 // 详情选择框直接调用单行编辑函数。每次重新解析流程，核对实际结算采用的元素。
 {
-  const entry = { id: 'first', preparedId: 'prepared', count: 1, editorGroupId: 'g' }
+  const entry = { id: 'first', skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner', count: 1, editorGroupId: 'g' }
   const member = { ...entry, id: 'second', buffOverrides: { stacksByEffectId: { example: 0 } } }
-  const outside = { id: 'outside', preparedId: 'prepared', count: 1, elementOverride: '冰' }
+  const outside = { id: 'outside', skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner', count: 1, elementOverride: '冰' }
   const flow = [entry, member, outside]
   function evaluatedElements() {
     const { hits, context } = eventFixture({ damageType: 'normal', effects: [], flow, skillDefinition: { element: '电' } })
@@ -278,7 +278,7 @@ for (const mode of ['ordinary', 'extra-slot']) for (const disabledBy of ['both-e
   const f = r5Fixture(mode)
   const fixed = f.items.find(item => item.effect.id.endsWith('fixed'))
   const own = { disabledEffectIds: [fixed.effect.id] }
-  const flow = [0, 1].map(index => ({ id: 'row-' + index, preparedId: 'gp', count: 1, staggerPhase: 'stagger', editorGroupId: 'g',
+  const flow = [0, 1].map(index => ({ id: 'row-' + index, skillId: f.skill.id, skillSource: f.skill.source, anomalyPowerAgentId: 'power', triggerAgentId: 'owner', count: 1, staggerPhase: 'stagger', editorGroupId: 'g',
     buffOverrides: disabledBy.startsWith('both') || index === 0 ? own : null }))
   const hits = resolveFlow({ teamSlots: f.teamSlots, slots: [{ prepared: [{ id: 'gp', skillId: f.skill.id, skillSource: f.skill.source, anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }], flow }],
     findSkill: () => f.skill }).hits

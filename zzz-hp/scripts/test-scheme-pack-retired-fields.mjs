@@ -1,3 +1,5 @@
+import { SCHEME_PACK_VERSION } from '../src/types/damageCalcHistory.ts'
+import { convertV6SchemePack } from '@shared/schemeV6Conversion.js'
 /**
  * 校验含旧字段的隔离方案包如何读入，
  * 以及真正承载招式条件的旧数据是否仍被拒。运行：npx vite-node scripts/test-scheme-pack-retired-fields.mjs
@@ -11,7 +13,6 @@ const store = createCalculatorStorage({ factory: new IDBFactory(), databaseName:
 const importDamageCalcHistory = (text, options = {}) => importDamageCalcHistoryIntoStorage(text, { storage: store, mode: 'replace', ...options })
 const exportDamageCalcHistory = () => exportDamageCalcHistoryFromStorage({ storage: store })
 const { containsRetiredSkillData } = await import('../src/utils/retiredSkillFormat.ts')
-const { normalizeExtraGains } = await import('../src/utils/extraBuffCalc.ts')
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -22,7 +23,7 @@ const check = (name, ok, detail = '') => {
 // 1) 旧扁平额外增益里的退役字段不再整包拦截（读取时本就丢弃）
 const flatPack = {
   type: 'zzz-hp-schemes',
-  version: 6,
+  version: SCHEME_PACK_VERSION,
   exportedAt: 1,
   dirs: {},
   schemes: {
@@ -31,9 +32,10 @@ const flatPack = {
       name: '克珂丽-模拟词条分析配置',
       folder: '/克拉蕾',
       savedAt: 1,
+      customSkills: [],
       teamSlots: [{ agentId: 'alice' }],
       activeSlot: 0,
-      slots: [{ prepared: [], flow: [] }],
+      slots: [{ flow: [] }],
       panelState: {
         extraGains: [
           { id: 'extra-1', name: '自定义增益', stat: 'inCombatDefPercent', value: 15,
@@ -43,49 +45,47 @@ const flatPack = {
       },
     },
   },
-  customSkills: [],
-  skillGroups: [],
 }
 check('旧扁平额外增益的退役字段不再被当作旧招式数据', containsRetiredSkillData(flatPack) === false)
 const flatResult = (await importDamageCalcHistory(JSON.stringify(flatPack), { mode: 'replace' }))
 check('这样的包能正常导入', flatResult.errors.length === 0, JSON.stringify(flatResult.errors))
-check('方案确实进来了', flatResult.added, 1)
+check('方案确实进来了', flatResult.added === 1, flatResult.added)
 
 // 2) 导出后不再带出该字段，可往返
 const out = JSON.parse((await exportDamageCalcHistory([])))
 const gain = out.schemes['s:/克拉蕾/克珂丽-模拟词条分析配置']?.panelState?.extraGains?.[0]
 check('导出剥掉 skillCategory', gain != null && !Object.hasOwn(gain, 'skillCategory'))
-check('导出的包能再导回去', (await importDamageCalcHistory(JSON.stringify(out), { mode: 'merge' })).errors, [])
+check('导出的包能再导回去', (await importDamageCalcHistory(JSON.stringify(out), { mode: 'merge' })).errors.length === 0)
 
 // 3) 真正承载招式条件的旧数据仍必须拒绝
 const live = {
-  type: 'zzz-hp-schemes', version: 6, exportedAt: 1, dirs: {},
+  type: 'zzz-hp-schemes', version: SCHEME_PACK_VERSION, exportedAt: 1, dirs: {},
   schemes: {
     's:/真旧': {
       id: 's:/真旧', name: '真旧', folder: '', savedAt: 1,
-      teamSlots: [{ agentId: 'alice' }], activeSlot: 0, slots: [{ prepared: [], flow: [] }],
+      customSkills: [],
+      teamSlots: [{ agentId: 'alice' }], activeSlot: 0, slots: [{ flow: [] }],
       panelState: {
         extraGains: [{ id: 'g', name: 'n', applySlot: 0, sourceSlot: 0,
           effects: [{ id: 'e', kind: 'fixed', stat: 'dmgBonus', value: 10, skillCategory: 'special' }] }],
       },
     },
   },
-  customSkills: [], skillGroups: [],
 }
 check('效果对象上的退役字段仍判为旧数据', containsRetiredSkillData(live), true)
 check('含该字段的包仍被拒绝', (await importDamageCalcHistory(JSON.stringify(live))).errors.length > 0, true)
 
 // 4) 词条条目上的退役字段仍必须拒绝
 const affix = {
-  type: 'zzz-hp-schemes', version: 6, exportedAt: 1, dirs: {},
+  type: 'zzz-hp-schemes', version: SCHEME_PACK_VERSION, exportedAt: 1, dirs: {},
   schemes: {
     's:/词条': {
       id: 's:/词条', name: '词条', folder: '', savedAt: 1,
-      teamSlots: [{ agentId: 'alice' }], activeSlot: 0, slots: [{ prepared: [], flow: [] }],
+      customSkills: [],
+      teamSlots: [{ agentId: 'alice' }], activeSlot: 0, slots: [{ flow: [] }],
       panelState: { affixPresets: [{ id: 'a1', target: 'gain:dmgBonus', perRoll: 15, skillCategory: 'basic' }] },
     },
   },
-  customSkills: [], skillGroups: [],
 }
 check('词条条目上的退役字段仍判为旧数据', containsRetiredSkillData(affix), true)
 check('含该字段的词条包仍被拒绝', (await importDamageCalcHistory(JSON.stringify(affix))).errors.length > 0, true)
@@ -108,14 +108,13 @@ const flow = prepared.map(({ id }, index) => ({
   count: index + 1, staggerPhase: 'normal', critMode: 'expected',
 }))
 const oldPack = {
-  ...flatPack,
+  type: flatPack.type, version: 6, dirs: {},
   customSkills: [newSkill],
   skillGroups: [{
     id: groupId, agentId: 'yanagi', name: 'T38 旧组', source: 'custom',
     members: [{ skillId: mainSkillId, order: 0, count: 1, includeInFlow: true }],
   }],
   schemes: {
-    ...flatPack.schemes,
     [schemeId]: {
       id: schemeId, name: 'T38 隔离方案', folder: '', savedAt: 1,
       teamSlots: [{ agentId: 'yanagi' }], activeSlot: 0, slots: [{ prepared, flow }],
@@ -132,7 +131,13 @@ const oldPack = {
   },
 }
 const before = await exportDamageCalcHistory([])
-const t38Import = await importDamageCalcHistory(JSON.stringify(oldPack), { mode: 'merge' })
+const converted = convertV6SchemePack(oldPack)
+const isolated = converted.schemes[schemeId].flowVariants.variants[0]
+check('旧版实际引用组的整套保留原文', isolated.kind === 'isolated' &&
+  JSON.parse(isolated.rawJson).slots[0].prepared[1].skillGroupId === groupId)
+const mixed = { ...flatPack, schemes: { ...flatPack.schemes,
+  [schemeId]: { ...oldPack.schemes[schemeId], customSkills: [newSkill] } } }
+const t38Import = await importDamageCalcHistory(JSON.stringify(mixed), { mode: 'merge' })
 check('现行文件混入旧执行字段时整包拒绝', t38Import.errors.some(message=>message.includes('skillGroupId')))
 const clean = value => { const parsed = JSON.parse(value); delete parsed.exportedAt; return JSON.stringify(parsed) }
 check('拒绝不破坏库中原有记录', clean(before)===clean(await exportDamageCalcHistory([])))

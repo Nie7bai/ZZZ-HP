@@ -7,6 +7,7 @@ const folder = '/实验'
 const scheme = (id, name) => ({
   id, name, folder, savedAt: 1, order: 0, teamSlots: [], activeSlot: 0,
   selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'optimal',
+  customSkills: [],
   panelState: { externalPanel: {}, enemyInput: {} }, slots: [],
 })
 const input = {
@@ -19,8 +20,6 @@ const input = {
     },
   },
   currentSchemeId: uuid(2),
-  customSkills: [],
-  customGroups: [],
 }
 const all = buildDamageCalcHistoryPack(input)
 assert.equal(all.version, SCHEME_PACK_VERSION)
@@ -36,4 +35,4 @@ const one = buildDamageCalcHistoryPack({ ...input, schemeIds: [uuid(1)] })
 assert.equal(one.version, SCHEME_PACK_VERSION)
 assert.deepEqual(Object.keys(one.schemes), [schemeKey(folder, '方案')])
 assert.equal(one.currentId, null)
-console.log('exchange v6: local UUID selection, path-key output, duplicate names and current ID pass')
+console.log('exchange v8: local UUID selection, path-key output, duplicate names and current ID pass')

@@ -1,3 +1,4 @@
+import { SCHEME_PACK_VERSION } from '../src/types/damageCalcHistory.ts'
 import { exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage, useSharedSchemeIntoStorage } from '../src/utils/damageCalcHistory.ts'
 import { duplicateFlowSlots } from '../src/utils/skillFlowVariants.ts'
 import assert from 'node:assert/strict'
@@ -6,12 +7,12 @@ import { createCalculatorStorage, StorageVersionConflictError } from '../src/uti
 import { resolveDraftWriteMode } from '../src/utils/draftWriteMode.ts'
 const skill = { id: 'own', name: '普通', agentId: '', source: 'custom', damageType: 'normal', multiplierMode: 'fixed', baseMult: 100, skillTypes: [] }
 const prepared = [{ id: 'p', skillId: 'own', skillSource: 'custom', alias: '招式一' }]
-const row = (id, extra = {}) => ({ id, count: 1, preparedId: 'p', staggerPhase: 'normal', ...extra })
-const variant = (id, flow, prep = prepared) => ({ kind: 'editable', name: '流程' + id, id,
-  slots: [{ prepared: structuredClone(prep), flow }] })
-const base = { id: 's:/示例', name: '示例', order: 1, folder: '', teamSlots: [{ agentId: 'agent' }], panelState: {}, savedAt: 1 }
-const pack = (item, extra = {}) => JSON.stringify({ type: 'zzz-hp-schemes', version: 6, dirs: {},
-  schemes: { [item.id]: item }, customSkills: [skill], ...extra })
+const row = (id, extra = {}) => ({ id, count: 1, skillId: 'own', skillSource: 'custom', staggerPhase: 'normal', ...extra })
+const variant = (id, flow) => ({ kind: 'editable', name: '流程' + id, id,
+  slots: [{ flow }] })
+const base = { customSkills: [skill], preparation: [prepared], id: 's:/示例', name: '示例', order: 1, folder: '', teamSlots: [{ agentId: 'agent' }], panelState: {}, savedAt: 1 }
+const pack = (item, extra = {}) => JSON.stringify({ type: 'zzz-hp-schemes', version: SCHEME_PACK_VERSION, dirs: {},
+  schemes: { [item.id]: item }, ...extra })
 const storageFactory = () => {
   const factory = new IDBFactory()
   return () => createCalculatorStorage({ factory, databaseName: 'grouping' })
@@ -21,7 +22,7 @@ const grouped = variant('A', [
   row('__v_raw', { staggerPhase: 'stagger', buffOverrides: { disabledEffectIds: ['off'] } }),
   row('hasOwnProperty', { staggerPhase: 'stagger' }), row('r'), row('r#0:y'),
 ])
-grouped.slots.push({ prepared: [prepared[0]], flow: [row('__proto__', { staggerPhase: 'stagger' }), row('constructor')] })
+grouped.slots.push({ flow: [row('__proto__', { staggerPhase: 'stagger' }), row('constructor')] })
 const ungrouped = { activeId: 'A', variants: [structuredClone(grouped)] }
 for (const slot of grouped.slots) for (const [index, item] of slot.flow.entries()) item.editorGroupId = index < 2 ? 'g' : 'h'
 const groupedArchive = { activeId: 'A', variants: [grouped] }
@@ -29,12 +30,11 @@ const left = open()
 const right = open()
 const entry = { ...base, teamSlots:[{agentId:'agent'},{agentId:'teammate'}], flowVariants: ungrouped }
 const draft = { ...entry, loadedSchemeId:'' }
-await left.commitSchemeIdentityBatchV4({ customSkills:{put:[skill]}, expected:await left.readVersion() })
-const {entry:{id:schemeId}}=await left.createSchemeV4({entry,makeCurrent:true})
-await left.saveWorkingDraftV4({draft:{...draft,loadedSchemeId:schemeId}, expectedDraftRevision:0})
+const {entry:{id:schemeId}}=await left.createSchemeV4({entry,makeCurrent:true,expectedDraftRevision:0})
+await left.saveWorkingDraftV4({draft:{...draft,loadedSchemeId:schemeId}, expectedDraftRevision:1})
 const basis = await left.readRestoreSnapshot()
 await left.overwriteSchemeV4({ schemeId, expectedSchemeRevision: basis.schemeRevision,
-  entry: { ...base, teamSlots:entry.teamSlots, flowVariants: ungrouped }, draft: { ...basis.draft, flowVariants: ungrouped }, expectedDraftRevision: basis.draftRevision })
+  entry: { ...base, teamSlots:entry.teamSlots, flowVariants: ungrouped } })
 const first = await left.readRestoreSnapshot()
 const stale = await right.readRestoreSnapshot()
 first.scheme.flowVariants = groupedArchive
@@ -61,14 +61,17 @@ for (const mode of ['merge', 'replace', 'shared']) {
   const reopen = storageFactory()
   const storage = reopen()
   const report = mode === 'shared'
-    ? await useSharedSchemeIntoStorage({ version:6,dependencies:{customSkills:[skill]},id: 'shared', name: '另存', payload: checked.scheme }, { storage })
+    ? await useSharedSchemeIntoStorage({ version: SCHEME_PACK_VERSION,dependencies: {},id: 'shared', name: '另存', payload: checked.scheme }, { storage })
     : await importDamageCalcHistoryIntoStorage(exported, { mode, storage })
   assert.deepEqual(report.errors, [])
   storage.close()
   const stored = await reopen().readFullSnapshot()
   const result = Object.values(stored.store.schemes).find(s => s.name === '另存')
   assert.deepEqual(result.flowVariants, checked.scheme.flowVariants)
-  if (mode === 'shared') assert.deepEqual(stored.draft.flowVariants, checked.scheme.flowVariants)
+  if (mode === 'shared') {
+    assert.equal(stored.draft, null)
+    assert.equal(stored.currentSchemeId, result.id)
+  }
 }
 const b = variant('B', [row('retired',{memberOverrides:[{memberKey:'old'}]})])
 const missingRowId = variant('C', [row('')])
@@ -77,7 +80,7 @@ for (const invalid of [b, missingRowId, variant('X', [row('x', { editorGroupId: 
   const payload = { ...base, slots: invalid.slots }
   const storage = open()
   const replaced = await importDamageCalcHistoryIntoStorage(pack(payload), { mode: 'replace', storage })
-  const shared = await useSharedSchemeIntoStorage({ version:6,dependencies:{customSkills:[skill]},id: 'bad', name: base.name, payload }, { storage })
+  const shared = await useSharedSchemeIntoStorage({ version: SCHEME_PACK_VERSION,dependencies: {},id: 'bad', name: base.name, payload }, { storage })
   for (const report of [replaced, shared]) {
     assert.equal(report.added, 0)
     assert.match(report.errors.join(), /旧技能组|分组|行号|不兼容|旧成员/)
@@ -87,15 +90,15 @@ for (const invalid of [b, missingRowId, variant('X', [row('x', { editorGroupId: 
   assert.deepEqual(await reopened.readFullSnapshot(), before)
   reopened.close()
 }
-const put = IDBObjectStore.prototype.put
+const put = IDBObjectStore.prototype.add
 try {
-  IDBObjectStore.prototype.put = function (...args) {
-    if (this.name === 'draft') throw new Error('分组草稿写入失败')
+  IDBObjectStore.prototype.add = function (...args) {
+    if (this.name === 'draft') throw new Error('工作区版本更新失败')
     return put.apply(this, args)
   }
-  await assert.rejects(importDamageCalcHistoryIntoStorage(pack(entry), { mode: 'replace', storage: open() }), /分组草稿写入失败/)
+  await assert.rejects(importDamageCalcHistoryIntoStorage(pack(entry), { mode: 'replace', storage: open() }), /工作区版本更新失败/)
 } finally {
-  IDBObjectStore.prototype.put = put
+  IDBObjectStore.prototype.add = put
 }
 assert.deepEqual(await open().readFullSnapshot(), before)
 console.log('K6 行例外、跨槽、复制解散、另存、导入重开、两类陈旧写与事务回滚通过')

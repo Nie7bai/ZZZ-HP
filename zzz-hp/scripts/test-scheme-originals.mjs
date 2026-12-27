@@ -1,6 +1,8 @@
+import { SCHEME_PACK_VERSION } from '../src/types/damageCalcHistory.ts'
+import { convertV6Entry } from '@shared/schemeV6Conversion.js'
 import assert from 'node:assert/strict'
 import { IDBFactory } from 'fake-indexeddb'
-import { CALCULATOR_STORAGE_SCHEMA, createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
+import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 import * as archive from '../src/utils/calculatorStorageMigration.ts'
 import { importDamageCalcHistoryIntoStorage } from '../src/utils/damageCalcHistory.ts'
 import { rowBuffFixture } from './_rowBuffFixture.mjs'
@@ -24,7 +26,9 @@ async function check(label, fn) {
 for(const version of [6,3,7])await check('只读旧库 '+version, async()=>{
   const factory = new IDBFactory()
   const opening = factory.open(legacy,version)
-  opening.onupgradeneeded = ()=>{for(const [name,schema] of Object.entries(CALCULATOR_STORAGE_SCHEMA.stores)) opening.result.createObjectStore(name,schema)}
+  opening.onupgradeneeded = () => {
+    for (const name of ['schemes', 'customSkills']) opening.result.createObjectStore(name, { keyPath: 'id' })
+  }
   const db=await request(opening)
   const tx=db.transaction(['customSkills','schemes'],'readwrite')
   tx.objectStore('customSkills').put(custom)
@@ -41,7 +45,7 @@ for(const version of [6,3,7])await check('只读旧库 '+version, async()=>{
   assert.equal(Object.hasOwn(saved, 'undefinedPaths'), false)
   assert.deepEqual(saved.database.stores.schemes, {keys:['s'],values:[{id:'s',entry,revision:9}]})
   assert.deepEqual(saved.database.stores.customSkills.values,[custom])
-  assert.deepEqual((await storage.readFullSnapshot()).customSkills,[])
+  assert.equal(Object.hasOwn(await storage.readFullSnapshot(), 'customSkills'), false)
   assert.equal(await archive.exportOriginalArchive(options),before)
   db.close()
   storage.close()
@@ -139,13 +143,13 @@ await check('旧键不转存',async()=>{
   assert.equal(initial.status,'ready')
   storage.close()
 })
-await check('正常预设',async()=>assert.equal(resolveFlow({teamSlots:entry.teamSlots,slots,findSkill:()=>preset}).hits.length,1))
+await check('正常预设',async()=>assert.equal(resolveFlow({...convertV6Entry(entry),findSkill:()=>preset}).hits.length,1))
 await check('旧整块禁用拒绝',async()=>{
   const skill=buffs.skills.find(s=>s.id==='sk-billy-nk-1081016-周身射击')
   const slot={agentId:'billy',rank:0,wengineId:'Steel_Cushion',wengineRefine:1,twoPieceDriveDiscId:'',fourPieceDriveDiscId:''}
   const teamSlots=[slot]
-  const flowRow={...row,ownerAgentId:'billy'}
-  const slots=[{prepared:[{id:'p',skillId:skill.id,skillSource:'preset'}],flow:[flowRow]}]
+  const flowRow={...convertV6Entry(entry).slots[0].flow[0],skillId:skill.id,ownerAgentId:'billy'}
+  const slots=[{flow:[flowRow]}]
   const {hits}=resolveFlow({teamSlots,slots,findSkill:()=>skill})
   const ctx=()=>buildOptimalEvalContext({...contextInput,teamSlots:[{...slot}],slotBuffSelections:null,mainSlotIndex:0,activeSlotPanels:{},hits})
   const items=collectAllBuffEffects(ctx().panelContext)
@@ -157,7 +161,7 @@ await check('旧整块禁用拒绝',async()=>{
   const store=createCalculatorStorage({factory:new IDBFactory()})
   const pack={type:'zzz-hp-schemes',version:4,dirs:{},schemes:{'s:/test':{...entry,slots,teamSlots}},customSkills:[]}
   const result=await importDamageCalcHistoryIntoStorage(JSON.stringify(pack),{storage:store,mode:'replace',presetSkills:[skill]})
-  const current={...pack,version:6}
+  const current={type:pack.type,version:SCHEME_PACK_VERSION,dirs:{},schemes:{'s:/test':{...entry,slots,teamSlots,customSkills:[]}}}
   const write=()=>importDamageCalcHistoryIntoStorage(JSON.stringify(current),{storage:store,mode:'replace',presetSkills:[skill]})
   const snapshot=await store.readFullSnapshot()
   const refused=await write()
@@ -193,51 +197,44 @@ await check('旧档不可读时仍能取用新版库，不能生成无损导出�
  await storage.readFullSnapshot()
  storage.close()
 })
-await check('独立自建定义只导入一次，失败可重试，旧值不会覆盖新库', async()=>{
+await check('独立自建定义只保留原件，旧档读取失败可重试，重开也不自动导入', async()=>{
  const factory=new IDBFactory()
  const storage=createCalculatorStorage({factory})
  const key=archive.CALCULATOR_LEGACY_STORAGE_KEYS.customSkills
  const item={id:'solo',name:'独立',source:'custom',agentId:'billy',damageType:'normal',multiplierMode:'fixed',baseMult:300,skillTypes:['basic']}
  let raw=JSON.stringify([item,custom])
- const options={storage,factory,getLegacyItem:k=>k===key?raw:null, readPresetSkills:async()=>[preset]}
+ const options={storage,factory,getLegacyItem:k=>k===key?raw:null}
  const before=await storage.readFullSnapshot()
- const broken={...options,storage:new Proxy(storage,{get(target,prop){
-   if(prop==='addIndependentSkillsOnce')return ()=>{throw Error('rollback')}
-   const value=target[prop]
-   return typeof value==='function'?value.bind(target):value
- }})}
- assert.match((await archive.checkCalculatorStorage(broken)).notice,/rollback/)
+ const broken={...options,getLegacyItem(){throw new Error('读取失败')}}
+ assert.match((await archive.checkCalculatorStorage(broken)).notice,/读取失败/)
  assert.deepEqual(await storage.readFullSnapshot(),before)
- await archive.checkCalculatorStorage(options)
- const imported=await storage.readFullSnapshot()
- assert.deepEqual(imported.customSkills.map(s=>[s.id,s.baseMult]),[['solo',300]])
- raw=JSON.stringify([{...item,baseMult:666}])
- storage.close()
- await archive.checkCalculatorStorage(options)
- assert.deepEqual(await storage.readFullSnapshot(),imported)
+ for(const value of [raw, JSON.stringify([{...item,baseMult:666}])]){
+   raw=value
+   storage.close()
+   assert.match((await archive.checkCalculatorStorage(options)).notice,/不兼容/)
+   assert.equal(JSON.parse(await archive.exportOriginalArchive(options)).localStorage[key],raw)
+   assert.deepEqual(await storage.readFullSnapshot(),before)
+ }
  storage.close()
 })
-await check('旧目录有合法同号招式时等预设核实，保护预设、本机编辑和旧原件', async()=>{
+await check('旧目录有合法同号招式时不读预设，保护预设、本机编辑和旧原件', async()=>{
  const factory=new IDBFactory()
  const storage=createCalculatorStorage({factory})
  const key=archive.CALCULATOR_LEGACY_STORAGE_KEYS.customSkills
  const skill={id:'solo',name:'测试',source:'custom',agentId:'billy',damageType:'normal',multiplierMode:'fixed',baseMult:300,skillTypes:['basic']}
  const raw=JSON.stringify([{...skill,id:preset.id},skill,{...skill,id:'late'}])
  const options={storage,factory,getLegacyItem:k=>k===key?raw:null}
- const waiting=await archive.checkCalculatorStorage({...options, readPresetSkills:async()=>{throw new Error('预设未就绪')}})
- assert.match(waiting.notice,/预设未就绪/)
- assert.equal(await storage.importedSkillCatalog(),false)
- assert.deepEqual((await storage.readFullSnapshot()).customSkills,[])
- await storage.commitCustomCatalogV4({customSkills:{put:[{...skill,baseMult:777}]}})
- const draft={savedAt:180,teamSlots:entry.teamSlots,slots:[],activeSlot:0,panelState:{}}
+ const draft={savedAt:180,teamSlots:entry.teamSlots,slots:[],activeSlot:0,panelState:{},customSkills:[{...skill,baseMult:777}]}
  await storage.saveWorkingDraftV4({draft,expectedDraftRevision:0})
  const saved=await storage.readWorkingDraft()
  storage.close()
- const result=await archive.checkCalculatorStorage({...options,readPresetSkills:async()=>[preset]})
- assert.ok(result.notice.includes(preset.id)&&result.notice.includes('solo'))
+ let reads=0
+ const result=await archive.checkCalculatorStorage({...options,readPresetSkills:async()=>{reads++;return [preset]}})
+ assert.match(result.notice,/不兼容/)
+ assert.equal(reads,0)
  storage.close()
  assert.deepEqual(await storage.readWorkingDraft(),saved)
- assert.deepEqual((await storage.readFullSnapshot()).customSkills.map(s=>[s.id,s.baseMult]),[['late',300],['solo',777]])
+ assert.deepEqual((await storage.readFullSnapshot()).draft.customSkills.map(s=>[s.id,s.baseMult]),[['solo',777]])
  assert.equal(JSON.parse(await archive.exportOriginalArchive(options)).localStorage[key],raw)
  storage.close()
 })

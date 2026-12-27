@@ -37,15 +37,14 @@ function resolveVariant({ id, name, slots }) {
   return { id, name, slots, hits: resolved.hits, resolve: () => ({ hits: problem ? [] : resolved.hits, problem }) }
 }
 function flow(flowId, counts) {
-  const prepared = skillId => ({ id: skillId, skillId, skillSource: 'custom' })
-  const row = (id, index, preparedId = f.skill.id) => ({
-    id, preparedId, ownerAgentId: skills[preparedId].agentId, count: counts[index], staggerPhase: 'normal',
+  const row = (id, index, skillId = f.skill.id) => ({
+    id, skillId, skillSource: 'custom', ownerAgentId: skills[skillId].agentId, count: counts[index], staggerPhase: 'normal',
     // 只有甲的第二行享受 +500 攻击，可识别错用相邻行、局外面板或另一套流程的同号行。
     buffOverrides: flowId === '甲' && index === 1 ? undefined : f.hits[0].buffOverride,
   })
   const slots = [
-    { prepared: [prepared(f.skill.id), prepared('zero')], flow: [row('r0', 0), row('r1', 1), row('r2', 2, 'zero')] },
-    { prepared: [prepared('other')], flow: [row('partner', 3, 'other')] },
+    { flow: [row('r0', 0), row('r1', 1), row('r2', 2, 'zero')] },
+    { flow: [row('partner', 3, 'other')] },
   ]
   return resolveVariant({ id: flowId, name: flowId, slots })
 }

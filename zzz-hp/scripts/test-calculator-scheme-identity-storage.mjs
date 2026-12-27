@@ -39,7 +39,7 @@ function entry({ name, folder = '', body, savedAt = 1000, order = 0, origin, sha
     bangbooRefine: 1,
     panelCalcMode: 'optimal',
     panelState: { externalPanel: {}, enemyInput: { bossName: body } },
-    slots: [{ prepared: [], flow: [{ id: 'f1' }] }],
+    slots: [{ flow: [{ id: 'f1' }] }],
     folder,
     order,
     ...(origin ? { origin } : {}),

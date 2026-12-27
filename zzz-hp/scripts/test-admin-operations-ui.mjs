@@ -48,7 +48,11 @@ try {
           cap: 2, enabledByDefault: true, target: 'gain:critRate', sortOrder: 1 }],
       })
     }
-    if (String(url).endsWith('/api/shared-schemes/v6/admin')) {
+    if (String(url).endsWith('/api/shared-schemes/v8/admin/originals')) {
+      return ok({ tables: { calculator_shared_scheme_v7: [{ id: 'legacy' }] }, revision: '', archived: false,
+        preview: { imported: 1, recoveryCount: 0, unassigned: [], rejected: [], notices: [], conflict: '目标非空' } })
+    }
+    if (String(url).endsWith('/api/shared-schemes/v8/admin')) {
       return ok({ schemes: [
         { id: 'root', name: '根目录方案', enabled: true },
         { id: 'a', name: '常规', folder: '/队伍/深层', enabled: true },
@@ -95,6 +99,10 @@ try {
   assert.equal(view.one(cap).value, '2')
 
   await mount('AdminSharedSchemePanel')
+  await click('button', '旧版原件与升级')
+  assert.match(view.one('.shared-recovery').textContent, /目标非空/)
+  assert.equal(view.all('.shared-recovery .primary-btn').length, 0)
+  await click('.admin-work-dialog [aria-label="关闭"]')
   await click('.shared-folders [title="/队伍/深层"]')
   await click('.shared-filters button', '已停用')
   assert.equal(view.all('.shared-open').length, 1)
@@ -150,7 +158,7 @@ try {
   await click('.import-card button', '取消')
   assert.equal(view.one('.import-card .primary-btn').disabled, true)
   assert.equal(view.one('.pick-item input').checked, true)
-  assert.deepEqual(calls.map(([, method]) => method), ['GET', 'GET', 'GET'])
+  assert.deepEqual(calls.map(([, method]) => method), ['GET', 'GET', 'GET', 'GET'])
 
   await mount('AdminNanokaCollectPanel')
   await click('.admin-heading button', '候选 JSON')
@@ -167,7 +175,7 @@ try {
   assert.deepEqual(checks(), [true, true])
   await click('.review-tools button', '清空勾选')
   assert.deepEqual(checks(), [false, false])
-  assert.equal(calls.length, 4)
+  assert.equal(calls.length, 5)
   assert.ok(calls.at(-1)[0].endsWith('/api/admin/nanoka/preview'))
   console.log('管理端词条草稿、嵌套弹窗、共用方案筛选、乘区返回、跨类清单、文件预览和候选定位通过')
 } finally {

@@ -46,10 +46,10 @@ async function mountFlow(provider, effects, check, { normal = !provider, saved, 
     setBuffEffectEnabled(selection, provider, ids[0], 'self', true)
     if (ids[1]) setBuffEffectEnabled(selection, provider, ids[1], 'self', false)
   }
-  const row = { preparedId: 'p', ownerAgentId: 'owner', count: 1, staggerPhase: 'normal', editorGroupId: 'g' }
+  const row = { skillId: f.skill.id, skillSource: 'custom', ownerAgentId: 'owner', count: 1, staggerPhase: 'normal', editorGroupId: 'g' }
   const slots = [{
-    prepared: [{ id: 'p', skillId: f.skill.id, skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }],
-    flow: [{ ...row, id: 'r', buffOverrides: ids[1] ? { disabledEffectIds: [...ids] } : null },
+    prepared: [],
+    flow: [{ ...row, id: 'r', anomalyPowerAgentId: 'power', triggerAgentId: 'owner', buffOverrides: ids[1] ? { disabledEffectIds: [...ids] } : null },
       { ...row, id: 'r#0:y', anomalyPowerAgentId: 'owner' }],
   }, { prepared: [], flow: [] }, { prepared: [], flow: [] }]
   store.customSkills = [f.skill]
@@ -213,11 +213,12 @@ try {
     setBuffEffectEnabled(selection, 1, id, 'self', false)
     setBuffEffectEnabled(selection, 0, id, 'team', true)
     const draft = {
-      loadedSchemeId: '', savedAt: 1, teamSlots: f.teamSlots, activeSlot: 0,
+      customSkills:[f.skill], loadedSchemeId: '', savedAt: 1, teamSlots: f.teamSlots, activeSlot: 0,
       selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'optimal', multiSlotBuffSelection: selection,
       slotPanels: Object.fromEntries(Object.entries(f.panels).map(([key, panel]) => [key, { active: 'imported', importedPanel: panel }])),
-      slots: [{ prepared: [{ id: 'p', skillId: f.skill.id, skillSource: 'custom' }],
-        flow: ['first', 'next'].map(id => ({ id, ownerAgentId: 'owner', preparedId: 'p', count: 1, staggerPhase: 'normal' })) }],
+      panelState: {enemyInput: f.context.enemyInput}, preparation: [[]],
+      slots: [{
+        flow: ['first', 'next'].map(id => ({ id, ownerAgentId: 'owner', skillId: f.skill.id, skillSource: 'custom', count: 1, staggerPhase: 'normal' })) }],
     }
     if (bangbooCase) {
       draft.selectedBangbooId = 'one'
@@ -233,7 +234,7 @@ try {
     const pinia = createPinia()
     const catalog = useCalculatorBuffStore(pinia)
     catalog.agents = f.agents
-    catalog.customSkills = [f.skill]
+    catalog.skillTargetCatalogReady = true
     if (bangbooCase) {
       const attack = id => createEmptyBuffEffect({ id, stat: 'atk', value: 100, applyTarget: 'team', enabledDefault: true })
       catalog.bangboos = ['one', 'two'].map(id => ({ id, name: id, effects: [attack(id)],
@@ -244,14 +245,19 @@ try {
       for (const [before, after] of bangbooCase ? [[699, 699]] : [[699, 466], [466, 699]]) {
         const parent = mountVueSetup(url, {
           imports, plugins: [pinia], expose: ['hits', 'teamSlots', 'schemeSlots', 'enemyInput', 'comparisonRestoring',
-            'draftReadFailed', 'draftSaveWarning', 'waitForDraftWrites', 'multiSlotBuffSelection', 'buffEnabledCount',
+            'panelCalcSectionRef', 'draftReadFailed', 'draftSaveWarning', 'waitForDraftWrites', 'multiSlotBuffSelection', 'buffEnabledCount',
             'collectedEffectsForFlowTable', 'buffConvertResolveInputsForSlot', 'configurationCalculationRuntime',
             'flowCalculationRuntime', 'resolveFlowCalculationDetail', 'selectedBangbooId', 'bangbooRefine'],
         })
         const page = parent.vm
+        let panel
+        page.panelCalcSectionRef = {
+          beginRestore() {}, endRestore() {},
+          loadSnapshot(snapshot) { panel = snapshot },
+          getExternalPanelSnapshot: () => panel?.externalPanel ?? {},
+        }
         let view
         try {
-          page.enemyInput = f.context.enemyInput
           await new Promise(resolve => {
             const stop = watch(() => page.draftReadFailed || (page.hits.length && !page.comparisonRestoring), ready => {
               if (ready) { stop(); resolve() }
@@ -259,6 +265,7 @@ try {
           })
           await nextTick()
           assert.equal(page.draftReadFailed, false, page.draftSaveWarning)
+          assert.equal(page.enemyInput.level, f.context.enemyInput.level)
           view = await mountCalculatorComponent('SkillFlowSection', {
             agents: f.agents, teamSlots: page.teamSlots, slots: toRef(() => page.schemeSlots),
             hits: toRef(() => page.hits), buffEffects: toRef(() => page.collectedEffectsForFlowTable),

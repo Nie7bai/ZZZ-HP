@@ -38,14 +38,13 @@ assert.ok(fixed2Piece)
 assert.deepEqual(fixedSubstatRules([appendEntry, fixed2Piece], 2).entries.map(entry => entry.id), [appendEntry.id])
 
 function fixture(rowCount) {
-  const prepared = [{ id: 'shared', skillId: 'event-skill', skillSource: 'custom' }]
   const rows = count => Array.from({length: rowCount}, (_, i) => ({
-    id: `strike-${i}`, ownerAgentId: 'owner', preparedId: 'shared', count,
+    id: `strike-${i}`, ownerAgentId: 'owner', skillId: 'event-skill', skillSource: 'custom', count,
     critMode: 'expected', staggerPhase: i % 2 === 0 ? 'stagger' : 'normal',
   }))
-  const flowA = { id: 'a', name: '流程甲', slots: [{ prepared, flow: rows(1) }, { prepared: [], flow: [] }] }
-  const flowB = { id: 'b', name: '流程乙', slots: [{ prepared, flow: rows(2) }, { prepared: [], flow: [] }] }
-  const f = eventFixture({ damageType: 'normal', prepared, flow: rows(1), effects: [],
+  const flowA = { id: 'a', name: '流程甲', slots: [{ flow: rows(1) }, { flow: [] }] }
+  const flowB = { id: 'b', name: '流程乙', slots: [{ flow: rows(2) }, { flow: [] }] }
+  const f = eventFixture({ damageType: 'normal', flow: rows(1), effects: [],
     skillDefinition: { multiplierMode: 'fixed', baseMult: 100 },
   })
   const context = eventRuntimeInput(f).contextInput
@@ -79,8 +78,7 @@ const { inputs, f, flowA } = fixture(3)
 {
   const partial = equipped(2)
   const slot = partial.flows[0].slots[0]
-  slot.prepared.push({ id: 'lost', skillId: 'deleted', skillSource: 'custom' })
-  slot.flow[1].preparedId = 'lost'
+  slot.flow[1].skillId = 'deleted'
   await assert.rejects(optimizeDamageComparisonRow(partial, 0, row(), config, {
     signal: new AbortController().signal,
   }), /deleted/)
@@ -184,11 +182,10 @@ assert.equal(fixedWithUnknownMains.analysis.total, (await calculateFixedDamageCo
   'non-optimized comparison can still use an imported panel without inferring drive-disc mains')
 console.log('PASS 未选择的主属性不阻止试算、不占主副冲突预算，也不改动原配置')
 
-const restoredPanels = {}
-const { applySlotPanels } = bindVueFunctions(
-  new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), ['applySlotPanels'], {
-    slotPanels: restoredPanels, normalizeAffixDriveDiscMainStats, createEmptyAffixCounts, restoreFifthElement,
-    teamSlots: gear.context.teamSlots, agents: { value: gear.context.agents },
+const { prepareSlotPanels } = bindVueFunctions(
+  new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), ['prepareSlotPanels'], {
+    normalizeAffixDriveDiscMainStats, createEmptyAffixCounts, restoreFifthElement,
+    agents: { value: gear.context.agents },
     wengines: { value: gear.context.wengines }, driveDiscs: { value: gear.context.driveDiscs }, restoreAffixPanelPrecision,
     fillPanelStatsDefaults: panel => panel, resetSchemeExcludedPanelFields: panel => panel,
   },
@@ -204,8 +201,8 @@ const entry = {
   teamSlots: gear.context.teamSlots, slots: gear.flows[0].slots,
 }
 const pack = buildDamageCalcHistoryPack({
-  store: { schemes: { [entry.id]: entry }, dirs: {} }, currentSchemeId: entry.id,
-  customSkills: Object.values(gear.skills), customGroups: [],
+  store: { schemes: { [entry.id]: { ...entry, customSkills: Object.values(gear.skills) } }, dirs: {} }, currentSchemeId: entry.id,
+
 })
 const storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'partial-mains' })
 const imported = await importDamageCalcHistoryIntoStorage(JSON.stringify(pack), { storage, mode: 'merge' })
@@ -215,7 +212,7 @@ storage.close()
 const decoded = Object.values((await storage.readFullSnapshot()).store.schemes)[0]
 storage.close()
 const originalPanels = JSON.stringify(decoded.slotPanels)
-applySlotPanels(decoded.slotPanels)
+const restoredPanels = prepareSlotPanels(decoded.slotPanels, gear.context.teamSlots)
 assert.equal(restoredPanels.owner.affixDriveDiscMainStats.slot6MainStat, '', 'restore must not invent an equipped main')
 assert.deepEqual(JSON.parse(JSON.stringify(restoredPanels.other.affixDriveDiscMainStats)), mains)
 assert.deepEqual(JSON.parse(JSON.stringify(restoredPanels.power.affixDriveDiscMainStats)), { ...createEmptyAffixDriveDiscMainStats(), slot5MainStat })
@@ -311,7 +308,7 @@ const teamFlow = {
   ...teamInput.flowA,
   slots: [teamInput.flowA.slots[0], {
     prepared: [{ id: 'mate', skillId: otherSkill.id, skillSource: 'custom' }],
-    flow: [{ id: 'mate-event', preparedId: 'mate', ownerAgentId: 'power', count: 1, staggerPhase: 'stagger', critMode: 'expected' }],
+    flow: [{ id: 'mate-event', skillId: otherSkill.id, skillSource: 'custom', ownerAgentId: 'power', count: 1, staggerPhase: 'stagger', critMode: 'expected' }],
   }],
   panelOverride: { mainExternal: teammatePanel, sourceExtraGains: [stableGain] },
 }

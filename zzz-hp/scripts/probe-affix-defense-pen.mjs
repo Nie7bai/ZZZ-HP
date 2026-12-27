@@ -21,6 +21,7 @@ import { computeAffixBenefitTable } from '../src/utils/affixBenefitAnalysis.ts'
 import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
 import { schemeActivePanels, schemeAffixInputs } from '../src/utils/agentPanelSources.ts'
 import { BUFFS_JSON, artifactPath, resolveSchemePath } from './_paths.mjs'
+import { diagnosticSchemes, resolveDiagnosticScheme } from './_diagnosticScheme.mjs'
 
 const DEFAULT_SCHEME_FILE = 'zzz-hp-schemes-2026-09-14叶琉千.json'
 const schemeFile = resolveSchemePath(process.argv[2], DEFAULT_SCHEME_FILE)
@@ -35,12 +36,8 @@ const log = (...args) => {
 
 const buffs = JSON.parse(fs.readFileSync(BUFFS_JSON, 'utf8'))
 const pack = JSON.parse(fs.readFileSync(schemeFile, 'utf8'))
-const skillById = new Map(
-  [...(buffs.skills ?? []), ...(pack.customSkills ?? [])].map((s) => [s.id, s]),
-)
-const groupById = new Map((buffs.skillGroups ?? []).map((g) => [g.id, g]))
 
-const schemes = Object.values(pack.schemes).filter(
+const schemes = diagnosticSchemes(pack).filter(
   (s) => !nameFilter || String(s.name ?? '').includes(nameFilter),
 )
 
@@ -70,7 +67,8 @@ for (const shred of [0, 21, 41, 61, 81]) {
   )
 }
 
-for (const scheme of schemes) {
+for (const entry of schemes) {
+  const { scheme, skillById } = resolveDiagnosticScheme(entry, buffs)
   const activeSlot = Number(scheme.activeSlot ?? 0)
   const mainSlot = scheme.teamSlots[activeSlot]
   const mainAgent = buffs.agents.find((a) => a.id === mainSlot?.agentId)
@@ -84,7 +82,6 @@ for (const scheme of schemes) {
     slots: scheme.slots,
     teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId })),
     findSkill: (id) => skillById.get(id) ?? null,
-    findSkillGroup: (id) => groupById.get(id) ?? null,
   })
   log(`[流程] hits=${flow.hits.length} 缺失=${flow.missingSkillIds.join(',') || '无'}`)
   for (const hit of flow.hits) {

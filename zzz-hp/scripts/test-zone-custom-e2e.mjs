@@ -205,7 +205,7 @@ check('挽昼二影两条增益按自身与仅队友分别结算，换位后仍�
         return {
           prepared: ownedSkills.map((skill) => ({ id: skill.id, skillId: skill.id, skillSource: skill.source })),
           flow: ownedSkills.map((skill) => ({ id: skill.id, ownerAgentId: agentId,
-            preparedId: skill.id, count: 1, staggerPhase: 'stagger' })),
+            skillId: skill.id, skillSource: skill.source, count: 1, staggerPhase: 'stagger' })),
         }
       }),
       findSkill: (id) => skillById.get(id) ?? null,

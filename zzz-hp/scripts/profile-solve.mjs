@@ -17,6 +17,7 @@ import { solveOptimalAffixAllocationAsync } from '../src/utils/affixOptimizer.ts
 import { createDefaultAffixLibrary } from '../src/utils/affixLibrary.ts'
 import { schemeActivePanels, schemeAffixInputs } from '../src/utils/agentPanelSources.ts'
 import { ARTIFACTS_DIR, BUFFS_JSON, resolveSchemePath } from './_paths.mjs'
+import { diagnosticSchemes, resolveDiagnosticScheme } from './_diagnosticScheme.mjs'
 
 const BUFFS = BUFFS_JSON
 const ARTIFACTS = ARTIFACTS_DIR
@@ -25,11 +26,8 @@ const ROLLS = Number(process.argv[3] ?? 30)
 
 const buffs = JSON.parse(fs.readFileSync(BUFFS, 'utf8'))
 const schemePack = JSON.parse(fs.readFileSync(SCHEME, 'utf8'))
-const scheme = Object.values(schemePack.schemes)[0]
+const { scheme, skillById } = resolveDiagnosticScheme(diagnosticSchemes(schemePack)[0], buffs)
 
-const skillById = new Map(
-  [...(buffs.skills ?? []), ...(schemePack.customSkills ?? [])].map((s) => [s.id, s]),
-)
 const flowResult = resolveFlow({
   slots: scheme.slots,
   teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId, rank: s.rank })),

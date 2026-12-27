@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import UnifiedPresetPicker, {
+  type ResolvePanelPreview,
   type UnifiedPresetConfirmPayload,
 } from '@/components/calculator/UnifiedPresetPicker.vue'
 import TeamSlotCard from '@/components/calculator/TeamSlotCard.vue'
@@ -7,7 +8,7 @@ import InfoTip from '@/components/common/InfoTip.vue'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import type { AgentPanelSourceKind, AgentPanelSources } from '@/types/damageCalcHistory'
 import type { AgentBuffDoc, DriveDiscBuffDoc, WengineBuffDoc } from '@/types/calculator'
-import type { PanelCalcMode, PanelStats } from '@/types/calculatorPanel'
+import type { PanelCalcMode } from '@/types/calculatorPanel'
 
 const props = defineProps<{
   agents: AgentBuffDoc[]
@@ -20,10 +21,9 @@ const props = defineProps<{
   /** 每个角色的两份局外面板（面板导入 / 词条导入）+ 当前激活那份 */
   slotPanels?: Record<string, AgentPanelSources>
   skillTalentLevelsByAgent?: Record<string, import('@/utils/skillTalentLevels').SkillTalentLevels>
-  finalPanelPreview?: PanelStats | null
   finalPanelToken?: string
   trialDiscs?: import("@/utils/discTrial").DiscTrial
-  resolveFinalPanel?: (external: PanelStats) => PanelStats | null
+  resolvePanelPreview?: ResolvePanelPreview
 }>()
 
 const emit = defineEmits<{
@@ -97,10 +97,9 @@ function updateSlotRefine(index: number, value: number) {
       :preferred-entry-mode="preferredEntryMode"
       :slot-panels="slotPanels"
       :skill-talent-levels-by-agent="skillTalentLevelsByAgent"
-      :final-panel-preview="finalPanelPreview"
       :final-panel-token="finalPanelToken"
       :trial-discs="trialDiscs"
-      :resolve-final-panel="resolveFinalPanel"
+      :resolve-panel-preview="resolvePanelPreview"
       @confirm="emit('confirmImport', $event)"
       @update:active-panel-source="(agentId, kind) => emit('update:activePanelSource', agentId, kind)"
     />

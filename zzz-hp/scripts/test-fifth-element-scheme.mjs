@@ -21,8 +21,8 @@ import { restoreFifthElement } from '../src/utils/driveDiscBuild.ts'
 import { restoreAffixPanelPrecision } from '../src/utils/affixPanelCalc.ts'
 import { createEmptyAffixCounts, normalizeAffixDriveDiscMainStats, fillPanelStatsDefaults,
   resetSchemeExcludedPanelFields } from '../src/types/calculatorPanel.ts'
-import { fillSkillTalentLevels } from '../src/utils/skillTalentLevels.ts'
-import { activeFlowVariant, normalizeSingleFlow, flowArchiveForStorage, splitSharedPreparation } from '../src/utils/skillFlowVariants.ts'
+import { fillSkillTalentLevels, isDefaultSkillTalentLevels } from '../src/utils/skillTalentLevels.ts'
+import { activeFlowVariant, normalizeSingleFlow } from '../src/utils/skillFlowVariants.ts'
 import { createCalculatorStorage, CalculatorV4WriteRejectedError, StorageVersionConflictError } from '../src/utils/calculatorStorage.ts'
 import { catalogNameConflictType, catalogExpectedFromSnapshot, createCatalogSchemeV4, readCatalogSnapshot } from '../src/utils/damageCalcCatalog.ts'
 
@@ -43,7 +43,7 @@ const byName = name => discs.find(d => d.name === name).id
 const elements = ['火', '冰', '电']
 const prepared = [{ id: 'p', skillId: skill.id, skillSource: 'preset' }]
 const flow = elements.map(elementOverride => ({
-  id: elementOverride, ownerAgentId: 'owner', preparedId: 'p', elementOverride,
+  id: elementOverride, ownerAgentId: 'owner', skillId: skill.id, skillSource: 'preset', elementOverride,
   count: 1, staggerPhase: 'stagger', critMode: 'expected',
 }))
 const initial = [{ prepared, flow }, { prepared: [], flow: [] }, { prepared: [], flow: [] }]
@@ -59,15 +59,15 @@ const settings = { entries, extraCost: 1, searchPreset: 'fine', maxTotalRolls: 8
 const teamSlots = structuredClone(f.teamSlots)
 const slotPanels = {}
 const ref = value => ({ value })
-const split = splitSharedPreparation(normalizeSingleFlow(initial))
-const flowArchive = ref(split.archive)
-const flowPreparation = ref(split.prepared)
+const flowArchive = ref(normalizeSingleFlow(initial.map(({flow}) => ({flow}))))
+const flowPreparation = ref(initial.map(slot => slot.prepared))
 const catalogSnapshot = ref(await readCatalogSnapshot(storage))
 let savedId
 const page = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
-  ['prepareTheory', 'applyUnifiedImport', 'applySlotPanels', 'applyTeamSlots', 'cloneTeamSlots',
+  ['prepareTheory', 'applyUnifiedImport', 'prepareSlotPanels', 'applyTeamSlots', 'cloneTeamSlots',
     'captureSchemeEntry', 'captureSchemeSlotPanels', 'cloneDraftAsPlainJson', 'refreshCatalogSnapshot'], {
-    teamSlots, slotPanels, flowArchive, flowPreparation, flowArchiveForStorage,
+    calculatorBuffStore: {customSkills:[]}, reviewGainTargets: panel => panel,
+    teamSlots, slotPanels, flowArchive, flowPreparation,
     agents: ref(f.agents), wengines: ref([]), driveDiscs: ref(discs),
     activeSlot: ref(0), activeAgent: ref(agent), selectedBangbooId: ref('none'), bangbooRefine: ref(1),
     activeHistoryId: ref(''), schemeList: ref([]), skillFlowPanelSource: ref('config'), panelCalcMode: ref('optimal'),
@@ -81,11 +81,11 @@ const page = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPa
     readCatalogSnapshot: () => readCatalogSnapshot(storage), CalculatorV4WriteRejectedError, StorageVersionConflictError,
     captureSchemePanelState: () => ({ enemyInput: contextInput.enemyInput, externalPanel: f.panels.owner }),
     captureSchemeEnvironmentState: () => ({}), staggerPhase: ref('stagger'), multiSlotBuffSelection: { team: { enabledIds: {}, stacksByEffectId: {} }, bySlot: {} },
-    draftHydrated: true, draftSavePaused: false, restoringWorkingState: false, importRankGuard: false,
+    canEditWorkspace: () => true,
     panelCalcSectionRef: ref(null), buffPickerSlotOptions: ref([]), skillTalentLevelsByAgent: {}, nextTick,
     createEmptyAffixCounts, normalizeAffixDriveDiscMainStats, fillPanelStatsDefaults, resetSchemeExcludedPanelFields,
     restoreFifthElement, restoreAffixPanelPrecision, resolveActivePanel, writePanelSource, writeAffixInputsIntoSource,
-    fillSkillTalentLevels, theoryModeNames, buildTheoryEquipment, describeStorageFailure: String,
+    fillSkillTalentLevels, isDefaultSkillTalentLevels, theoryModeNames, buildTheoryEquipment, describeStorageFailure: String,
   })
 
 function calculate(slots = initial) {
@@ -109,8 +109,11 @@ async function reopen(id) {
   storage = open()
   const { entry } = await storage.readScheme(id)
   const original = JSON.stringify(entry)
-  page.applyTeamSlots(entry.teamSlots)
-  page.applySlotPanels(entry.slotPanels)
+  const team = page.cloneTeamSlots(entry.teamSlots)
+  const restored = page.prepareSlotPanels(entry.slotPanels, team)
+  page.applyTeamSlots(team)
+  for (const key of Object.keys(slotPanels)) delete slotPanels[key]
+  Object.assign(slotPanels, restored)
   assert.equal(JSON.stringify(entry), original)
   return entry
 }
@@ -144,7 +147,8 @@ try {
     // 三击各一次先还原原故障，再把冰那一行提高到 10 次，验证异属性胜出时不会回填成本属性。
     const rows = flow.map(row => ({ ...row, count: expected === '冰' && row.elementOverride === '冰' ? 10 : 1 }))
     const slots = [{ prepared, flow: rows }, ...initial.slice(1)]
-    const { archive, prepared: shared } = splitSharedPreparation(normalizeSingleFlow(slots))
+    const archive = normalizeSingleFlow(slots.map(({flow}) => ({flow})))
+    const shared = slots.map(slot => slot.prepared)
     flowArchive.value = archive
     flowPreparation.value = shared
     const hits = resolveFlow({ teamSlots, slots, findSkill: () => skill }).hits

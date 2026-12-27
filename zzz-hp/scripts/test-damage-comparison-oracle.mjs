@@ -11,7 +11,7 @@ import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 
 export const preparation = [{ id: 'shared', skillId: 'event-skill', skillSource: 'custom' }]
-export const flowA = [{ id: 'strike', ownerAgentId: 'owner', preparedId: 'shared', count: 1, critMode: 'expected', staggerPhase: 'stagger' }]
+export const flowA = [{ id: 'strike', ownerAgentId: 'owner', skillId: 'event-skill', skillSource: 'custom', count: 1, critMode: 'expected', staggerPhase: 'stagger' }]
 export const flowB = [{ ...flowA[0], count: 2 }]
 export const fixture = eventFixture({
   damageType: 'normal', effects: [], prepared: preparation, flow: flowA,
@@ -45,7 +45,7 @@ assert.equal(oracle[6][0].total, oracle[5][0].total * 2)
 for (let rank = 6; rank >= 0; rank--) assert.deepEqual(formalResult(rank, rank === 6 ? 2 : 1), oracle[rank])
 console.log('PASS independent single-run baseline: all seven ranks, alternate flow, reversed order')
 
-const makeSlots = flow => [{ prepared: preparation, flow }, { prepared: [], flow: [] }, { prepared: [], flow: [] }]
+const makeSlots = flow => [{ flow }, { flow: [] }, { flow: [] }]
 const context = eventRuntimeInput(fixture, { contextInput: {
   skillTalentLevelsByAgent: { owner: { basic: 8 }, power: { basic: 7 } },
 } }).contextInput
@@ -55,17 +55,17 @@ const comparison = {
   flows: [
     { id: 'a', name: '测试流程 A', slots: makeSlots(flowA) },
     { id: 'b', name: '测试流程 B', slots: makeSlots(flowB) },
-    { id: 'bad', name: '坏流程', slots: makeSlots([{ ...flowA[0], preparedId: 'absent' }]) },
+    { id: 'bad', name: '坏流程', slots: makeSlots([{ ...flowA[0], skillId: 'absent', skillSource: 'custom' }]) },
   ],
 }
-// 固定对比从普通准备项捕获定义。旧准备项即使同号定义存在仍不可用。
+// 固定对比直接取出招引用，旧组字段不得混入。
 for (const reference of [{ skillId: ' event-skill ' }, { skillGroupId: ' group ' },
   { skillId: 'event-skill', skillSource: 'preset' }]) {
   const lookup = {
     findSkill: id => id === fixture.skill.id ? fixture.skill : null,
     findSkillGroup: () => assert.fail('固定比较不得访问旧组定义'),
   }
-  const slots = [{ prepared: [{ id: 'shared', skillSource: fixture.skill.source, ...reference }], flow: flowA }]
+  const slots = [{ flow: flowA.map(row => ({ ...row, ...reference })) }]
   const flows = [{ id: 'a', name: 'A', slots }]
   const { hits } = resolveFlow({ slots, teamSlots: context.teamSlots, ...lookup })
   const captured = captureComparisonSkills(flows, lookup)
@@ -73,7 +73,7 @@ for (const reference of [{ skillId: ' event-skill ' }, { skillGroupId: ' group '
     { id: 'test', rank: 0, comparisonMode: 'rank', wengineId: 'none', refine: 1, flowId: 'a' })
   if (reference.skillGroupId) {
     assert.deepEqual(hits, [])
-    assert.throws(calculate, /旧技能组.*自行重建.*group/)
+    assert.throws(calculate, /旧技能组.*自行重建/)
     continue
   }
   if (reference.skillSource === 'preset') {
@@ -100,7 +100,7 @@ for (const rank of [6, 0, 1, 2, 3, 4, 5, 6]) {
 assert.equal(JSON.stringify(comparison), serialized, 'does not mutate baseline, teammates, or flow')
 assert.throws(() => calculateFixedDamageComparisonRow(comparison, 0, {
   id: 'bad', rank: 0, wengineId: 'none', refine: 1, flowId: 'bad',
-}), /准备项「absent」.*不存在/)
+}), /招式 absent.*缺少可用招式/)
 
 const weapons = [
   { id: 'alpha', name: 'Alpha', profession: '强攻', baseAtk: 500, advancedStats: { ...createEmptyWengineAdvancedStats(), atkPercent: 20 }, fixedBuffs: createEmptySelfTeamBuffs(), refinementBuffs: [] },
@@ -223,8 +223,8 @@ async function restorePanel(panelSources, discs = [], original = originalSlot) {
   const factory = new IDBFactory()
   const storage = createCalculatorStorage({ factory })
   const pack = buildDamageCalcHistoryPack({
-    store: { schemes: { [entry.id]: entry }, dirs: {} }, currentSchemeId: entry.id,
-    customSkills: [fixture.skill], customGroups: [],
+    store: { schemes: { [entry.id]: { ...entry, customSkills: [fixture.skill] } }, dirs: {} }, currentSchemeId: entry.id,
+
   })
   const report = await importDamageCalcHistoryIntoStorage(JSON.stringify(pack), { mode: 'merge', storage })
   storage.close()
@@ -232,12 +232,11 @@ async function restorePanel(panelSources, discs = [], original = originalSlot) {
   const reopened = createCalculatorStorage({ factory })
   const loaded = Object.values((await reopened.readFullSnapshot()).store.schemes)[0]
   reopened.close()
-  const slotPanels = {}
-  const { applySlotPanels } = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
-    ['applySlotPanels'], { slotPanels, teamSlots: loaded.teamSlots, fillPanelStatsDefaults, normalizeAffixDriveDiscMainStats,
+  const { prepareSlotPanels } = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
+    ['prepareSlotPanels'], { fillPanelStatsDefaults, normalizeAffixDriveDiscMainStats,
       resetSchemeExcludedPanelFields, createEmptyAffixCounts, restoreFifthElement, restoreAffixPanelPrecision,
       agents: { value: context.agents }, wengines: { value: weapons }, driveDiscs: { value: discs } })
-  applySlotPanels(loaded.slotPanels)
+  const slotPanels = prepareSlotPanels(loaded.slotPanels, loaded.teamSlots)
   const ctx = { ...weaponComparison.context, teamSlots: loaded.teamSlots, driveDiscs: discs,
     activeSlotPanels: { ...context.activeSlotPanels, owner: slotPanels.owner.affixDerivedPanel } }
   return { ...weaponComparison, panelSources: slotPanels, context: ctx, flows: [{ id: 'a', name: 'A', slots: activeSchemeSlots(loaded) }] }
@@ -381,7 +380,7 @@ await test('缺少穿透档数打开即提示并停用预览，补齐后立即�
   const view = mountVueSetup(path, { imports: await loadVueSetupImports(path),
     expose: ['draftAffixCounts', 'confirm', 'confirmHint', 'liveFinalPanel'],
     props: { agents: context.agents, wengines: weapons, driveDiscs: [], teamSlots, activeSlot: 0,
-      slotPanels: partialSource, open: false, resolveFinalPanel: p => p } })
+      slotPanels: partialSource, open: false, resolvePanelPreview: ({ externalPanel }) => ({ finalPanel: externalPanel }) } })
   try {
     view.props.open = true
     await nextTick()
@@ -404,7 +403,7 @@ await test('角色配置不可把缺失型号默认为未装备，主动卸下�
   const view = mountVueSetup(path, { imports: await loadVueSetupImports(path),
     expose: ['selected', 'confirm', 'confirmHint', 'liveFinalPanel', 'summary'],
     props: { agents: context.agents, wengines: weapons, driveDiscs: [], teamSlots: input.context.teamSlots,
-      activeSlot: 0, slotPanels: input.panelSources, open: false, resolveFinalPanel: p => p, onConfirm: v => { received = v } } })
+      activeSlot: 0, slotPanels: input.panelSources, open: false, resolvePanelPreview: ({ externalPanel }) => ({ finalPanel: externalPanel }), onConfirm: v => { received = v } } })
   try {
     view.props.open = true
     await nextTick()

@@ -8,6 +8,7 @@ const factory = new IDBFactory()
 const open = () => new Promise((resolve,reject) => {
   const request = factory.open('t40', 5)
   request.onupgradeneeded = () => {
+    request.result.createObjectStore('customSkills',{keyPath:'id'})
     for (const [key,def] of Object.entries(CALCULATOR_STORAGE_SCHEMA.stores)) request.result.createObjectStore(key,def)
   }
   request.onsuccess = () => resolve(request.result)
@@ -46,12 +47,12 @@ const v5 = await open()
 assert.deepEqual(await read(v5,'customSkills'),skills.slice(0,7))
 assert.deepEqual(await read(v5,'schemes'),[{id:'s',entry,revision:9}])
 v5.close()
-const current = {...entry,teamSlots:[{agentId:skills[3].agentId}],panelState:{},flowVariants:{activeId:'d',variants:[variant('d')]}}
-const pack = {...original,version:6,schemes:{ s:current },customSkills:[skills[3]]}
+const current = {...entry,teamSlots:[{agentId:skills[3].agentId}],panelState:{},flowVariants:{activeId:'d',variants:[{...variant('d'),slots:[{flow:[{id:'r',skillId:'d',skillSource:'custom',count:1}]},{flow:[]},{flow:[]}]}]}}
+const pack = {type:original.type,dirs:{},version:8,schemes:{ s:{...current,customSkills:[skills[3]]} }}
 const result = await importDamageCalcHistoryIntoStorage(JSON.stringify(pack), { mode:'replace',storage })
 assert.deepEqual(result.errors,[])
 storage.close()
 const saved = await storage.readFullSnapshot()
-assert.equal(saved.customSkills[0].damageType,'normal')
+assert.equal(Object.values(saved.store.schemes)[0].customSkills[0].damageType,'normal')
 assert.equal(Object.values(saved.store.schemes).length,1)
 storage.close()

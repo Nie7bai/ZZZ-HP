@@ -2,7 +2,7 @@
 import { resourceRecoveryRows } from '@/utils/calculatorUi'
 import { additionalPairs, discInputs } from '@/utils/driveDiscBuild'
 import { AGENT_ELEMENTS, type AgentElement } from '@/constants/agentElements'
-import { computed, watch } from 'vue'
+import { computed } from 'vue'
 import InfoTip from '@/components/common/InfoTip.vue'
 import DiscSetText from './DiscSetText.vue'
 import { commonDiscStat } from '@/components/calculator/discDisplay'
@@ -108,14 +108,6 @@ const slot5Main = computed<string>({
 })
 
 const talentBounds = computed(() => skillTalentLevelBoundsForRank(props.agentRank))
-
-watch(
-  () => props.agentRank,
-  (rank) => {
-    // 影画变化：技能等级跟随新影画档位上限（语义见 dev-docs/skill-talent-level-rank-sync.md）
-    skillTalentLevels.value = createDefaultSkillTalentLevels(rank)
-  },
-)
 
 function onTalentLevelInput(key: (typeof SKILL_TALENT_LEVEL_KEYS)[number], raw: unknown) {
   skillTalentLevels.value = {

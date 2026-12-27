@@ -82,7 +82,7 @@ export interface DamageCalcTeamSlotSnapshot {
 export interface DamageCalcPanelSnapshot {
   externalPanel: PanelStats
   /**
-   * 每人一份五大类技能等级（面板导入配置；缺省全 12）。
+   * 每人一份五大类技能等级，缺省按影画上限取值（见 skillTalentLevels）。
    * 用于按技能等级成长的招式倍率和读取技能等级的增益。
    */
   skillTalentLevelsByAgent?: Record<
@@ -109,46 +109,12 @@ export interface DamageCalcPanelSnapshot {
 export type DamageCalcSchemePanelSnapshot = DamageCalcPanelSnapshot
 // ===================== 准备阶段 / 流程（新架构，跟方案走） =====================
 
-/**
- * 准备阶段里对某条招式的**增量**修改。
- * 语义为加算并入对应乘区；与 Buff 同区相加。留空 = 用招式库原值。
- */
-export interface PreparedSkillExtraMods {
-  /** 加到招式基础倍率的百分点。 */
-  baseMult?: number | null
-  /** 加到招式决算倍率的百分点。 */
-  settlementMult?: number | null
-  /** 增伤加算% */
-  dmgBonus?: number | null
-  /** 暴击率加算% */
-  critRate?: number | null
-  /** 暴击伤害加算% */
-  critDmg?: number | null
-}
-
-/**
- * 准备阶段的一条记录（用户仍称之为「招式」，此名仅存盘用）。
- * 普通招式绑 `skillId`。旧组资料仅供追溯，不能用于新增出招。
- */
 export interface PreparedSkill {
-  /** 本方案内实例 id；流程引用它，而非直接引用招式库 */
   id: string
-  /** 普通招式 id；与 skillGroupId 互斥 */
-  skillId?: string | null
-  /** 旧组编号。实际使用此准备项的流程需隔离。 */
-  skillGroupId?: string | null
-  /** 来件缺少定义时保留原因。仅用户重选合法招式后解除。 */
-  unboundReason?: string
+  skillId: string
   skillSource: SkillSource
-  /** 本方案内的显示名称覆盖，留空用招式原名。 */
+  unboundReason?: string
   alias?: string | null
-  /** 当前准备实例的默认异常强度提供者（agentId） */
-  anomalyPowerAgentId?: string | null
-  /** 当前准备实例的默认异常类触发者（agentId） */
-  triggerAgentId?: string | null
-  /** 旧组的成员设置，仅供追溯 */
-  memberAgents?: unknown
-  extraMods?: PreparedSkillExtraMods | null
 }
 
 /** 一条流程行的 buff 例外（只存"与全局不同"的禁用项；缺省/空 = 全部继承全局） */
@@ -169,25 +135,18 @@ export interface FlowEntry {
   editorGroupId?: string
   /** 该流程所属角色；为将来三条流程合并显示预留 */
   ownerAgentId: string
-  /** 指向准备阶段的某条 */
-  preparedId: string
+  skillId: string
+  skillSource: SkillSource
   /** 本行次数 */
   count: number
   staggerPhase: StaggerPhase
   critMode: DamageEventCritMode
-  /** 非空表示退役的旧组覆盖，整套流程仅供追溯 */
-  memberOverrides?: unknown
   /**
    * 本行的 buff 例外（仅该方案实例；缺省/空 = 全部继承全局勾选）。
    * 只允许"禁用"（减法语义）：与全局一致的一律不写，老数据读到即继承。
    */
   buffOverrides?: FlowBuffOverride | null
-  /**
-   * **行级**异常强度提供者 / 触发者（缺省 = 继承准备条目上那一份）。
-   *
-   * 准备条目与流程行因此解耦：同一条准备招式被两行引用时，两行可以各配各的
-   * （用户口径 2026-10-06）。
-   */
+  /** 未指定时分别使用行所属角色。 */
   anomalyPowerAgentId?: string | null
   triggerAgentId?: string | null
 }
@@ -196,9 +155,13 @@ export interface FlowEntry {
  * 方案里的一个槽位，**按下标对齐 `teamSlots`**。
  * 不另存 agentId，避免换人后两处不同步。
  */
-export interface SchemeSlot {
-  prepared: PreparedSkill[]
+export interface FlowSlot {
   flow: FlowEntry[]
+}
+
+/** 仅编辑器组合准备列表和当前出招。 */
+export interface SchemeSlot extends FlowSlot {
+  prepared: PreparedSkill[]
 }
 
 /** 仅供编排界面使用。after 为本槽位前方的招式数，同一间隔可连续放多行。 */
@@ -211,7 +174,7 @@ export interface FlowBlankRow {
 
 /** 健康流程的编排；损坏条目的原始 JSON 不参与编辑、计算或引用改写。 */
 export type SkillFlowVariant =
-  | { id: string; name: string; kind: 'editable'; slots: SchemeSlot[]; blankRows?: FlowBlankRow[] }
+  | { id: string; name: string; kind: 'editable'; slots: FlowSlot[]; blankRows?: FlowBlankRow[] }
   | { id: string; name: string; kind: 'isolated'; reason: string; rawJson: string }
 
 export interface SkillFlowVariantArchive {
@@ -220,13 +183,14 @@ export interface SkillFlowVariantArchive {
 }
 
 export interface SchemeFlowStorage {
-  /** 仅老存档使用；新存档以 flowVariants 为唯一来源。 */
-  slots?: SchemeSlot[]
+  preparation?: PreparedSkill[][]
+  slots?: FlowSlot[]
   flowVariants?: SkillFlowVariantArchive
 }
 
 /** 计算页当前工作草稿（刷新后恢复；不是方案库里的命名方案） */
 export interface DamageCalcWorkingDraft extends SchemeFlowStorage {
+  customSkills: import('@/types/calculator').Skill[]
   savedAt: number
   loadedSchemeId: string
   /** 打开来源正文时的版本；旧草稿缺省时保持未知。 */
@@ -238,8 +202,7 @@ export interface DamageCalcWorkingDraft extends SchemeFlowStorage {
   panelCalcMode: PanelCalcMode
   /**
    * 面板快照 —— 「敌方与环境」与「额外 Buff」**只在这里**，没有顶层字段。
-   * **可缺省**：取不到子组件快照时落盘不写这个键；写 `null` 会在恢复端被静默跳过，
-   * 导致这两块被默认值覆盖（见 dev-docs/storage/damage-calc-state-storage.md）。
+   * 卸载时允许省略，只能沿用同一份草稿的面板。恢复要求完整快照。
    */
   panelState?: DamageCalcSchemePanelSnapshot | null
   /** @deprecated v4 起改用 `slotPanels`（迁移时读取，写完即清） */
@@ -258,9 +221,24 @@ export interface DamageCalcWorkingDraft extends SchemeFlowStorage {
   envBuffChecks?: DamageCalcHistoryEntry['envBuffChecks']
 }
 
+type WorkspaceEnvironment = Pick<DamageCalcWorkingDraft,
+  'envBuffMode' | 'envBuffVersion' | 'envBuffPhaseId' | 'envBuffFrontierId' | 'envBuffNodeId'>
+
+/** 每份配置独立补齐环境，缺项不能继承当前页面。 */
+export function resolveWorkspaceEnvironment(source: WorkspaceEnvironment = {}): Required<WorkspaceEnvironment> {
+  return {
+    envBuffMode: source.envBuffMode ?? 'none',
+    envBuffVersion: source.envBuffVersion ?? '',
+    envBuffPhaseId: source.envBuffPhaseId ?? '',
+    envBuffFrontierId: source.envBuffFrontierId ?? '',
+    envBuffNodeId: source.envBuffNodeId ?? '',
+  }
+}
+
 /** 命名方案进入编辑会话的可持久快照，不带方案路径、来源和展示信息。 */
 export function draftFromScheme(entry: DamageCalcHistoryEntry, revision?: number): DamageCalcWorkingDraft {
   return {
+    customSkills: JSON.parse(JSON.stringify(entry.customSkills)),
     loadedSchemeId: entry.id,
     ...(revision !== undefined ? { loadedSchemeRevision: revision } : {}),
     savedAt: Date.now(),
@@ -272,19 +250,17 @@ export function draftFromScheme(entry: DamageCalcHistoryEntry, revision?: number
     panelState: entry.panelState,
     slotPanels: entry.slotPanels,
     anomalySlotPanels: entry.anomalySlotPanels,
-    ...(entry.flowVariants !== undefined ? { flowVariants: entry.flowVariants } : { slots: entry.slots }),
+    preparation: entry.preparation,
+    ...(entry.flowVariants !== undefined ? { flowVariants: entry.flowVariants } : { slots: entry.slots ?? [] }),
     staggerPhase: entry.staggerPhase,
     multiSlotBuffSelection: entry.multiSlotBuffSelection,
-    envBuffMode: entry.envBuffMode,
-    envBuffVersion: entry.envBuffVersion,
-    envBuffPhaseId: entry.envBuffPhaseId,
-    envBuffFrontierId: entry.envBuffFrontierId,
-    envBuffNodeId: entry.envBuffNodeId,
+    ...resolveWorkspaceEnvironment(entry),
     envBuffChecks: entry.envBuffChecks,
   }
 }
 
 export interface DamageCalcHistoryEntry extends SchemeFlowStorage {
+  customSkills: import('@/types/calculator').Skill[]
   /** 本机使用稳定 UUID，交换包使用路径键 */
   id: string
   name: string
@@ -365,10 +341,6 @@ export interface DamageCalcHistoryExport {
   dirs: Record<string, SchemeFolderMeta>
   schemes: Record<string, DamageCalcHistoryEntry>
   currentId?: string | null
-  /** 浏览器自建招式库全文。与方案里的 skillId 成套，导入时整包覆盖。 */
-  customSkills?: import('@/types/calculator').Skill[]
-  /** 自建组库备份，独立于流程编排 */
-  skillGroups?: import('@/types/calculator').SkillGroup[]
   /** 导出时的缺失招式及重名提醒 */
   warnings?: string[]
 }
@@ -380,15 +352,12 @@ export interface DamageCalcHistoryImportResult {
   added: number
   skipped: number
   quarantinedCount?: number
+  isolationWarning?: string
   /** 方案内隔离流程的位置及原因，与整条方案隔离分开提示 */
   isolatedFlowWarnings?: string[]
   errors: string[]
   customSkillCount: number
-  customGroupCount: number
   renamed: number
-  remappedSkills: number
-  remappedGroups: number
-  missingSkillCount: number
   pendingSkillTargetCount?: number
   mode: SchemePackImportMode
   /** 旧导出包没有自建招式字段，覆盖后流程可能变成「招式已删除」 */

@@ -197,7 +197,7 @@ const fixture = eventFixture({
   agents: [testAgent('owner', { element: '电' }), testAgent('power', { element: '风' })],
   prepared: [{ id: 'prepared', skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }],
   flow: [
-    { id: 'flow-1', ownerAgentId: 'owner', preparedId: 'prepared', count: 1, staggerPhase: 'normal', critMode: 'expected' },
+    { id: 'flow-1', ownerAgentId: 'owner', skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner', count: 1, staggerPhase: 'normal', critMode: 'expected' },
   ],
   panels: { owner: makePanel({ atk: 2200, mastery: 400 }), power: makePanel({ atk: 2600, mastery: 300 }) },
 })
@@ -226,7 +226,7 @@ function teamFloorZone({ sourceSlot, applyTarget, staggerPhase = 'normal' }) {
     mode: 'ordinary', damageType: 'disorder', effects: [effect], sourceSlot,
     agents: [testAgent('owner', { element: '电' }), testAgent('power', { element: '风' })],
     prepared: [{ id: 'prepared', skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }],
-    flow: [{ id: 'flow-1', ownerAgentId: 'owner', preparedId: 'prepared', count: 1, staggerPhase, critMode: 'expected' }],
+    flow: [{ id: 'flow-1', ownerAgentId: 'owner', skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner', count: 1, staggerPhase, critMode: 'expected' }],
     panels: { owner: makePanel({ atk: 2200, mastery: 400 }), power: makePanel({ atk: 2600, mastery: 300 }) },
   })
   const rt = createBuffCalculationRuntime(eventRuntimeInput(fixture, { contextInput: { teamSlots: fixture.teamSlots } }))

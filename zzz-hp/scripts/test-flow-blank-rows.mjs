@@ -6,10 +6,10 @@ import { useFlowSequence } from '../src/composables/useFlowSequence.ts'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 import { exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage } from '../src/utils/damageCalcHistory.ts'
 import { resolveDraftWriteMode } from '../src/utils/draftWriteMode.ts'
-import { normalizeFlowVariantArchive, splitSharedPreparation, flowArchiveForStorage } from '../src/utils/skillFlowVariants.ts'
+import { normalizeFlowVariantArchive } from '../src/utils/skillFlowVariants.ts'
 
 const flow = ['a', 'b'].map(id => ({
-  id, preparedId: 'p', count: 1, ownerAgentId: 'agent', staggerPhase: 'normal', critMode: 'expected',
+  id, skillId: 'skill', skillSource: 'custom', count: 1, ownerAgentId: 'agent', staggerPhase: 'normal', critMode: 'expected',
 }))
 const active = ref(0)
 const notes = ref([])
@@ -35,17 +35,17 @@ active.value = 0
 assert.deepEqual(order(), ['开场', 'a', ''])
 
 const base = {
+  customSkills: [{ id: 'skill', name: '普攻', source: 'custom', damageType: 'normal', multiplierMode: 'fixed', baseMult: 100 }],
   savedAt: 1, teamSlots: [{ agentId: 'agent', rank: 0, wengineId: '', wengineRefine: 1 }], activeSlot: 0,
   selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'panel', panelState: {},
 }
 const plain = { id: 'flow-1', kind: 'editable', name: '旧流程', slots: [
-  { prepared: [{ id: 'p', skillId: 'skill',skillSource:'custom' }], flow }, { prepared: [], flow: [] }, { prepared: [], flow: [] },
+  { flow }, { flow: [] }, { flow: [] },
 ] }
 const blankRows = JSON.parse(JSON.stringify(notes.value))
 const annotated = { ...plain, id: 'flow-2', name: '有备注', blankRows }
 const archive = { activeId: 'flow-2', variants: [plain, annotated] }
-const restored = splitSharedPreparation(normalizeFlowVariantArchive(archive))
-assert.deepEqual(flowArchiveForStorage(restored.archive, restored.prepared), archive)
+assert.deepEqual(normalizeFlowVariantArchive(archive), archive)
 const invalid = { ...annotated, blankRows: [{ ...blankRows[0], id: 'a' }] }
 const mixed = normalizeFlowVariantArchive({ ...archive, variants: [plain, invalid] })
 assert.equal(mixed.activeId, null)
@@ -64,14 +64,13 @@ await storage.saveWorkingDraftV4({ draft: updated, writeMode: 'slots-only',
   expectedDraftRevision: (await storage.readWorkingDraft()).revision })
 assert.deepEqual((await open('blank-draft').readWorkingDraft()).draft.flowVariants, updated.flowVariants)
 
-await storage.commitSchemeIdentityBatchV4({customSkills:{put:[{id:'skill', name:'普攻',source:'custom',damageType:'normal',multiplierMode:'fixed',baseMult:100}]}})
 await storage.createSchemeV4({ entry: { ...base, id: 's:/空白行', name: '空白行', order: 0, folder: '', flowVariants: archive } })
 const pack = await exportDamageCalcHistoryFromStorage({ storage })
 for (const mode of ['merge', 'replace']) {
   const dest = open('blank-' + mode)
   assert.equal((await importDamageCalcHistoryIntoStorage(pack, { storage: dest, mode })).added, 1)
   const [saved] = Object.values((await open('blank-' + mode).readFullSnapshot()).store.schemes)
-  // 合并导入会给没有定义的可选技能组字段补 undefined，比较文件实际保存的内容。
+  assert.equal(saved.customSkills[0].id, 'skill')
   assert.deepEqual(JSON.parse(JSON.stringify(saved.flowVariants)), archive)
 }
 console.log('空白行通过：顺序与槽位、旧版与异常数据隔离、草稿、方案包合并及覆盖往返')

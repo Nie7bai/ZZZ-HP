@@ -88,8 +88,8 @@ export function deductionNodeTypeLabel(type: number): string {
   return isDeductionBattleNode(type) ? '战斗' : '剧情'
 }
 
-export async function fetchDeductionPhases(): Promise<DeductionPeriod[]> {
-  const response = await fetch('/api/deduction/phases')
+export async function fetchDeductionPhases(signal?: AbortSignal): Promise<DeductionPeriod[]> {
+  const response = await fetch('/api/deduction/phases', { signal })
   if (!response.ok) {
     throw new Error(`请求失败: ${response.status}`)
   }

@@ -164,13 +164,13 @@ const { isUsableScheme } = await import('../src/utils/schemeQuarantine.ts')
 const store = () => createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'disc-test' })
 const storage = store()
 const entry = {
-  id: '/disc',
+  customSkills: [], id: '/disc',
   name: 'disc',
   savedAt: 1,
   teamSlots: [{ agentId: 'owner', ...selection, discBuild }],
   activeSlot: 0,
   panelState: {},
-  slots: [{ prepared: [], flow: [] }],
+  slots: [{ flow: [] }],
   slotPanels: {
     owner: {
       active: 'affixDerived',
@@ -186,13 +186,11 @@ bad.teamSlots[0].discBuild.pieces[0].level = 30
 assert.equal(isUsableScheme(bad), false)
 const pack = JSON.stringify({
   type: 'zzz-hp-schemes',
-  version: 6,
+  version: 8,
   exportedAt: 1,
   dirs: {},
-  schemes: { 's:/disc': entry },
+  schemes: { 's:/disc': { ...entry, customSkills: [] } },
   currentId: null,
-  customSkills: [],
-  skillGroups: [],
 })
 const imported = await importDamageCalcHistoryIntoStorage(pack, { mode: 'replace', storage })
 assert.deepEqual(imported.errors, [])
@@ -222,7 +220,10 @@ const result = await importDamageCalcHistoryIntoStorage(JSON.stringify(mixed), {
   mode: 'replace',
   storage: target,
 })
-assert.equal(result.quarantinedCount, 1)
+assert.ok(result.errors.length)
+assert.equal((await target.readSchemeList()).length,0)
+delete mixed.schemes['s:/broken']
+assert.deepEqual((await importDamageCalcHistoryIntoStorage(JSON.stringify(mixed),{mode:'replace',storage:target})).errors,[])
 assert.equal((await target.readSchemeList()).length, 2)
 const clean = JSON.parse(await exportDamageCalcHistoryFromStorage({ storage: target })).schemes
 assert.ok(!clean['s:/old'].teamSlots[0].discBuild)

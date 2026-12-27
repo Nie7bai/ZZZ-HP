@@ -75,8 +75,19 @@ import {
   collectAllBuffEffects,
   type CollectedEffect,
   type MultiSlotBuffSelection,
-  type PanelSourceValues,
+  type ConvertResolveInputs,
 } from '@/utils/panelBuffCalc'
+
+export type ResolvePanelPreview = (draft: {
+  slotIndex: number
+  teamSlots: TeamSlot[]
+  externalPanel: PanelStats
+  skillTalentLevels: SkillTalentLevels
+  driveDiscMainStats: AffixDriveDiscMainStats
+}) => {
+  finalPanel: PanelStats
+  configurationParameters: ConvertResolveInputs['configurationParameters']
+}
 
 export type UnifiedPresetConfirmPayload = {
   agentId: string
@@ -111,16 +122,10 @@ const props = defineProps<{
   slotPanels?: Record<string, AgentPanelSources>
   /** 每人五大类技能等级；打开/换人时回填 */
   skillTalentLevelsByAgent?: Record<string, SkillTalentLevels | Partial<SkillTalentLevels>>
-  finalPanelPreview?: PanelStats | null
   trialDiscs?: import('@/utils/discTrial').DiscTrial
   /** 父级增益/邦布等签名：变化时重算局内预览 */
   finalPanelToken?: string
-  /** 用当前草稿局外 + 页级增益上下文实时算局内 */
-  resolveFinalPanel?: (external: PanelStats, draftSlots?: TeamSlot[]) => PanelStats | null
-  /** 高级设置（本页自身增益）里转模用的属性默认值 / 面板取值：与局内 Buff 选择器同一套口径 */
-  buffAttrDefaults?: Partial<Record<CharacterAttrKey, number>>
-  buffPanelSourceValues?: PanelSourceValues
-  buffSkillTalentLevelsByAgent?: Record<string, Partial<SkillTalentLevels> | null>
+  resolvePanelPreview?: ResolvePanelPreview
   hideTrigger?: boolean
 }>()
 
@@ -265,37 +270,17 @@ const affixIssue = computed(() => {
   return '副词条不完整，请补齐档数（没有请填 0）' + labels.join('、')
 })
 
-/** 导入区局内：草稿局外/词条推导 + 当前增益实时结算（对齐改前内嵌面板） */
-const liveFinalPanel = computed(() => {
-  if (affixIssue.value) return null
-  void props.finalPanelToken
-  void entryMode.value
-  void JSON.stringify(draftExternalPanel)
-  void JSON.stringify(draftAffixCounts)
-  void JSON.stringify(draftAffixMains)
-  void selected.value.agentId
-  void selected.value.wengineId
-  void selected.value.twoPieceId
-  void selected.value.fourPieceId
-  if (!props.resolveFinalPanel) return props.finalPanelPreview ?? null
-  // 面板页：扣掉游戏面板里已含的转模折算再算，局内数字才和导入后落库口径一致
-  const external =
-    entryMode.value === 'affix'
-      ? computeExternalPanelFromTeamSlot({
-          slot: {
-            agentId: selected.value.agentId,
-            wengineId: selected.value.wengineId,
-            ...discInput.value,
-          },
-          agents: props.agents,
-          wengines: props.wengines,
-          driveDiscs: props.driveDiscs,
-        })
-      : draftPanelForCalc.value
-  // 面板页没填齐 → 不预览：拿半份草稿算出来的局内数字只会误导
-  if (!external) return null
-  return props.resolveFinalPanel(external, draftTeamSlots.value) ?? props.finalPanelPreview ?? null
-})
+const resolvedDraftLevels = computed(() => fillSkillTalentLevels(draftSkillTalentLevels, selected.value.rank))
+const draftAffixPanel = computed(() => computeExternalPanelFromTeamSlot({
+  slot: {
+    agentId: selected.value.agentId,
+    wengineId: selected.value.wengineId,
+    ...discInput.value,
+  },
+  agents: props.agents,
+  wengines: props.wengines,
+  driveDiscs: props.driveDiscs,
+}))
 
 /** 草稿装备下的编队（只替换当前编辑槽位） */
 const draftTeamSlots = computed(() => {
@@ -343,7 +328,7 @@ const draftImportedConvertEntries = computed(() => {
   const panel = committedDraftPanel.value
   if (!panel) return []
   return collectImportedConvertBaked(draftCalcContext.value, props.activeSlot, panel, {
-    skillTalentLevels: draftSkillTalentLevels,
+    skillTalentLevels: resolvedDraftLevels.value,
   })
 })
 const draftImportedConvertBaked = computed(() =>
@@ -400,7 +385,7 @@ function resetDraftPanelFromSlot() {
     createDefaultSkillTalentLevels(selected.value.rank),
     fillSkillTalentLevels(
       agentId ? props.skillTalentLevelsByAgent?.[agentId] : null,
-      selected.value.rank || slot?.rank || 0,
+      selected.value.rank,
     ),
   )
   const saved = agentId ? panelOfSource(props.slotPanels?.[agentId], 'imported') : undefined
@@ -495,11 +480,11 @@ watch(
   },
 )
 
+// 打开和换人会整体回填角色，只有编辑当前角色的影画才重置等级。
 watch(
-  () => selected.value.rank,
-  (rank) => {
-    if (!open.value) return
-    // 弹窗内改影画：技能等级草稿跟随新影画档位上限（语义见 dev-docs/skill-talent-level-rank-sync.md）
+  () => [selected.value, selected.value.agentId, selected.value.rank] as const,
+  ([selection, agentId, rank], [previous, previousAgentId]) => {
+    if (!open.value || selection !== previous || agentId !== previousAgentId) return
     Object.assign(draftSkillTalentLevels, createDefaultSkillTalentLevels(rank))
   },
 )
@@ -541,6 +526,7 @@ function onAgentChip(id: string) {
 }
 
 function pickAgent(id: string) {
+  if (id === selected.value.agentId) return
   selected.value.agentId = id
   selected.value.rank = 0
 }
@@ -668,11 +654,22 @@ const draftSelfBuffEffects = computed((): CollectedEffect[] =>
   }),
 )
 
-/** 转模基数：宿主给了就用宿主的（与局内 Buff 选择器同一口径），否则退回该角色的初始面板 */
-const advancedAttrDefaults = computed(
-  () =>
-    props.buffAttrDefaults ??
-    ((selectedAgent.value?.basePanel ?? {}) as Partial<Record<CharacterAttrKey, number>>),
+/** 局内预览和高级设置共用编辑中的队伍、局外面板和技能等级，确认前不写回。 */
+const panelPreview = computed(() => {
+  if (!props.resolvePanelPreview || affixIssue.value || !selected.value.agentId) return null
+  const externalPanel = entryMode.value === 'affix' ? draftAffixPanel.value : draftPanelForCalc.value
+  if (!externalPanel) return null
+  return props.resolvePanelPreview({
+    slotIndex: props.activeSlot,
+    teamSlots: draftTeamSlots.value,
+    externalPanel,
+    skillTalentLevels: resolvedDraftLevels.value,
+    driveDiscMainStats: discInput.value.affixDriveDiscMainStats,
+  })
+})
+const liveFinalPanel = computed(() => panelPreview.value?.finalPanel ?? null)
+const advancedConfigurationParameters = computed(() =>
+  buffAdvancedOpen.value ? panelPreview.value?.configurationParameters : undefined,
 )
 
 /** 当前页签允许调的增益（角色页=自身、武器页=自身音擎、驱动盘页=自身驱动盘、面板页=三者） */
@@ -804,16 +801,7 @@ function confirm() {
   if (entryMode.value === 'affix') {
     if (!individual.value) Object.assign(draftAffixCounts, normalizedDraftCounts.value)
     // 4/5/6 主属性允许空：空就是不提供该主属性（按 0 计入），不挡写盘（所有者口径 2026-09-12）
-    external = computeExternalPanelFromTeamSlot({
-      slot: {
-        agentId: selected.value.agentId,
-        wengineId: selected.value.wengineId,
-        ...discInput.value,
-      },
-      agents: props.agents,
-      wengines: props.wengines,
-      driveDiscs: props.driveDiscs,
-    })
+    external = draftAffixPanel.value
     panelSource = 'affixDerived'
   } else {
     const panel = committedDraftPanel.value
@@ -840,7 +828,7 @@ function confirm() {
     ...discInput.value,
     discBuild: discInput.value.discBuild ? JSON.parse(JSON.stringify(discInput.value.discBuild)) : undefined,
     externalPanel: fillPanelStatsDefaults(external),
-    skillTalentLevels: fillSkillTalentLevels(draftSkillTalentLevels, selected.value.rank),
+    skillTalentLevels: { ...resolvedDraftLevels.value },
     panelSource,
     panelSourceDetail: draftFromRecognition ? 'screenshot' : 'manual',
     // 面板导入：把这份数字里已含的转模折算一并记下（取面板计算时扣掉，再由转模加回）
@@ -1276,9 +1264,9 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
           :multi-selection="multiSlotBuffSelection"
           v-model:view-slot-index="buffAdvancedSlotIndex"
           :effects="advancedBuffEffects"
-          :attr-defaults="advancedAttrDefaults"
-          :panel-source-values="buffPanelSourceValues"
-          :skill-talent-levels-by-agent="buffSkillTalentLevelsByAgent"
+          :team-slots="draftTeamSlots"
+          :agents="agents"
+          :configuration-parameters="advancedConfigurationParameters"
         />
       </div>
     </component>

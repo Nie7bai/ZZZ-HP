@@ -138,7 +138,7 @@ export function createExtraBuffGain(overrides: Partial<ExtraBuffGain> = {}): Ext
  * - 已有的合法效果 id 保持不变；缺 id 由共享函数生成，不另加额外 Buff 专属拒绝规则。
  * - 不把非法槽位静默改成本次编辑角色。
  */
-export function normalizeExtraGain(raw: unknown): ExtraBuffGain | null {
+export function normalizeExtraGain(raw: unknown, generatedEffects?: Set<BuffEffect>): ExtraBuffGain | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const entry = raw as Record<string, unknown>
   const id = typeof entry.id === 'string' ? entry.id.trim() : ''
@@ -157,7 +157,10 @@ export function normalizeExtraGain(raw: unknown): ExtraBuffGain | null {
   for (const item of rawEffects) {
     const normalized = normalizeBuffEffect(item)
     if (!normalized) continue
-    effects.push({ ...normalized, applyTarget: applyTargetOf(applySlot) })
+    const effect = { ...normalized, applyTarget: applyTargetOf(applySlot) }
+    // 只标记本次生成编号的对象，过滤和去重后无须再猜测原卡片位置。
+    if (effect.id !== item.id) generatedEffects?.add(effect)
+    effects.push(effect)
   }
   if (!effects.length) return null
 
@@ -177,7 +180,7 @@ export function normalizeExtraGain(raw: unknown): ExtraBuffGain | null {
  * 批量归一化（Spec §3.2 第 3 项）：保留合法条目的原顺序，逐张计数丢弃。
  * 后出现的重复卡片 id、跨卡片重复的效果 id，均整张丢弃并 +1。
  */
-export function normalizeExtraGains(raw: unknown): {
+export function normalizeExtraGains(raw: unknown, generatedEffects?: Set<BuffEffect>): {
   gains: ExtraBuffGain[]
   discardedCount: number
 } {
@@ -187,7 +190,7 @@ export function normalizeExtraGains(raw: unknown): {
   const effectIds = new Set<string>()
   let discardedCount = 0
   for (const item of raw) {
-    const gain = normalizeExtraGain(item)
+    const gain = normalizeExtraGain(item, generatedEffects)
     if (!gain || cardIds.has(gain.id)) {
       discardedCount += 1
       continue

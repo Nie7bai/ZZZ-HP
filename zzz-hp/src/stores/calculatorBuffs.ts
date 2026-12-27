@@ -39,7 +39,6 @@ import type {
 import { normalizeSkillForWrite } from '@/utils/skillLibrary'
 import { mergePublicAnomalyPresets } from '@/utils/publicAnomalySkills'
 import { buildSkillDirectory } from '@shared/skillFlowArchive.js'
-import { normalizeSkillGroup } from '@/utils/skillGroup'
 import {
   AGENT_MINDSCAPE_RANKS,
   createEmptyMindscapeBuffs,
@@ -68,8 +67,7 @@ import {
   registerSkillNameLookup,
 } from '@/utils/buffEffect'
 import { invalidateBuffCatalogCache } from '@/utils/panelBuffCalc'
-import { presetDefinitionConflicts, privateSkillOwnerConflicts, schemePresetIndex } from '@shared/schemeValidation.js'
-import { getDefaultCalculatorStorage, type CalculatorStorageChanges } from '@/utils/calculatorStorage'
+import { getDefaultCalculatorStorage } from '@/utils/calculatorStorage'
 import { checkCalculatorStorage } from '@/utils/calculatorStorageMigration'
 
 export type CalculatorLocalArchiveStatus =
@@ -415,7 +413,37 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   /** 招式库：预设来自后端，自定义来自浏览器，对外合成一份 */
   const presetSkills = ref<Skill[]>([])
   const presetSkillGroups = ref<SkillGroup[]>([])
-  const customSkillGroups = ref<SkillGroup[]>([])
+  const presetSkillGroupsError = ref('')
+  let groupRequest = 0
+  async function refreshPresetSkills() {
+    presetSkills.value = mergePublicAnomalyPresets(await fetchPresetSkills(), false)
+    skillTargetCatalogReady.value = true
+  }
+
+  async function refreshPresetSkillGroups({ refreshSkills = false } = {}) {
+    const request = ++groupRequest
+    try {
+      const [groups, skills] = await Promise.all([
+        fetchPresetSkillGroups(), refreshSkills ? fetchPresetSkills() : null,
+      ])
+      if (request !== groupRequest) throw new Error('预设组读取已过期，请重试')
+      presetSkillGroups.value = groups.map(group => {
+        if (!group?.id || !group.name || !Array.isArray(group.members)) throw new Error('预设组资料损坏')
+        return { ...group, source: 'preset', members: group.members.map(member => ({ ...member })) }
+      })
+      if (skills) {
+        presetSkills.value = mergePublicAnomalyPresets(skills, false)
+        skillTargetCatalogReady.value = true
+      }
+      presetSkillGroupsError.value = ''
+    } catch (err) {
+      if (request === groupRequest) {
+        presetSkillGroups.value = []
+        presetSkillGroupsError.value = err instanceof Error ? err.message : '读取预设组失败'
+      }
+      throw err
+    }
+  }
   const customSkills = ref<Skill[]>([])
   const skillTargetCatalogReady = ref(false)
   const loading = ref(true)
@@ -426,29 +454,14 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   const localArchiveUpgradeBlocked = ref(false)
   const localArchiveNotice = ref('')
   const legacyArchiveSource = ref('')
-  // 预设和个人库可按任意顺序到达。合并前与已落盘数据使用同一套判断。
-  const presets = computed(() => schemePresetIndex(presetSkills.value, presetSkillGroups.value))
-  const conflicts = computed(() => {
-    const catalog = { customSkills: customSkills.value, skillGroups: customSkillGroups.value }
-    const conflicts = presetDefinitionConflicts(catalog, presets.value)
-    const ownership = privateSkillOwnerConflicts(catalog.customSkills, catalog.skillGroups, presets.value.groups)
-    for (const id of ownership.skills.keys()) conflicts.skills.add(id)
-    for (const id of ownership.groups.keys()) conflicts.groups.add(id)
-    return { ...conflicts, issue: [conflicts.issue, ownership.issue].filter(Boolean).join('。') }
+  const localArchiveConflict = computed(() => {
+    const conflicts = skillDirectory.value.conflicts
+    return conflicts.size ? '招式编号冲突：' + [...conflicts].join('、') : ''
   })
-  const localArchiveConflict = computed(() => conflicts.value.issue)
   const localArchiveReady = computed(() => localArchiveStatus.value === 'ready')
-  const skillGroups = computed(() => [
-    ...presetSkillGroups.value.filter(group => !conflicts.value.groups.has(group.id)),
-    ...customSkillGroups.value.filter(group => !presets.value.groups.has(group.id) && !conflicts.value.groups.has(group.id)),
-  ])
-
   let loadPromise: Promise<void> | null = null
   let localArchiveTask: Promise<void> | null = null
   let localArchiveGeneration = 0
-  let customCatalogReloadGeneration = 0
-  /** 当前页面目录对应的自建目录版本；旧读取不得覆盖更高版本 */
-  let appliedCustomCatalogRevision = -1
 
   function applyLocalAgent(doc: AgentBuffDoc, previousId = doc.id) {
     const index = agents.value.findIndex((item) => item.id === previousId)
@@ -494,25 +507,8 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     return err instanceof Error ? err.message : '本地存档准备失败'
   }
 
-  function applyCustomCatalog(catalog: {
-    customSkills: Skill[]
-    customGroups: SkillGroup[]
-    customCatalogRevision: number
-  }) {
-    // 目录版本单调递增；延迟返回的旧读取不能推翻已应用的新版本。
-    if (catalog.customCatalogRevision < appliedCustomCatalogRevision) return
-    appliedCustomCatalogRevision = catalog.customCatalogRevision
-    customSkills.value = catalog.customSkills
-    customSkillGroups.value = catalog.customGroups
-    invalidateBuffCatalogCache()
-  }
-
-  async function readCustomCatalogFromIndexedDb() {
-    return getDefaultCalculatorStorage().readCustomSkillsAndGroups()
-  }
-
   /**
-   * 进入计算页时核对旧档位置。独立招式只补入一次，旧档提示仍按实际存在情况显示。
+   * 进入计算页时核对旧档位置。旧档提示按实际存在情况显示。
    * 并发调用复用同一个任务；重试或确认会推进 generation，旧任务的结果不再落回状态。
    */
   async function initializeLocalArchive(force = false): Promise<void> {
@@ -528,19 +524,11 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     })
     const task = (async () => {
       try {
-        const result = await checkCalculatorStorage({
-          async readPresetSkills() {
-            await ensureLoaded()
-            if (!skillTargetCatalogReady.value) throw new Error('预设目录尚未核实，未复制旧招式')
-            return presetSkills.value
-          },
-        })
+        await getDefaultCalculatorStorage().readLibraryRevision()
+        const result = await checkCalculatorStorage()
         if (generation !== localArchiveGeneration) return
         localArchiveNotice.value = result.notice
         legacyArchiveSource.value = result.legacySource
-        const catalog = await readCustomCatalogFromIndexedDb()
-        if (generation !== localArchiveGeneration) return
-        applyCustomCatalog(catalog)
         localArchiveStatus.value = 'ready'
       } catch (err) {
         if (generation !== localArchiveGeneration) return
@@ -557,9 +545,6 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     }
   }
 
-  async function retryLocalArchive(): Promise<void> {
-    await initializeLocalArchive(true)
-  }
 
   async function loadAll(force = false) {
     if (loaded.value && !force) {
@@ -602,24 +587,17 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
           damageEventModes.value = []
         }
         try {
-          presetSkills.value = mergePublicAnomalyPresets(await fetchPresetSkills(), false)
-          skillTargetCatalogReady.value = true
+          await refreshPresetSkills()
         } catch (err) {
           // 未切换的旧招式库是待迁移状态，不能当空目录继续计算；其它网络异常仍走公共回退。
           if (isSkillLibraryMigrationRequiredError(err)) throw err
           presetSkills.value = mergePublicAnomalyPresets([])
         }
         try {
-          const groups = await fetchPresetSkillGroups()
-          presetSkillGroups.value = groups
-            .map((item) => normalizeSkillGroup(item as unknown as Record<string, unknown>))
-            .filter((item): item is SkillGroup => item != null)
-            .map((item) => ({ ...item, source: item.source ?? 'preset' }))
+          await refreshPresetSkillGroups()
         } catch {
-          skillTargetCatalogReady.value = false
-          presetSkillGroups.value = []
+          // 预设组单独报告读取错误，不影响普通出招。
         }
-        // 个人招式与技能组由本地存档初始化入口从 IndexedDB 恢复，后端资料加载不再读旧键。
         invalidateBuffCatalogCache()
         loaded.value = true
         error.value = ''
@@ -702,11 +680,10 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   }
 
   const skillDirectory = computed(() =>
-    buildSkillDirectory(presetSkills.value, customSkills.value, conflicts.value.skills))
+    buildSkillDirectory(presetSkills.value, customSkills.value))
   const detachSkillCatalog = getDefaultCalculatorStorage().attachSkillCatalog(() => ({
     ready: skillTargetCatalogReady.value && localArchiveReady.value,
     presetSkills: presetSkills.value,
-    customRevision: appliedCustomCatalogRevision,
   }))
   onScopeDispose(detachSkillCatalog)
   const skills = computed<Skill[]>(() => [...skillDirectory.value.records.values()])
@@ -717,7 +694,10 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   watch(
     skillDirectory,
     (directory) => {
-      registerSkillNameLookup((skillId) => directory.records.get(skillId)?.name)
+      registerSkillNameLookup((skillId, source) => {
+        const skill = directory.records.get(skillId)
+        return skill?.source === source ? skill.name : undefined
+      })
     },
     { immediate: true },
   )
@@ -757,28 +737,8 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     return skillsForAgent(agentId, elementHint)
   }
 
-  function findSkillGroup(id: string): SkillGroup | null {
-    return skillGroups.value.find((item) => item.id === id) ?? null
-  }
-
-  /**
-   * 组编辑器用：仅管理端预设招式（不含计算页自建/方案缓存）。
-   * 同角色顶层招式 + 本组私有；排除其他组私有。
-   * 公共招式带 element 时（如属性异常）只给同属性角色，与计算页招式库一致。
-   */
-  function skillsSelectableForGroup(agentId: string, groupId: string): Skill[] {
-    const element = (agents.value.find((item) => item.id === agentId)?.element || '').trim()
-    return skills.value.filter((item) => {
-      if (!item.ownerGroupId && !skillDirectory.value.available.has(item.id)) return false
-      if (item.source === 'custom') return false
-      if (item.agentId && item.agentId !== agentId) return false
-      if (item.ownerGroupId && item.ownerGroupId !== groupId) return false
-      if (!item.agentId) {
-        const skillEl = String(item.element ?? '').trim()
-        if (skillEl && element && skillEl !== element) return false
-      }
-      return true
-    })
+  function skillsSelectableForGroup(agentId: string): Skill[] {
+    return skillsForAgent(agentId).filter(skill => skill.source !== 'custom')
   }
 
   async function upsertPresetSkillDoc(doc: Skill) {
@@ -815,9 +775,8 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
 
   async function upsertPresetSkillGroupDoc(doc: SkillGroup) {
     const saved = await savePresetSkillGroup(doc)
-    const normalized =
-      normalizeSkillGroup(saved as unknown as Record<string, unknown>) ?? saved
-    const withSource = { ...normalized, source: 'preset' as const }
+    ++groupRequest
+    const withSource = { ...saved, source: 'preset' as const }
     const index = presetSkillGroups.value.findIndex((item) => item.id === withSource.id)
     if (index >= 0) presetSkillGroups.value[index] = withSource
     else presetSkillGroups.value.push(withSource)
@@ -832,218 +791,34 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
 
   async function removePresetSkillGroupDoc(id: string) {
     await deletePresetSkillGroup(id)
+    ++groupRequest
     presetSkillGroups.value = presetSkillGroups.value.filter((item) => item.id !== id)
-    // 本地同步清掉已级联删除的组私有招式
-    presetSkills.value = presetSkills.value.filter((item) => item.ownerGroupId !== id)
   }
 
-  function toPlainStorageRecord<T>(value: T): T {
-    return JSON.parse(JSON.stringify(value)) as T
+  /** 工作区持有自己的定义副本。持久化与流程、增益共用页面的草稿写入队列。 */
+  function replaceWorkingSkills(skills: Skill[]) {
+    customSkills.value = JSON.parse(JSON.stringify(skills)) as Skill[]
+    invalidateBuffCatalogCache()
   }
 
-  function normalizeCustomSkillForWrite(
-    doc: Skill,
-    previous: Skill | null,
-    index: number,
-  ): Skill {
-    return normalizeSkillForWrite(doc as unknown as Record<string, unknown>, previous, index)
-  }
-
-  function normalizeCustomGroupForWrite(doc: SkillGroup): SkillGroup | null {
-    const normalized = normalizeSkillGroup({
-      ...doc,
-      source: 'custom',
-    } as unknown as Record<string, unknown>)
-    return normalized ? { ...normalized, source: 'custom' } : null
-  }
-
-  function sortCustomGroups(groups: SkillGroup[]): SkillGroup[] {
-    return [...groups].sort(
-      (a, b) => a.name.localeCompare(b.name, 'zh') || a.id.localeCompare(b.id),
+  function upsertCustomSkillDoc(doc: Skill, mode: 'create' | 'update' = 'update'): Skill {
+    const skills = [...customSkills.value]
+    const index = skills.findIndex(item => item.id === doc.id)
+    if (mode === 'create' && index >= 0) throw new Error('自建招式编号已存在，请重试')
+    if (mode === 'update' && index < 0) throw new Error('自建招式已不存在，请重新选择')
+    const normalized = normalizeSkillForWrite(
+      doc as unknown as Record<string, unknown>, skills[index] ?? null, index < 0 ? skills.length : index,
     )
-  }
-
-  type CatalogSnapshot = Awaited<ReturnType<typeof readCustomCatalogFromIndexedDb>>
-  type CatalogChange = Pick<CalculatorStorageChanges, 'customSkills' | 'customGroups' | 'quarantine'>
-
-  function validateCatalogChange(previous: CatalogSnapshot, changes: CatalogChange) {
-    function updated<T extends { id: string }>(rows: T[], edits?: { put?: T[]; delete?: string[] }) {
-      const next = new Map(rows.map(row => [row.id, row]))
-      for (const id of edits?.delete ?? []) next.delete(id)
-      for (const item of edits?.put ?? []) next.set(item.id, item)
-      return [...next.values()]
-    }
-    const skills = updated(previous.customSkills, changes.customSkills)
-    const groups = updated(previous.customGroups, changes.customGroups)
-    const before = privateSkillOwnerConflicts(previous.customSkills, previous.customGroups, presets.value.groups)
-    const after = privateSkillOwnerConflicts(skills, groups, presets.value.groups)
-    for (const skill of skills) {
-      const prior = before.skills.get(skill.id)
-      const current = after.skills.get(skill.id)
-      if (prior !== current || (prior && changes.customSkills?.put?.some(item => item.id === skill.id))) {
-        throw new Error(current || prior)
-      }
-    }
-    for (const [id, reason] of after.groups) {
-      if (!before.groups.has(id) || changes.customGroups?.put?.some(item => item.id === id)) throw new Error(reason)
-    }
-  }
-
-  async function commitCustomCatalog(
-    changes: CatalogChange,
-    previous: CatalogSnapshot,
-    committedDeletion?: { customSkills: Skill[]; customGroups: SkillGroup[] },
-  ): Promise<void> {
-    const storage = getDefaultCalculatorStorage()
-    validateCatalogChange(previous, changes)
-    const expectedCustomCatalogRevision = previous.customCatalogRevision
-    const expected = { customCatalogRevision: expectedCustomCatalogRevision }
-    await storage.commitCustomCatalogV4({ ...changes, expected })
-    // 事务成功后才让进行中的只读刷新失效；失败的并发尝试不能使已提交删除的读回失效。
-    customCatalogReloadGeneration += 1
-    // 提交后按数据库实际内容刷新同一目录；版本比较保证旧回读不会覆盖新目录。
-    const catalog = await readCustomCatalogFromIndexedDb().catch((error: unknown) => {
-      // 版本核对及删除事务已提交；读取失败不等于删除失败，也不应再次删除。
-      if (committedDeletion) {
-        return {
-          ...committedDeletion,
-          customCatalogRevision: expectedCustomCatalogRevision + 1,
-        }
-      }
-      throw error
-    })
-    applyCustomCatalog({
-      customSkills: catalog.customSkills,
-      customGroups: sortCustomGroups(catalog.customGroups),
-      customCatalogRevision: catalog.customCatalogRevision,
-    })
-  }
-
-  async function upsertCustomSkillGroupDoc(doc: SkillGroup): Promise<SkillGroup> {
-    const normalized = normalizeCustomGroupForWrite(doc)
-    const latest = await readCustomCatalogFromIndexedDb()
-    if (!normalized) {
-      customSkillGroups.value = sortCustomGroups(latest.customGroups)
-      return doc
-    }
-    await commitCustomCatalog(
-      { customGroups: { put: [toPlainStorageRecord(normalized)] } },
-      latest,
-    )
+    if (normalized.ownerGroupId || normalized.source !== 'custom') throw new Error('只能编辑本方案的自建招式')
+    if (presetSkills.value.some(skill => skill.id === normalized.id)) throw new Error('招式编号与官方预设冲突')
+    if (index < 0) skills.push(normalized)
+    else skills[index] = normalized
+    replaceWorkingSkills(skills)
     return normalized
   }
 
-  async function removeCustomSkillGroupDoc(id: string): Promise<string[]> {
-    const latest = await readCustomCatalogFromIndexedDb()
-    const removedSkillIds = latest.customSkills
-      .filter((item) => item.ownerGroupId === id)
-      .map((item) => item.id)
-    await commitCustomCatalog(
-      {
-        customSkills: removedSkillIds.length ? { delete: removedSkillIds } : undefined,
-        customGroups: { delete: [id] },
-      },
-      latest,
-      {
-        customSkills: latest.customSkills.filter(item => item.ownerGroupId !== id),
-        customGroups: latest.customGroups.filter(item => item.id !== id),
-      },
-    )
-    return removedSkillIds
-  }
-
-  async function upsertCustomSkillDoc(doc: Skill): Promise<Skill> {
-    const latest = await readCustomCatalogFromIndexedDb()
-    const index = latest.customSkills.findIndex((item) => item.id === doc.id)
-    const previous = index >= 0 ? latest.customSkills[index]! : null
-    const normalized = normalizeCustomSkillForWrite(
-      doc,
-      previous,
-      index >= 0 ? index : latest.customSkills.length,
-    )
-    await commitCustomCatalog(
-      { customSkills: { put: [toPlainStorageRecord(normalized)] } },
-      latest,
-    )
-    return normalized
-  }
-
-  async function removeCustomSkillDoc(id: string): Promise<void> {
-    const latest = await readCustomCatalogFromIndexedDb()
-    await commitCustomCatalog(
-      { customSkills: { delete: [id] } },
-      latest,
-    )
-  }
-
-  /** 组内新建招式：招式定义与组成员引用在同一事务提交 */
-  async function upsertCustomSkillWithGroupMembership(
-    doc: Skill,
-    groupId: string,
-  ): Promise<Skill> {
-    const latest = await readCustomCatalogFromIndexedDb()
-    const index = latest.customSkills.findIndex((item) => item.id === doc.id)
-    const previous = index >= 0 ? latest.customSkills[index]! : null
-    const normalized = normalizeCustomSkillForWrite(
-      doc,
-      previous,
-      index >= 0 ? index : latest.customSkills.length,
-    )
-    const group = latest.customGroups.find((item) => item.id === groupId)
-    let committedGroup: SkillGroup | null = null
-    if (group) {
-      const members = [
-        ...group.members,
-        {
-          skillId: normalized.id,
-          order: group.members.length,
-          count: 1,
-          includeInFlow: true,
-        },
-      ]
-      committedGroup = normalizeCustomGroupForWrite({ ...group, members })
-    }
-    await commitCustomCatalog(
-      {
-        customSkills: { put: [toPlainStorageRecord(normalized)] },
-        ...(committedGroup
-          ? { customGroups: { put: [toPlainStorageRecord(committedGroup)] } }
-          : {}),
-      },
-      latest,
-    )
-    return normalized
-  }
-
-  /** 删除组内专用招式：移除组成员引用与删除定义在同一事务提交 */
-  async function removeCustomSkillWithGroupMembership(
-    skillId: string,
-    groupId: string,
-  ): Promise<void> {
-    const latest = await readCustomCatalogFromIndexedDb()
-    const group = latest.customGroups.find((item) => item.id === groupId)
-    let committedGroup: SkillGroup | null = null
-    if (group) {
-      const members = group.members
-        .filter((item) => item.skillId !== skillId)
-        .map((item, index) => ({ ...item, order: index }))
-      committedGroup = normalizeCustomGroupForWrite({ ...group, members })
-    }
-    await commitCustomCatalog(
-      {
-        customSkills: { delete: [skillId] },
-        ...(committedGroup
-          ? { customGroups: { put: [toPlainStorageRecord(committedGroup)] } }
-          : {}),
-      },
-      latest,
-    )
-  }
-  async function reloadCustomSkillsFromStorage(): Promise<void> {
-    const request = ++customCatalogReloadGeneration
-    const catalog = await readCustomCatalogFromIndexedDb()
-    if (request !== customCatalogReloadGeneration) return
-    applyCustomCatalog(catalog)
+  function removeCustomSkillDoc(id: string) {
+    replaceWorkingSkills(customSkills.value.filter(item => item.id !== id))
   }
 
   async function upsertDamageEventModeDoc(doc: DamageEventMode) {
@@ -1071,8 +846,10 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     damageEventModes,
     presetSkills,
     presetSkillGroups,
+    presetSkillGroupsError,
+    refreshPresetSkillGroups,
+    refreshPresetSkills,
     skillTargetCatalogReady,
-    skillGroups,
     customSkills,
     skills,
     skillDirectory,
@@ -1080,7 +857,6 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     findSkill,
     findSkillRecord,
     skillRelationState,
-    findSkillGroup,
     skillsForAgent,
     librarySkillsForAgent,
     skillsSelectableForGroup,
@@ -1088,13 +864,9 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     removePresetSkillDoc,
     upsertPresetSkillGroupDoc,
     removePresetSkillGroupDoc,
-    upsertCustomSkillGroupDoc,
-    removeCustomSkillGroupDoc,
     upsertCustomSkillDoc,
     removeCustomSkillDoc,
-    upsertCustomSkillWithGroupMembership,
-    removeCustomSkillWithGroupMembership,
-    reloadCustomSkillsFromStorage,
+    replaceWorkingSkills,
     localArchiveStatus,
     localArchiveUpgradeBlocked,
     localArchiveReady,
@@ -1103,7 +875,6 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     localArchiveNotice,
     legacyArchiveSource,
     initializeLocalArchive,
-    retryLocalArchive,
     loading,
     loaded,
     error,

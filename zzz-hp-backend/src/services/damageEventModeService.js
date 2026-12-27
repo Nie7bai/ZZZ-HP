@@ -89,8 +89,10 @@ export async function listDamageEventModes() {
   return rows.map(rowToDoc)
 }
 
-export async function upsertDamageEventMode(doc) {
-  await ensureTable()
+export { ensureTable as ensureDamageEventModeTable }
+
+export async function upsertDamageEventMode(doc, connection = pool) {
+  if (connection === pool) await ensureTable()
   let id = String(doc.id ?? '').trim()
   const agentId = String(doc.agentId ?? '').trim()
   const name = String(doc.name ?? '').trim()
@@ -105,7 +107,7 @@ export async function upsertDamageEventMode(doc) {
     id = `${prefix}-mode-${stamp}`.slice(0, 64)
   }
 
-  await pool.query(
+  await connection.query(
     `INSERT INTO calculator_damage_event_modes
       (id, agent_id, name, mode_type, events_json, sort_order)
      VALUES (?, ?, ?, ?, ?, 0)
@@ -117,7 +119,7 @@ export async function upsertDamageEventMode(doc) {
     [id, agentId, name, modeType, JSON.stringify(events)],
   )
 
-  const [rows] = await pool.query(`SELECT * FROM ${TABLE} WHERE id = ? LIMIT 1`, [id])
+  const [rows] = await connection.query(`SELECT * FROM ${TABLE} WHERE id = ? LIMIT 1`, [id])
   return rowToDoc(rows[0])
 }
 

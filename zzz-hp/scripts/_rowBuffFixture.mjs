@@ -1,3 +1,4 @@
+import { diagnosticSchemes, resolveDiagnosticScheme } from './_diagnosticScheme.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
@@ -10,13 +11,12 @@ export function rowBuffFixture(schemeFile) {
   if (!fs.existsSync(file)) throw new Error(`方案 JSON 不存在：${file}`)
   const buffs = JSON.parse(fs.readFileSync(BUFFS_JSON, 'utf8'))
   const schemePack = JSON.parse(fs.readFileSync(file, 'utf8'))
-  const scheme = Object.values(schemePack.schemes)[0]
-  const skillById = new Map(
-    [...(buffs.skills ?? []), ...(schemePack.customSkills ?? [])].map((s) => [s.id, s]),
-  )
+  const { scheme, skillById, slots = scheme.slots } = schemeFile
+    ? resolveDiagnosticScheme(diagnosticSchemes(schemePack)[0], buffs)
+    : historicalRowFixture(schemePack, buffs)
 
   const flowResult = resolveFlow({
-    slots: scheme.slots,
+    slots,
     teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId, rank: s.rank })),
     findSkill: (id) => skillById.get(id) ?? null,
     skillSubcategories: buffs.skillSubcategories,
@@ -69,4 +69,15 @@ export function rowBuffFixture(schemeFile) {
     followUpSkillRules: buffs.followUpSkillRules,
   }
   return { buffs, scheme, skillById, flowResult, mainAgent, contextInput }
+}
+
+// 固定的 preparedId 历史夹具只用预设，外部传入文件必须通过现行格式校验。
+function historicalRowFixture(pack, buffs) {
+  const scheme = Object.values(pack.schemes)[0]
+  const slots = scheme.slots.map(slot => ({ flow: slot.flow.map(row => {
+    const { preparedId, ...event } = row
+    const { skillId, skillSource, anomalyPowerAgentId, triggerAgentId } = slot.prepared.find(item => item.id === preparedId)
+    return { skillId, skillSource, anomalyPowerAgentId, triggerAgentId, ...event }
+  }) }))
+  return { scheme, slots, skillById: new Map(buffs.skills.map(skill => [skill.id, skill])) }
 }

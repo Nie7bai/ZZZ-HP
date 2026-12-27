@@ -77,7 +77,7 @@ for (const mode of ['ordinary', 'extra-team', 'extra-slot']) {
       createEmptyBuffEffect({ id: 'boost', stat: 'impactPercent', value: 10, enabledDefault: true, applyTarget: 'team' }),
       createEmptyBuffEffect({ id: 'convert', stat: 'atk', enabledDefault: true, applyTarget: 'team', ...effect }),
     ], skillDefinition: { multiplierMode: 'fixed', baseMult: 100 },
-    flow: [{ id: 'row', ownerAgentId: 'owner', preparedId: 'prepared', count: 1, staggerPhase: 'normal', critMode: 'expected' }] })
+    flow: [{ id: 'row', ownerAgentId: 'owner', skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner', count: 1, staggerPhase: 'normal', critMode: 'expected' }] })
     fixture.agents[0].basePanel.impact = 120
     fixture.panels.owner.impact = 150
     fixture.panelContext.attrValues = { impact: 150 }

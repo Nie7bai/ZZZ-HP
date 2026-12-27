@@ -17,7 +17,7 @@ const url = new URL('../src/components/calculator/OptimalAffixAllocSection.vue',
 const imports = await loadVueSetupImports(url)
 const mains = { slot4MainStat: 'critRate', slot5MainStat: 'penRate', slot6MainStat: 'anomalyControl' }
 const owner = makePanel({ atk: 3000, critRate: 75, critDmg: 80, penRate: 24, anomalyControl: 122 })
-const flow = [{ id: 'row', ownerAgentId: 'owner', preparedId: 'prepared', count: 1, staggerPhase: 'normal', critMode: 'expected' }]
+const flow = [{ id: 'row', ownerAgentId: 'owner', skillId: 'event-skill', skillSource: 'custom', count: 1, staggerPhase: 'normal', critMode: 'expected' }]
 const skillDefinition = { multiplierMode: 'fixed', baseMult: 100 }
 function fixture(mode, effects) {
   return eventFixture({ mode, effects, flow, skillDefinition, damageType: 'normal',
@@ -289,7 +289,7 @@ await check('单流程拒绝部分缺失的招式，多流程按需解析并在�
     const partialFlow = {
       teamSlots: f.teamSlots, findSkill: id => id === f.skill.id ? f.skill : null,
       slots: [{ prepared: [{ id: 'prepared', skillSource: f.skill.source, skillId: f.skill.id }, { id: 'lost', skillSource: 'preset', skillId: 'deleted' }],
-        flow: [...flow, { ...flow[0], id: 'missing', preparedId: 'lost' }] }],
+        flow: [...flow, { ...flow[0], id: 'missing', skillId: 'deleted', skillSource: 'preset' }] }],
     }
     const partial = resolveFlow(partialFlow)
     assert.equal(partial.hits.length, 1)

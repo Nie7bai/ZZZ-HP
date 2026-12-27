@@ -9,13 +9,11 @@ import type {
   AgentBuffDoc,
   AnomalyDamageSubKind,
   BangbooBuffDoc,
-  CharacterAttrKey,
   DriveDiscBuffDoc,
-  SkillCalcContext,
   WengineBuffDoc,
 } from '@/types/calculator'
-import type { DamageCalcPanelSnapshot, DamageCalcSchemePanelSnapshot, FlowBuffOverride } from '@/types/damageCalcHistory'
-import { createDefaultExternalPanel, createEmptyAffixCounts, createEmptyAffixDriveDiscMainStats, fillPanelStatsDefaults, type AffixCounts, type AffixDriveDiscMainStats, type PanelCalcMode, type PanelStats } from '@/types/calculatorPanel'
+import type { DamageCalcPanelSnapshot, FlowBuffOverride } from '@/types/damageCalcHistory'
+import { createDefaultExternalPanel, createEmptyAffixCounts, createEmptyAffixDriveDiscMainStats, type AffixCounts, type AffixDriveDiscMainStats, type PanelCalcMode, type PanelStats } from '@/types/calculatorPanel'
 import {
   panelOfSource,
   resolveActivePanel,
@@ -35,12 +33,6 @@ import {
   type DamageEnemyInput,
 } from '@/utils/enemyResistance'
 import type { ResolvedHit } from '@/utils/resolvedHit'
-
-import {
-  normalizeExtraGains,
-  serializeExtraGains,
-} from '@/utils/extraBuffCalc'
-
 
 const MB_PROFESSION = '命破'
 const FENGYU_PROFESSION = '锋御'
@@ -229,10 +221,6 @@ const selectedBangboo = computed(
     emptyBangboo,
 )
 
-const convertAttrDefaults = computed<Partial<Record<CharacterAttrKey, number>>>(() =>
-  globalCalculationRuntime.value.getConfigurationInputs(mainSlotIndex.value, 'global').attrDefaults,
-)
-
 /**
  * 某槽位的局外面板 —— **只认该角色自己存着的那份（激活那份）**。
  *
@@ -283,25 +271,6 @@ function getConfigurationParametersForSlot(slotIndex: number, rowOverride?: Flow
   return globalCalculationRuntime.value.getConfigurationInputs(slotIndex, rowOverride ? 'unavailable' : 'global', rowOverride).configurationParameters
 }
 
-function getAttrDefaultsForSlot(slotIndex: number) {
-  return globalCalculationRuntime.value.getConfigurationInputs(slotIndex, 'global').attrDefaults
-}
-
-function getPanelSourceValuesForSlot(slotIndex: number) {
-  return getPanelSourceValuesBySlot(slotIndex)[slotIndex]
-}
-
-function getPanelSourceValuesBySlot(
-  slotIndex: number,
-  rowOverride?: FlowBuffOverride | null,
-  skillContext?: SkillCalcContext,
-  hit?: ResolvedHit,
-) {
-  if (hit) return getEventBuffPreviewInputs(slotIndex, hit, rowOverride).panelSourceValuesBySlot ?? {}
-  void skillContext
-  return globalCalculationRuntime.value.getConfigurationInputs(slotIndex, rowOverride ? 'unavailable' : 'global', rowOverride).panelSourceValuesBySlot ?? {}
-}
-
 function getEventBuffPreviewInputs(slotIndex: number, hit: ResolvedHit, rowOverride?: FlowBuffOverride | null) {
   return props.flowCalculationRuntime?.getHitBuffPreview(slotIndex, hit, rowOverride)
     ?? { contextKind: 'unavailable' as const, configurationOnly: true, configurationParameters: {}, attrDefaults: {} }
@@ -319,9 +288,6 @@ const slotBuffSelectionsSignature = computed(() =>
 )
 
 const panelBreakdown = computed(() => globalCalculationRuntime.value.getGlobalPanelStages(mainSlotIndex.value).finalBreakdown)
-
-const convertPanelSourceValues = computed(() => globalCalculationRuntime.value.getGlobalPanelSources(mainSlotIndex.value)[mainSlotIndex.value])
-const panelSourceValuesBySlot = computed(() => globalCalculationRuntime.value.getGlobalPanelSources(mainSlotIndex.value))
 
 /** 导入确认后：刷新 live 面板编辑器 —— 面板页编辑的是「面板导入」那份，故按该来源取数 */
 function syncLivePanelFromCommitted() {
@@ -503,13 +469,8 @@ const teamWengineNotes = computed(() =>
     .filter((item): item is NonNullable<typeof item> => item !== null),
 )
 
-function getSnapshot(): DamageCalcPanelSnapshot {
-  return {
-    externalPanel: { ...externalPanel },
-    // 只做完整深拷贝：不归一化、不清零、不丢弃（Spec §3.2 第 4 项）
-    extraGains: serializeExtraGains(extraGains.value),
-    enemyInput: { ...enemyInput.value },
-  }
+function getExternalPanelSnapshot(): PanelStats {
+  return { ...externalPanel }
 }
 
 /** 本次加载被丢弃的额外 Buff 条数（0 = 不提示；Spec §6 第 6、8 项） */
@@ -520,38 +481,13 @@ function dismissExtraGainsNotice() {
 }
 
 function loadSnapshot(
-  snapshot: DamageCalcPanelSnapshot | DamageCalcSchemePanelSnapshot,
-  options?: { isRestoreReplay?: boolean },
+  snapshot: Pick<DamageCalcPanelSnapshot, 'externalPanel'>,
+  options: { isRestoreReplay: boolean; discardedCount: number },
 ) {
   Object.assign(externalPanel, createDefaultExternalPanel(), snapshot.externalPanel)
   loadAffixFromCurrentSlot()
-  // 恢复是**唯一的丢弃点**：一次归一化同时拿到合法卡片与丢弃数（Spec §6 第 3、6 项）
-  const normalizedExtraGains = normalizeExtraGains(snapshot.extraGains)
-  extraGains.value = normalizedExtraGains.gains
-  // 同次恢复的 nextTick 重放只恢复数据；提示沿用首次加载或用户关闭后的状态。
-  if (!options?.isRestoreReplay) {
-    extraGainsDiscardedCount.value = normalizedExtraGains.discardedCount
-  }
-  Object.assign(enemyInput.value, normalizeDamageEnemyInput(snapshot.enemyInput))
-  if (!Number.isFinite(enemyInput.value.level) || enemyInput.value.level < 1) {
-    enemyInput.value.level = 60
-  }
-}
-
-/** 导入草稿等场景：用指定局外 + 当前增益上下文实时算局内 */
-function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots = props.teamSlots): PanelStats | null {
-  const index = slotIndex ?? mainSlotIndex.value
-  if (index < 0 || index >= props.teamSlots.length) return null
-  try {
-    const agentId = teamSlots[index]?.agentId
-    const activeSlotPanels = { ...resolvedActiveSlotPanels.value, ...(agentId ? { [agentId]: fillPanelStatsDefaults(external) } : {}) }
-    return createBuffCalculationRuntime({ contextInput: { ...calculationContextInput.value, teamSlots, activeSlotPanels },
-      externalPanelPolicy: 'configured', mainExternal: null, sourceExtraGains: [], staggerPhase: props.staggerPhase,
-      globalDamageKind: props.damageKind,
-    }).getGlobalPanelStages(index).finalBreakdown.finalPanel
-  } catch {
-    return null
-  }
+  // 装载与重放消费工作区同一份面板，提示只在首次装载时更新。
+  if (!options.isRestoreReplay) extraGainsDiscardedCount.value = options.discardedCount
 }
 
 defineExpose({
@@ -561,19 +497,12 @@ defineExpose({
     const hit = props.hits?.find((item) => item.id === hitId)
     return hit ? props.flowCalculationRuntime?.getHitDetail(hit) ?? null : null
   },
-  getSnapshot,
+  getExternalPanelSnapshot,
   loadSnapshot,
   beginRestore,
   endRestore,
   syncLivePanelFromCommitted,
-  previewFinalPanel,
-  convertAttrDefaults,
-  convertPanelSourceValues,
-  panelSourceValuesBySlot,
-  getAttrDefaultsForSlot,
   getConfigurationParametersForSlot,
-  getPanelSourceValuesForSlot,
-  getPanelSourceValuesBySlot,
   getEventBuffPreviewInputs,
   panelBreakdown,
   enemyInput,

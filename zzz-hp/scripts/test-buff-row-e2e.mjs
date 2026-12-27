@@ -229,9 +229,9 @@ check('清除旧输入前后伤害相同', manualDamage(null, false) === base &&
 console.log('=== 9. 同组普通出招保留各自的禁用效果与层数 ===')
 const slot0 = scheme.slots[0]
 const srcEntry = (slot0.flow ?? []).find((item) => item.id === hitA.id)
-const srcPrepared = (slot0.prepared ?? []).find((item) => item.id === srcEntry?.preparedId)
+const srcPrepared = srcEntry?.skillId ? srcEntry : (slot0.prepared ?? []).find((item) => item.id === srcEntry?.preparedId)
 const disabledId = foundEffectId ?? effectIds[0]
-check('同组样本可以复用原行准备项', Boolean(srcPrepared))
+check('同组样本可以复用原行招式', Boolean(srcPrepared))
 {
   const rows = ['first', 'second'].map((id, index) => ({
     ...srcEntry, id, count: 1, editorGroupId: 'g',
@@ -239,7 +239,9 @@ check('同组样本可以复用原行准备项', Boolean(srcPrepared))
       ...(index === 0 && stackId ? { stacksByEffectId: { [stackId]: 0 } } : {}) },
   }))
   const groupResult = resolveFlow({
-    slots: [{ prepared: [srcPrepared], flow: rows }],
+    slots: [{ flow: rows.map(({ preparedId: _id, ...row }) => ({
+      skillId: srcPrepared.skillId, skillSource: srcPrepared.skillSource, ...row,
+    })) }],
     teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId, rank: s.rank })),
     findSkill: (id) => skillById.get(id) ?? null,
     skillSubcategories: buffs.skillSubcategories,

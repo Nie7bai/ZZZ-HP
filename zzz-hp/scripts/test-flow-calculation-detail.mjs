@@ -45,18 +45,19 @@ const prepared = types.map((type) => ({
   anomalyPowerAgentId: 'a', triggerAgentId: type === 'radiance' ? 'remiel' : 'b',
 }))
 const flow = types.map((type) => ({
-  id: `flow-${type}`, ownerAgentId: 'a', preparedId: `prep-${type}`,
+  id: `flow-${type}`, ownerAgentId: 'a', skillId: type, skillSource: 'custom',
+  anomalyPowerAgentId: 'a', triggerAgentId: type === 'radiance' ? 'remiel' : 'b',
   count: 3, staggerPhase: 'stagger', critMode: 'expected',
 }))
 const repeated = [4, 8].map(count => ({
-  id: 'repeat-' + count, ownerAgentId: 'a', preparedId: 'prep-direct', count, staggerPhase: 'normal', critMode: 'noCrit',
+  id: 'repeat-' + count, ownerAgentId: 'a', skillId: 'direct', skillSource: 'custom', count, staggerPhase: 'normal', critMode: 'noCrit',
 }))
 const slots = [{
   prepared: prepared.filter((item) => item.skillId !== 'radiance'),
-  flow: [...flow.filter((item) => item.preparedId !== 'prep-radiance'), ...repeated],
+  flow: [...flow.filter((item) => item.skillId !== 'radiance'), ...repeated],
 }, { prepared: [], flow: [] }, {
   prepared: prepared.filter((item) => item.skillId === 'radiance'),
-  flow: flow.filter((item) => item.preparedId === 'prep-radiance').map((item) => ({ ...item, ownerAgentId: 'remiel' })),
+  flow: flow.filter((item) => item.skillId === 'radiance').map((item) => ({ ...item, ownerAgentId: 'remiel' })),
 }]
 const hits = resolveFlow({
   slots, teamSlots, findSkill: (id) => skills[id],

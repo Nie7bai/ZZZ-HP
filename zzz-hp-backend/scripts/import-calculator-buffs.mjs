@@ -21,13 +21,13 @@ import {
   normalizeWengineAdvancedStats,
 } from '../src/utils/calculatorBuffFields.js'
 import { prepareCurrentSkillTargetDocument } from '../src/utils/calculatorSkillConditionValidation.js'
-import { upsertDamageEventMode } from '../src/services/damageEventModeService.js'
+import { upsertDamageEventMode, ensureDamageEventModeTable } from '../src/services/damageEventModeService.js'
 import {
   assertValidSkillSnapshotDocuments,
   ensureSkillLibrarySchema,
   importSkillSnapshotBatch,
 } from '../src/services/skillLibraryService.js'
-import { upsertSkillGroup } from '../src/services/skillGroupService.js'
+import { assertSkillGroupSnapshot, ensureSkillGroupTable, importSkillGroupSnapshotBatch } from '../src/services/skillGroupService.js'
 import { assertCurrentCalculatorSnapshot } from '../src/utils/calculatorConfigSnapshot.js'
 
 dotenv.config()
@@ -182,14 +182,17 @@ const CALCULATOR_REPLACE_TABLES = [
 
 async function emptyCalculatorTables(conn) {
   await conn.query('SET FOREIGN_KEY_CHECKS = 0')
-  for (const table of CALCULATOR_REPLACE_TABLES) {
-    try {
-      await conn.query(`DELETE FROM ${table}`)
-    } catch (err) {
-      if (err?.errno !== 1146 && err?.code !== 'ER_NO_SUCH_TABLE') throw err
+  try {
+    for (const table of CALCULATOR_REPLACE_TABLES) {
+      try {
+        await conn.query(`DELETE FROM ${table}`)
+      } catch (err) {
+        if (err?.errno !== 1146 && err?.code !== 'ER_NO_SUCH_TABLE') throw err
+      }
     }
+  } finally {
+    await conn.query('SET FOREIGN_KEY_CHECKS = 1')
   }
-  await conn.query('SET FOREIGN_KEY_CHECKS = 1')
 }
 
 async function main() {
@@ -225,6 +228,7 @@ async function main() {
   }
   // 网页与 CLI 共用同一份现行招式校验；在连接数据库和任何写入前拒绝非法定义。
   if (skills.length) assertValidSkillSnapshotDocuments(skills)
+  assertSkillGroupSnapshot(skillGroups, replaceAll ? { skills, agents } : null)
 
   if (process.argv.includes('--dry-run')) {
     console.log(JSON.stringify({ sourceFile: filePath, dryRun: true,
@@ -246,6 +250,8 @@ async function main() {
     for (const sql of statements) await conn.query(sql)
     if (skills.length || replaceAll) await ensureSkillLibrarySchema({ seedPublic: false })
 
+    if (replaceAll || skillGroups.length) await ensureSkillGroupTable()
+    if (replaceAll || damageEventModes.length) await ensureDamageEventModeTable()
     await conn.beginTransaction()
     const importedSkills = await importSkillSnapshotBatch(skills, { connection: conn, replace: replaceAll })
     const skillCount = importedSkills.created + importedSkills.updated
@@ -376,18 +382,14 @@ async function main() {
       ],
     )
 
-    await conn.commit()
-
     let modeCount = 0
     for (const doc of damageEventModes) {
-      await upsertDamageEventMode(doc)
+      await upsertDamageEventMode(doc, conn)
       modeCount += 1
     }
-    let skillGroupCount = 0
-    for (const doc of skillGroups) {
-      await upsertSkillGroup(doc)
-      skillGroupCount += 1
-    }
+    const skillGroupCount = skillGroups.length
+    await importSkillGroupSnapshotBatch(skillGroups, conn)
+    await conn.commit()
 
     const [[c1]] = await conn.query('SELECT COUNT(*) AS c FROM `character`')
     const [[c2]] = await conn.query('SELECT COUNT(*) AS c FROM `bangboo`')

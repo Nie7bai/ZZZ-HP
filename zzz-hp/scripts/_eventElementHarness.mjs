@@ -24,7 +24,7 @@ export function eventFixture({ mode = 'ordinary', damageType = 'anomalyRelease',
     multiplierMode: 'event', baseMult: 0, ...skillDefinition }
   const resolvedFlow = resolveFlow({ teamSlots, slots: [{ prepared: prepared ?? [{ id: 'prepared', skillId: skill.id, skillSource: 'custom',
     anomalyPowerAgentId: 'power', triggerAgentId: agents[0].id }],
-    flow: flow ?? ['A', 'B'].map(id => ({ id, ownerAgentId: agents[0].id, preparedId: 'prepared', count: 1, staggerPhase: 'stagger', critMode: 'expected',
+    flow: flow ?? ['A', 'B'].map(id => ({ id, ownerAgentId: agents[0].id, skillId: skill.id, skillSource: skill.source, anomalyPowerAgentId: prepared?.[0]?.anomalyPowerAgentId ?? 'power', triggerAgentId: prepared?.[0]?.triggerAgentId ?? agents[0].id, count: 1, staggerPhase: 'stagger', critMode: 'expected',
       ...(id === 'A' && effects.some(effect => effect.id === 'fixed') ? { buffOverrides: { disabledEffectIds: [items.find(item => item.effect.id.endsWith('fixed')).effect.id] } } : {}) })) }],
     findSkill: () => skill })
   const context = buildOptimalEvalContext({ isMb: false, teamSlots, agents, wengines: [], bangboo: dummyBangboo(), bangbooRefine: 1,

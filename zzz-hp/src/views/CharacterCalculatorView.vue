@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { calculatorLease, damageRoute, showWorkspaceNotice } from '@/utils/calculatorWorkspaceLock'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
@@ -121,15 +122,29 @@ watch(activePage, () => {
   mobileNavOpen.value = false
 })
 
-// 首次进入损伤页时由可见父层触发个人存档检查，不把迁移提示藏进等待挂载的子组件。
-watch(
-  activePage,
-  (page) => {
-    if (page === 'damage') void calculatorBuffStore.initializeLocalArchive()
-  },
-  { immediate: true },
-)
+const visitingWorkspace = computed(() => route.name === damageRoute)
+const workspaceMounted = ref(false)
+let disposed = false
+let opening: Promise<void> | undefined
+async function openWorkspace() {
+  if (disposed || !calculatorLease.owned.value || workspaceMounted.value) return
+  try {
+    await calculatorBuffStore.ensureLoaded()
+    if (disposed || !visitingWorkspace.value) return
+    await calculatorBuffStore.initializeLocalArchive(localArchiveStatus.value === 'failed')
+  } catch {
+    // 公共资料的错误由页面显示。
+  } finally {
+    if (!disposed && visitingWorkspace.value && loaded.value && localArchiveReady.value && calculatorLease.owned.value) {
+      workspaceMounted.value = true
+    } else await calculatorLease.release()
+  }
+}
 
+watch(visitingWorkspace, (visiting, previous) => {
+  if (visiting && !workspaceMounted.value) opening = openWorkspace()
+  else if (previous) damageCalcPageRef.value?.notifyWorkspaceLeave()
+}, { immediate: true })
 
 const downloadingOriginalArchive = ref(false)
 const originalArchiveError = ref('')
@@ -147,9 +162,14 @@ async function requestOriginalArchive() {
   }
 }
 
-function requestLocalArchiveRetry() {
+async function requestLocalArchiveRetry() {
   originalArchiveError.value = ''
-  void calculatorBuffStore.retryLocalArchive()
+  if (await calculatorLease.acquire() !== 'owned') {
+    showWorkspaceNotice('无法独占计算器，请关闭其他计算页后重试。')
+    return
+  }
+  if (disposed || !visitingWorkspace.value) return calculatorLease.release()
+  opening = openWorkspace()
 }
 
 watch(mobileNavOpen, (open) => {
@@ -158,6 +178,8 @@ watch(mobileNavOpen, (open) => {
 })
 
 onUnmounted(() => {
+  disposed = true
+  if (!workspaceMounted.value) void opening?.then(() => calculatorLease.release())
   document.body.style.overflow = ''
 })
 
@@ -402,7 +424,7 @@ const filteredDriveDiscDocs = computed(() =>
       :class="{ 'content--flush-top': activePage === 'damage' && loaded && !error && localArchiveReady }"
     >
       <section
-        v-if="localArchiveStatus !== 'ready' && localArchiveStatus !== 'waiting'"
+        v-if="visitingWorkspace && localArchiveStatus !== 'ready' && localArchiveStatus !== 'waiting'"
         class="local-archive-status"
         aria-live="polite"
       >
@@ -429,7 +451,7 @@ const filteredDriveDiscDocs = computed(() =>
         {{ localArchiveConflict }}。这些编号已停用，引用它们的流程伤害不完整。请导出方案备份，核对并修正冲突编号及引用。
       </p>
       <LegacyArchiveNotice
-        v-if="localArchiveReady && localArchiveNotice"
+        v-if="localArchiveReady && calculatorLease.owned.value && localArchiveNotice"
         v-show="activePage === 'damage'"
         class="load-hint"
         :notice="localArchiveNotice"
@@ -438,9 +460,8 @@ const filteredDriveDiscDocs = computed(() =>
       />
       <p v-if="error" class="load-error">{{ error }}</p>
       <p v-else-if="loading || !loaded" class="load-hint">正在从数据库加载计算器数据...</p>
-      <template v-else>
       <DamageCalcPage
-        v-if="localArchiveReady"
+        v-if="workspaceMounted && calculatorLease.owned.value"
         v-show="activePage === 'damage'"
         ref="damageCalcPageRef"
         :arcade="arcade"
@@ -448,6 +469,7 @@ const filteredDriveDiscDocs = computed(() =>
         @classic="toggleLayout"
       />
 
+      <template v-if="loaded && !loading && !error">
       <article v-if="activePage === 'role-buff'" class="card">
         <h2>角色增益详细</h2>
         <p class="helper-text">点击头像查看该角色“面板外增益”明细（对自己 / 对队友）。</p>

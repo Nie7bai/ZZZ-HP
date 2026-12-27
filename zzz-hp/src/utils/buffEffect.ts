@@ -18,6 +18,7 @@ import type {
   ConvertFromKey,
   CustomBuffStatKey,
   SkillCalcContext,
+  SkillSource,
 } from '@/types/calculator'
 import { findRetiredSkillField, normalizeSkillTargets, skillTypesSatisfy } from '@shared/skillTargets.js'
 import { BUFF_APPLY_TARGET_LABELS, CONVERT_FROM_OPTIONS } from '@/types/calculator'
@@ -195,6 +196,7 @@ export function createEmptyBuffEffect(
             ),
     skillTargets: overrides.skillTargets != null || skillTargetsPendingReview ? skillTargets : undefined,
     skillTargetsPendingReview: skillTargetsPendingReview ? true : undefined,
+    pendingCustomSkillRefs: skillTargetsPendingReview ? overrides.pendingCustomSkillRefs : undefined,
     elementFilter: overrides.elementFilter ?? 'all',
     kind: overrides.kind ?? 'fixed',
     stat,
@@ -225,6 +227,7 @@ export function setEffectSkillTargets(effect: BuffEffect, targets: BuffSkillTarg
   if (targets.length > 0 && normalized.length === 0) return
   effect.skillTargets = normalized
   effect.skillTargetsPendingReview = undefined
+  delete effect.pendingCustomSkillRefs
 }
 
 /** 旧扁平 mods → fixed effects */
@@ -588,12 +591,18 @@ export function effectTargetsSkill(
   if (ctx.generic) return false
   const targets = getEffectSkillTargets(effect)
   if (!targets.length) return false
-  return targets.some((target) => skillTargetMatchesContext(target, ctx))
+  return targets.some((target) => skillTargetMatchesContext(target, ctx, effect.extraGain === true))
 }
 
-function skillTargetMatchesContext(target: BuffSkillTarget, ctx: SkillCalcContext): boolean {
-  if (target.kind === 'skill') return ctx.skillId === target.skillId
-  return skillTypesSatisfy(ctx.skillTypes, target.skillType)
+export function specificSkillTargetSource(target: Extract<BuffSkillTarget, { kind: 'skill' }>, isExtraGain: boolean) {
+  if (target.skillSource === 'custom') return isExtraGain ? 'custom' : null
+  return 'preset'
+}
+
+function skillTargetMatchesContext(target: BuffSkillTarget, ctx: SkillCalcContext, isExtraGain: boolean): boolean {
+  if (target.kind === 'skillType') return skillTypesSatisfy(ctx.skillTypes, target.skillType)
+  if (target.skillId !== ctx.skillId) return false
+  return ctx.skillSource != null && specificSkillTargetSource(target, isExtraGain) === ctx.skillSource
 }
 
 export function effectMatchesElement(effect: BuffEffect, element?: string): boolean {
@@ -1034,6 +1043,7 @@ export function normalizeBuffEffect(value: unknown, blockNote = ''): BuffEffect 
       ? (entry.skillTargets as BuffSkillTarget[])
       : undefined,
     skillTargetsPendingReview: entry.skillTargetsPendingReview === true ? true : undefined,
+    pendingCustomSkillRefs: Array.isArray(entry.pendingCustomSkillRefs) ? entry.pendingCustomSkillRefs : undefined,
     elementFilter: normalizeElementFilter(entry.elementFilter),
     kind,
     stat: normalizeStat(entry.stat),
@@ -1279,22 +1289,23 @@ export function convertSummaryLabel(convert: BuffEffectConvert | null | undefine
  * 招式名查询：角色增益行里的「指定招式」标签用它显示真实招式名。
  * 由招式库加载后注入（见 `registerSkillNameLookup`）；未注入时保持旧标签。
  */
-let skillNameLookup: ((skillId: string) => string | undefined) | null = null
+type SkillNameLookup = (skillId: string, source: SkillSource) => string | undefined
+let skillNameLookup: SkillNameLookup | null = null
 
 export function registerSkillNameLookup(
-  lookup: ((skillId: string) => string | undefined) | null,
+  lookup: SkillNameLookup | null,
 ): void {
   skillNameLookup = lookup
 }
 
-export function skillNameOf(skillId: string | null | undefined): string | undefined {
+export function skillNameOf(skillId: string | null | undefined, source: SkillSource = 'preset'): string | undefined {
   if (!skillId) return undefined
-  const name = skillNameLookup?.(skillId)?.trim()
+  const name = skillNameLookup?.(skillId, source)?.trim()
   return name || undefined
 }
 
 export function formatSkillTargetBracket(target: BuffSkillTarget): string {
-  if (target.kind === 'skill') return `[${skillNameOf(target.skillId) ?? '指定招式'}]`
+  if (target.kind === 'skill') return `[${skillNameOf(target.skillId, target.skillSource) ?? '指定招式'}]`
   const typeLabel = SKILL_TYPE_OPTIONS.find((item) => item.id === target.skillType)?.label
   return `[${typeLabel ?? '招式类型'}]`
 }

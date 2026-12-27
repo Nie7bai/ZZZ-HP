@@ -25,6 +25,7 @@ console.log('=== 7. 新目标：指定招式 ID / 类型条件 / 并集 ===')
 const ctxA = {
   damageKind: 'direct',
   skillId: 'skill-a',
+  skillSource: 'preset',
   skillTypes: ['basic'],
 }
 const ctxB = { ...ctxA, skillId: 'skill-b' }
@@ -36,6 +37,7 @@ const genericCtx = {
   generic: true,
 }
 const byIdA = normalizeBuffEffect(skillEffect([{ kind: 'skill', skillId: 'skill-a' }]))
+check('事件缺少招式来源时不能冒充官方', effectMatchesContext(byIdA, {...ctxA, skillSource:undefined}), false)
 check('指定招式 A 命中 A', effectMatchesContext(byIdA, ctxA), true)
 check('指定招式 A 不命中同型同名 B', effectMatchesContext(byIdA, ctxB), false)
 check('指定招式 A 在缺少 skillId 时不命中', effectMatchesContext(byIdA, coordBasicCtx), false)
@@ -115,7 +117,7 @@ check('设置有效目标后只生效于指定 ID', effectMatchesContext(blocked
 check('后端只输出新版目标', JSON.stringify(normalizeEffectList([skillEffect(unknownIdTargets)])[0]?.skillTargets), JSON.stringify(unknownIdTargets))
 
 const release = JSON.parse(readFileSync(new URL('../../zzz-hp-backend/scripts/data/zzz-hp-calculator-buffs.json', import.meta.url), 'utf8'))
-const bySkill = (id) => ({ damageKind: 'direct', skillId: id, skillTypes: release.skills.find((skill) => skill.id === id)?.skillTypes ?? [] })
+const bySkill = (id) => ({ damageKind: 'direct', skillId: id, skillSource: 'preset', skillTypes: release.skills.find((skill) => skill.id === id)?.skillTypes ?? [] })
 const burnice = 'sk-burnice-anomalyRelease-mv0mcu8o'
 const kafka = 'sk-avatar_female_size03_kafka_en-disorder-mwxaoeri'
 const releaseEffect = (agentId, rank, id) => {
@@ -181,7 +183,7 @@ console.log('')
 console.log('=== 同名招式、技能组和行级禁用走真实事件入口 ===')
 const source = { id:'a', name:'同名招式', agentId:'owner', source:'custom', damageType:'normal',
   skillTypes:['basic'], multiplierMode:'event', baseMult:0 }
-const row = (id,preparedId, buffOverrides) => ({id,preparedId, ownerAgentId:'owner',count:1,staggerPhase:'stagger',critMode:'expected',buffOverrides})
+const row = (id,preparedId, buffOverrides) => ({id,skillId: preparedId === 'pa' ? 'a' : 'b', skillSource: 'custom', ownerAgentId:'owner',count:1,staggerPhase:'stagger',critMode:'expected',buffOverrides})
 function hits(fixture, skills, prepared, flow) {
   const byId=new Map(skills.map(skill=>[skill.id,skill]))
   const result = resolveFlow({
@@ -194,10 +196,15 @@ function hits(fixture, skills, prepared, flow) {
 function runtime(fixture, resolved) {
   return createBuffCalculationRuntime(eventRuntimeInput(fixture,{contextInput:{ hits:resolved }}))
 }
-const cases=[]
-for(const mode of ['ordinary','extra-slot','extra-team','environment']){
+for (const replacement of [null, source]) {
+  const missing = resolveFlow({ teamSlots:[{agentId:'owner'}], slots:[{flow:[{...row('lost','pa'),skillSource:'preset'}]}],
+    findSkill:()=>replacement })
+  assert.equal(missing.hits.length,0)
+  assert.match(missing.referenceProblem, replacement ? /来源冲突/ : /缺少可用招式/)
+}
+function checkTarget(mode, origin, target, expected) {
   const effect=createEmptyBuffEffect({id:'test-by-id',kind:'fixed',stat:'dmgBonus',value:30,applyTarget:'team',enabledDefault:true,
-    skillTargets:[{kind:'skill',skillId:source.id}]})
+    skillTargets:[target]})
   const environment = mode === 'environment'
   const f = eventFixture({ mode: environment ? 'ordinary' : mode, damageType: 'normal', effects: environment ? [] : [effect] })
   if (environment) {
@@ -213,11 +220,11 @@ for(const mode of ['ordinary','extra-slot','extra-team','environment']){
     f.context.slotBuffSelections = selection
     f.context.panelContext.slotBuffSelections = selection
   }
-  const a=source,b={...source,id:'b'}
+  const a={...source,source:origin},b={...a,id:'b'}
   const prepared=[{id:'pa',skillSource: 'custom', skillId:a.id},{id:'pb',skillSource: 'custom', skillId:b.id}]
   const flow=[row('a1','pa'),row('b1','pb'),row('a2','pa',{disabledEffectIds:[item.effect.id]}),
     {...row('g1','pa'),editorGroupId:'g'}, {...row('g2','pb'),editorGroupId:'g'}]
-  const resolved=hits(f,[a,b],prepared,flow)
+  const resolved=hits(f,[a,b],prepared.map(p=>({...p,skillSource:origin})),flow.map(x=>({...x,skillSource:origin})))
   assert.equal(resolved.length,5)
   const r=runtime(f,resolved)
   const detail=resolved.map(hit=>r.getHitDetail(hit)?.evaluation.finalPanel.dmgBonus)
@@ -227,10 +234,23 @@ for(const mode of ['ordinary','extra-slot','extra-team','environment']){
     assert.equal(r.getHitNumbers(hit)?.perHit,r.getHitDetail(hit)?.evaluation.perHit)
   }
   assert.equal(r.getGlobalPanelStages(0).finalBreakdown.finalPanel.dmgBonus,0)
-  console.log(JSON.stringify({mode,detail,trial}))
-  cases.push({detail,trial})
+  check([mode,origin,target.skillSource ?? target.kind].join('/'), JSON.stringify([detail,trial]), JSON.stringify([expected,expected]))
 }
-for (const result of cases) assert.deepEqual(result, { detail: [30, 0, 0, 30, 0], trial: [30, 0, 0, 30, 0] })
+const onlyA = [30,0,0,30,0]
+const neither = [0,0,0,0,0]
+for (const mode of ['ordinary','extra-slot','extra-team','environment']) {
+  const extra = mode.startsWith('extra')
+  const official = {kind:'skill',skillId:source.id}
+  if (extra) official.skillSource = 'preset'
+  const custom = {kind:'skill',skillId:source.id,skillSource:'custom'}
+  checkTarget(mode,'preset',official,onlyA)
+  checkTarget(mode,'custom',official,neither)
+  checkTarget(mode,'preset',custom,neither)
+  checkTarget(mode,'custom',custom,extra ? onlyA : neither)
+  for (const origin of ['preset','custom']) {
+    checkTarget(mode,origin,{kind:'skillType',skillType:'basic'},[30,30,0,30,30])
+  }
+}
 
 console.log('=== 15. 招式倍率真实事件与热缓存 ===')
 {

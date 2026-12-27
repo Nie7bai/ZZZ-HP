@@ -18,10 +18,11 @@ try {
   const db = await requestResult(factory.open(legacy, 7))
   for (const key of keys) localStorage.setItem(key, '[]')
   localStorage.setItem('zzz-hp-calculator-theme', 'light')
-  const options = { storage, factory, readPresetSkills: async () => [] }
+  const options = { storage, factory }
   const { notice, legacySource } = await archive.checkCalculatorStorage(options)
   assert.match(notice, /不兼容/)
   const draft = {
+    customSkills: [{ id: 'keep', source: 'custom', name: '新版招式', damageType: 'normal', multiplierMode: 'fixed', baseMult: 100 }],
     savedAt: 180, teamSlots: [{ agentId: 'a', rank: 0, wengineId: 'w-a', wengineRefine: 1,
       twoPieceDriveDiscId: '', fourPieceDriveDiscId: '' }],
     activeSlot: 0, selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'optimal',
@@ -29,11 +30,9 @@ try {
   }
   await storage.saveWorkingDraftV4({ draft, expectedDraftRevision: 0 })
   await createCatalogSchemeV4({ storage, entry: { ...draft, name: '新版方案', folder: '', order: 0, id: '' } })
-  await storage.commitSchemeIdentityBatchV4({ customSkills: { put: [
-    { id: 'keep', name: '新版招式', damageType: 'normal', multiplierMode: 'fixed', baseMult: 100 },
-  ] } })
   const before = await storage.readFullSnapshot()
   assert.equal(Object.keys(before.store.schemes).length, 1)
+  assert.equal(Object.values(before.store.schemes)[0].customSkills[0].id, 'keep')
   const original = await archive.exportOriginalArchive(options)
   assert.equal((await archive.checkCalculatorStorage(options)).notice, notice)
   let cleared = 0

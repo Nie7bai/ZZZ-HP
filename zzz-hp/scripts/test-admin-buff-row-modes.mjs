@@ -179,7 +179,7 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
     const { loadVueSetupImports } = await import('./_vueSetupHarness.mjs')
     const { useCalculatorBuffStore } = await import('../src/stores/calculatorBuffs.ts')
     const { buildEffectRows } = await import('../src/utils/buffEffectRows.ts')
-    const { createEmptyBuffEffect, normalizeBuffEffect } = await import('../src/utils/buffEffect.ts')
+    const { createEmptyBuffEffect, normalizeBuffEffect, formatSkillTargetBracket } = await import('../src/utils/buffEffect.ts')
     const { createExtraBuffGain, normalizeExtraGains } = await import('../src/utils/extraBuffCalc.ts')
     const { normalizeSkillIntrinsicMultipliers } = await import('../../zzz-hp-backend/src/shared/skillDefinition.js')
     const document = dom.window.document
@@ -283,6 +283,11 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
       !scope.root.querySelector('.single-recipient') && !('singleRecipients' in scope.effect))
     check('编辑往返保留状态分组', normalizeBuffEffect(JSON.parse(JSON.stringify(scope.effect))).singleGroup === '月光')
     scope.close()
+    store.replaceWorkingSkills([{...a,id:'private-local',source:'custom'}])
+    await nextTick()
+    const missingOfficial = {kind:'skill',skillId:'private-local'}
+    check('官方目标缺失时摘要不能冒用自建招式名称', formatSkillTargetBracket(missingOfficial) === '[指定招式]')
+    check('自建目标摘要显示本方案名称', formatSkillTargetBracket({...missingOfficial,skillSource:'custom'}) === '[' + a.name + ']')
 
     for (const mode of ['catalog', 'extra']) {
       const initial = createEmptyBuffEffect({ id: 'from-old-pending', stat: 'dmgBonus', value: 20,
@@ -294,12 +299,25 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
       }
 
       initial.note = '只改备注'
-      const repairing = mount(mode, save(initial))
+      let repairing = mount(mode, save(initial))
       check(`${mode} 保存备注后仍显示待补`, repairing.root.querySelector('.target-warning')?.textContent === '招式目标待补')
       check(`${mode} 弹窗未打开时行内不留选择器`,
         repairing.root.querySelector('.buff-picker-modal') === null && repairing.root.querySelector('.skill-option') === null)
       await clickButton(repairing.root, '＋ 添加')
       await clickButton(dialog(repairing.root), '指定招式')
+      const local = await searchInDialog(repairing.root, 'private-local')
+      check(mode + ' 自建招式候选范围', local.length === (mode === 'extra' ? 1 : 0))
+      if (mode === 'extra') {
+        local[0].querySelector('input[type="checkbox"]').click()
+        await nextTick()
+        await clickButton(dialog(repairing.root), '添加条件')
+        const target = save(repairing.effect).skillTargets[0]
+        check('额外 Buff 自建目标保留来源', target.skillId === 'private-local' && target.skillSource === 'custom')
+        repairing.close()
+        repairing = mount(mode, save(initial))
+        await clickButton(repairing.root, '＋ 添加')
+        await clickButton(dialog(repairing.root), '指定招式')
+      }
       const candidates = await searchInDialog(repairing.root, a.id)
       check(`${mode} 搜 ID 区分同名招式`, candidates.length === 1 && candidates[0].textContent.includes(a.id))
       check(`${mode} 未勾选时不能提交`, dialog(repairing.root).querySelector('.primary')?.disabled === true)
