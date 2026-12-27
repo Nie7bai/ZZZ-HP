@@ -9,10 +9,3 @@ export interface SchemeSaveOutcome {
   /** 面向用户的结果说明；失败时说明实际原因 */
   message?: string
 }
-
-/** 覆盖时的版本冲突视图：保留同一次写入内容，提供重新读取与明确重试 */
-export interface SchemeSaveConflictView {
-  id: string
-  name: string
-  message: string
-}

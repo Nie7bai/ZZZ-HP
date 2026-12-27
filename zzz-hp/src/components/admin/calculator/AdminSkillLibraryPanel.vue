@@ -6,7 +6,7 @@ import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 import type { SkillParameters } from '@/types/calculator'
 import { parameterSignature } from '@shared/skillParameters.js'
 import { defaultDirectSkillType } from '@shared/skillDefinition.js'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import SkillIntrinsicMultipliersFields from '@/components/calculator/SkillIntrinsicMultipliersFields.vue'
 import { presetGroupIssue } from '@shared/presetSkillGroup.js'
@@ -44,15 +44,7 @@ import {
 } from '@shared/skillDefinition.js'
 
 const store = useCalculatorBuffStore()
-const { agents, presetSkills, presetSkillGroups, localArchiveStatus, localArchiveError } = storeToRefs(store)
-onMounted(() => {
-  // 管理端独立于计算页启动；自建目录尚未 ready 时接 P4A1 的统一初始化入口。
-  if (store.localArchiveStatus === 'waiting') void store.initializeLocalArchive()
-})
-
-async function retryLocalArchive() {
-  await store.retryLocalArchive()
-}
+const { agents, presetSkills, presetSkillGroups } = storeToRefs(store)
 
 const message = ref('')
 const error = ref('')
@@ -905,10 +897,6 @@ defineExpose({
         <button type="button" aria-label="提高预览等级" :disabled="previewLevel >= 16" @click="previewLevel++">＋</button>
       </div>
     </div>
-    <p v-if="localArchiveStatus === 'failed'" class="form-error" role="alert">
-      本机招式 / 技能组存档读取失败：{{ localArchiveError }}
-      <button type="button" class="secondary-btn" @click="retryLocalArchive">重试</button>
-    </p>
 
     <div v-if="libraryTab === 'skills'" class="admin-page-body skill-work" :class="{ comparing }">
       <aside v-show="!comparing" class="admin-sheet skill-catalog">
@@ -1145,7 +1133,6 @@ defineExpose({
           <span class="skill-feedback" role="status">
             <span v-if="error" class="warn" role="alert">{{ error }}</span>
             <span v-else-if="message">{{ message }}</span>
-            <span v-else-if="localArchiveStatus === 'checking'">正在读取本机招式存档…</span>
             <span v-else>{{ cloneDraftSource ? '克隆招式' : selectedId ? '编辑招式' : '新建招式' }}{{ dirty ? ' · 未保存' : '' }}</span>
           </span>
           <button type="button" class="danger-btn" :disabled="!selectedId || saving" @click="removeItem">删除</button>
@@ -1229,7 +1216,6 @@ defineExpose({
           <span class="skill-feedback" role="status">
             <span v-if="error" class="warn" role="alert">{{ error }}</span>
             <span v-else-if="message">{{ message }}</span>
-            <span v-else-if="localArchiveStatus === 'checking'">正在读取本机招式存档…</span>
             <span v-else>{{ selectedId ? '编辑技能组' : '新建技能组' }}{{ dirty ? ' · 未保存' : '' }}</span>
           </span>
           <button type="button" class="danger-btn" :disabled="!selectedId || saving" @click="removeItem">删除</button>

@@ -44,6 +44,7 @@ function entry({ name, folder = '', body = 'body', savedAt = 1000, order = 0 }) 
     selectedBangbooId: 'none',
     bangbooRefine: 1,
     panelCalcMode: 'optimal',
+    customSkills: [],
     panelState: { externalPanel: {}, enemyInput: { bossName: body } },
     slots: [fixtureSlot('f1')],
     folder,
@@ -55,6 +56,7 @@ function draft(loadedSchemeId, marker = 'draft') {
   return {
     savedAt: 1, loadedSchemeId, teamSlots: [], activeSlot: 0, selectedBangbooId: 'none',
     bangbooRefine: 1, panelCalcMode: 'optimal',
+    customSkills: [],
     panelState: { externalPanel: {}, enemyInput: { bossName: marker } },
     slots: [fixtureSlot(marker)],
   }
@@ -251,10 +253,10 @@ console.log('单元五：v4 方案身份写事务')
     schemeId,
     entry: entry({ name: '甲', folder: '/e', body: 'draft-conflict' }),
     expectedSchemeRevision: overwriteKeepsPosition.schemeRevision,
-    draft: draft(schemeId, 'draft-before'),
+    makeCurrent: true,
     expectedDraftRevision: draftBefore.revision + 5,
   }))
-  check('同一次附带草稿时核对草稿版本',
+  check('选中覆盖目标时核对草稿版本',
     draftMismatch instanceof StorageVersionConflictError
       && draftMismatch.conflicts.some((item) => item.scope === 'draft'),
     draftMismatch?.name ?? String(draftMismatch))
@@ -265,12 +267,12 @@ console.log('单元五：v4 方案身份写事务')
     schemeId,
     entry: entry({ name: '甲', folder: '/e', body: 'with-draft' }),
     expectedSchemeRevision: overwriteKeepsPosition.schemeRevision,
-    draft: draft(schemeId, 'draft-with-overwrite'),
+    makeCurrent: true,
     expectedDraftRevision: draftBefore.revision,
   })
-  check('正文与草稿在同一事务提交',
+  check('覆盖与草稿失效在同一事务提交',
     withDraft.draftRevision === draftBefore.revision + 1
-      && (await a.readWorkingDraft()).draft?.loadedSchemeId === schemeId)
+      && (await a.readWorkingDraft()).draft === null)
 
   await rawRun(raw, ['schemes', 'schemeList'], async (tx) => {
     tx.objectStore('schemes').delete(schemeId)
@@ -320,15 +322,14 @@ console.log('单元五：v4 方案身份写事务')
     firstDraft.loadedSchemeId === schemeId && firstDraft.sourceStatus === 'kept')
   check('草稿落盘推进 draftRevision', firstDraft.draftRevision === 1)
 
-  await rawRun(raw, ['meta', 'customSkills'], async (tx) => {
-    tx.objectStore('meta').put({ key: 'storeRevision', value: 500 })
-    tx.objectStore('meta').put({ key: 'customCatalogRevision', value: 900 })
-    tx.objectStore('customSkills').put({ id: 'skill-x', name: '无关自建招式' })
+  await a.createSchemeV4({
+    entry: { ...entry({ name: '其他方案' }), customSkills: [{ id: 'skill-x', source: 'custom', name: '无关招式', damageType: 'normal', agentId: 'a', skillTypes: ['basic'], baseMult: 100, multiplierMode: 'fixed' }] },
   })
+  const unrelatedRevision = (await a.readVersion()).storeRevision
   const afterUnrelated = await b.saveWorkingDraftV4({
     draft: draft(schemeId, 'auto-2'), expectedDraftRevision: 1,
   })
-  check('无关自建库与整库版本更新不阻断草稿',
+  check('其他方案写入自建招式不阻断草稿',
     afterUnrelated.draftRevision === 2 && afterUnrelated.sourceStatus === 'kept')
 
   const interleaved = await a.saveWorkingDraftV4({
@@ -349,9 +350,6 @@ console.log('单元五：v4 方案身份写事务')
     tx.objectStore('schemes').delete(schemeId)
     tx.objectStore('schemeList').delete(schemeId)
   })
-  check('草稿不受影响，但过期的招式目录不能保存方案',
-    /自建招式目录已变化/.test((await rejection(a.createSchemeV4({ entry: entry({ name: '旧目录', folder: '/d' }) }))).message))
-  withFixtureCatalog(a, undefined, (await a.readFullSnapshot()).customCatalogRevision)
   const replacement = await a.createSchemeV4({
     entry: entry({ name: '甲', folder: '/d', body: 'replacement' }),
     expectedFolderRevisions: [{ path: '/d', revision: (await a.readCatalogSnapshot()).folderRevisions['/d'] }],
@@ -368,7 +366,7 @@ console.log('单元五：v4 方案身份写事务')
   check('不误绑同位置新建方案',
     unlinkedRead.draft?.loadedSchemeId === '' && replacement.entry.id !== schemeId)
   check('解绑只推进草稿版本，不写整库版本',
-    unlinked.draftRevision === 4 && (await a.readVersion()).storeRevision === 501)
+    unlinked.draftRevision === 4 && (await a.readVersion()).storeRevision === unrelatedRevision + 1)
 
   const invalidSource = await a.saveWorkingDraftV4({
     draft: draft(schemeKey('/d', '甲'), 'path-source'), expectedDraftRevision: 4,

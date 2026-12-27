@@ -3,6 +3,7 @@
 ## 项目政策
 
 - [项目政策说明](./policies/index.md)：稳定的协作、发布、质量和安全规则。
+- [架构设计与验收规范](./policies/architecture.md)
 - [Git 协作与发布政策](./policies/git-workflow.md)：分支、提交、PR、合并和发版规则的唯一事实来源。
 
 ## Cursor Skills
@@ -83,7 +84,7 @@
 
 - [招式参数采集与保护](./guides/skill-parameters.md)
 
-- [方案库目录身份、并发操作和恢复](./specs/scheme-pack.md#目录身份与并发操作)
+- [方案库目录身份、版本校验和恢复](./specs/scheme-pack.md#目录身份与并发操作)
 
 - [旧存档兼容与取舍方针](./guides/saved-data-lifecycle.md) · 变更前评估哪些数据迁移、导出或重建。
 - [新建乘区与增益属性的开发规范](./guides/damage-zone-development.md)：乘区与属性的统一接入步骤和验收清单。

@@ -79,6 +79,11 @@ export function createDefaultSkillTalentLevels(
   }
 }
 
+export function isDefaultSkillTalentLevels(levels: SkillTalentLevels, rank: number) {
+  const defaultLevel = defaultSkillTalentLevelForRank(rank)
+  return SKILL_TALENT_LEVEL_KEYS.every(key => levels[key] === defaultLevel)
+}
+
 export function fillSkillTalentLevels(
   raw?: Partial<SkillTalentLevels> | null,
   rank: number | null | undefined = 0,

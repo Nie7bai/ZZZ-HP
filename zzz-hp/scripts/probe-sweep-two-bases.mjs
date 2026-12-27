@@ -14,6 +14,7 @@ import {
   clearAffixEvalCache,
 } from '../src/utils/optimalAffixAlloc.ts'
 import { BUFFS_JSON, artifactPath, resolveSchemePath } from './_paths.mjs'
+import { diagnosticSchemes, resolveDiagnosticScheme } from './_diagnosticScheme.mjs'
 
 const BUFFS = BUFFS_JSON
 /** 方案库参考配置：fixture 放开发目录 artifacts/profiles（见 dev-docs/workflow/scripts-conventions.md） */
@@ -33,12 +34,10 @@ const n = (v) => (Number.isFinite(v) ? v.toFixed(0) : String(v))
 
 const buffs = JSON.parse(fs.readFileSync(BUFFS, 'utf8'))
 const pack = JSON.parse(fs.readFileSync(schemeFile, 'utf8'))
-const skillById = new Map(
-  [...(buffs.skills ?? []), ...(pack.customSkills ?? [])].map((s) => [s.id, s]),
-)
 
-for (const scheme of Object.values(pack.schemes)) {
-  if (nameFilter && !String(scheme.name ?? '').includes(nameFilter)) continue
+for (const entry of diagnosticSchemes(pack)) {
+  if (nameFilter && !String(entry.name ?? '').includes(nameFilter)) continue
+  const { scheme, skillById } = resolveDiagnosticScheme(entry, buffs)
   const activeSlot = Number(scheme.activeSlot ?? 0)
   const mainSlot = scheme.teamSlots[activeSlot]
   const agents = buffs.agents

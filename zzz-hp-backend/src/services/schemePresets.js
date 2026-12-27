@@ -1,6 +1,5 @@
 import { currentSkillDefinitionsFromRows } from './skillLibraryService.js'
-import { collectSchemeRefs, definitionId } from '../shared/skillFlowArchive.js'
-import { schemePresetIndex } from '../shared/schemeValidation.js'
+import { collectCatalogSkillIds, definitionId } from '../shared/skillFlowArchive.js'
 
 export function parseMembers(raw) {
   try {
@@ -31,23 +30,16 @@ export async function readPresetSkills(db, ids, { lock = false } = {}) {
   return currentSkillDefinitionsFromRows(rows)
 }
 
-export async function readSchemePresets(db, packs, entries) {
-  function idsFor(field) {
-    const ids = field === 'customSkills' ? collectSchemeRefs(entries).skillIds : new Set()
-    for (const pack of packs) {
-      if (!Array.isArray(pack?.[field])) continue
-      for (const row of pack[field]) {
-        const id = definitionId(row?.id)
-        if (id) ids.add(id)
-        if (field === 'customSkills' && row?.clonedFromSkillId) ids.add(row.clonedFromSkillId)
-      }
+export async function readSchemePresets(db, packs, entries, options) {
+  const ids = collectCatalogSkillIds(entries)
+  for (const pack of packs) {
+    if (!Array.isArray(pack?.customSkills)) continue
+    for (const row of pack.customSkills) {
+      const id = definitionId(row?.id)
+      if (id) ids.add(id)
+      const source = definitionId(row?.clonedFromSkillId)
+      if (source) ids.add(source)
     }
-    return ids
   }
-  const skills = await readPresetSkills(db, idsFor('customSkills'))
-  const groupIds = idsFor('skillGroups')
-  const [groups] = groupIds.size ? await db.query(
-    'SELECT id, agent_id, name, note, members FROM calculator_skill_groups WHERE id IN (?)', [[...groupIds]],
-  ) : [[]]
-  return schemePresetIndex(skills, groups.map(skillGroupFromRow))
+  return { definitions: await readPresetSkills(db, ids, options) }
 }

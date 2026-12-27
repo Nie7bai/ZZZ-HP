@@ -10,6 +10,7 @@ const entry = {
   id: '', folder: '', name: 'Root', order: 0, savedAt: 10,
   teamSlots: [], activeSlot: 0, selectedBangbooId: 'none',
   bangbooRefine: 1, panelCalcMode: 'optimal',
+  customSkills: [],
   panelState: { externalPanel: {}, enemyInput: {} },
   slots: [{ flow: [] }],
 }
@@ -37,6 +38,7 @@ try {
 }
 const originalDraft = {
   ...entry, loadedSchemeId: made.entry.id, savedAt: 10,
+  customSkills: [],
   panelState: { externalPanel: {}, enemyInput: { bossName: 'original draft body' } },
 }
 const saved = await storage.saveWorkingDraftV4({ draft: originalDraft, expectedDraftRevision: 0 })

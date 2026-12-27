@@ -246,8 +246,8 @@ function toPhaseData(phase: ApiPhase): PhaseData {
   }
 }
 
-export async function fetchCrisisAssaultPhases(): Promise<PhaseData[]> {
-  const json = await fetchCrisisAssaultApi()
+export async function fetchCrisisAssaultPhases(signal?: AbortSignal): Promise<PhaseData[]> {
+  const json = await fetchCrisisAssaultApi(signal)
   return json.data.map(toPhaseData)
 }
 
@@ -541,8 +541,9 @@ export async function fetchBossChart(
   }))
 }
 
-async function fetchCrisisAssaultApi(): Promise<ApiResponse> {
+async function fetchCrisisAssaultApi(signal?: AbortSignal): Promise<ApiResponse> {
   const response = await fetch('/api/crisis-assault/phases', {
+    signal,
     headers: adminAuthHeaders(),
   })
   if (!response.ok) {

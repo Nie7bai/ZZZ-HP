@@ -5,7 +5,6 @@ import { JSDOM } from 'jsdom'
 import { loadVueSetupImports } from './_vueSetupHarness.mjs'
 import {
   CustomSkillValidationError,
-  normalizeCustomSkillBatchForWrite,
   parseCustomSkillList,
 } from '../src/utils/skillLibrary.ts'
 import { exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage } from '../src/utils/damageCalcHistory.ts'
@@ -500,10 +499,11 @@ await check('P2B 现行字段、克隆版本与显式决算 0 经导入导出往
     intrinsicMultipliers: { settlementDmgMult: 0 },
   }
   const result = (await io.load(JSON.stringify({
-    type: 'zzz-hp-schemes', version:7, schemes: {}, customSkills: [incoming],
+    type: 'zzz-hp-schemes', version:8, schemes: { 's:/A': { id:'s:/A',name:'A',savedAt:1,teamSlots:[],panelState:{}, slots:[],
+      customSkills: [{...incoming, source:'custom'}] } },
   }), 'merge'))
   assert.deepEqual(result.errors, [])
-  const [stored] = (await io.storage.readFullSnapshot()).customSkills
+  const [stored] = Object.values((await io.storage.readFullSnapshot()).store.schemes)[0].customSkills
   assert.deepEqual({
     mode: stored.multiplierMode,
     talentKey: stored.multiplierTalentLevelKey,
@@ -522,7 +522,7 @@ await check('P2B 现行字段、克隆版本与显式决算 0 经导入导出往
     settlement: { settlementDmgMult: 0 },
   })
   const exported = JSON.parse((await io.dump()))
-  const exportedSkill = exported.customSkills.find(skill => skill.id === 'p2b-clone')
+  const exportedSkill = Object.values(exported.schemes)[0].customSkills.find(skill => skill.id === 'p2b-clone')
   assert.equal(exportedSkill.multiplierCorrectionPercent, 25)
   assert.equal(exportedSkill.isPolarDisorder, false)
   assert.deepEqual(exportedSkill.intrinsicMultipliers, { settlementDmgMult: 0 })
@@ -558,13 +558,12 @@ await check('P2B 导入批次中的非对象记录按原位置报错', async () 
   )
 })
 
-await check('P2B 合并按定义重写同 ID 引用并保留字段', async () => {
+await check('P2B 方案独立保留同 ID 引用与各自修正', async () => {
   const io = packFixture()
   const currentSkill = fields => ({
     id: 'p2b-shared', name: '共享直伤', damageType: 'normal', multiplierMode: 'fixed',
     baseMult: 250, multiplierCorrectionPercent: 100, isPolarDisorder: false, ...fields,
   })
-  await io.storage.commitSchemeIdentityBatchV4({ customSkills: { put: normalizeCustomSkillBatchForWrite([currentSkill({}), currentSkill({ id: 'p2b-split', name: '待换号直伤' })]) } })
   const scheme = (name, skillId) => ({
     id: `s:${name}`, folder: '', name, order: 0, savedAt: 1,
     teamSlots: [{ id: 'slot-0', agentId: 'p2b-agent' }],
@@ -572,28 +571,18 @@ await check('P2B 合并按定义重写同 ID 引用并保留字段', async () =>
     slots: [{ flow: [{ id: `${name}-line`, skillId: skillId, skillSource: 'custom', count: 1 }] }],
   })
   const result = (await io.load(JSON.stringify({
-    type: 'zzz-hp-schemes', version:7,
-    schemes: {
-      's:同定义': scheme('同定义', 'p2b-shared'),
-      's:异定义': scheme('异定义', 'p2b-split'),
-    },
-    customSkills: [
-      currentSkill({}),
-      currentSkill({ id: 'p2b-split', name: '待换号直伤', multiplierCorrectionPercent: 25 }),
-    ],
+    type: 'zzz-hp-schemes', version:8,
+    schemes: Object.fromEntries(['同定义','异定义'].map((name,i) => ['s:/'+name, {
+      ...scheme(name,'p2b-shared'),customSkills:[currentSkill({source:'custom',multiplierCorrectionPercent:i ? 25 : 100})],
+    }])),
   }), 'merge'))
   assert.deepEqual(result.errors, [])
-  assert.equal(result.remappedSkills, 1, '异修正极性等不同定义按现行规则换号')
-  const stored = (await io.storage.readFullSnapshot()).store
-  const schemes = Object.values(stored.schemes)
-  const sameIds = collectSkillIds(schemes.find(entry => entry.name === '同定义'))
-  const splitIds = collectSkillIds(schemes.find(entry => entry.name === '异定义'))
-  assert.ok(sameIds.includes('p2b-shared'), '同 ID 同定义不换号')
-  const splitRef = splitIds.find(id => id !== 'p2b-split')
-  assert.ok(splitRef, '异定义引用被重写到新 ID')
-  const skills = (await io.storage.readFullSnapshot()).customSkills
-  assert.equal(skills.filter(skill => skill.id === 'p2b-shared').length, 1)
-  assert.ok(skills.some(skill => skill.id === splitRef && skill.multiplierCorrectionPercent === 25))
+  const schemes = Object.values((await io.storage.readFullSnapshot()).store.schemes)
+  assert.equal(schemes.length,2)
+  for (const e of schemes) {
+    assert.deepEqual(collectSkillIds(e), ['p2b-shared'])
+    assert.equal(e.customSkills[0].multiplierCorrectionPercent,e.name === '异定义' ? 25 : 100)
+  }
 })
 
 await check('K10 源修改后同一运行时热缓存只更新持续跟随事件', async () => {

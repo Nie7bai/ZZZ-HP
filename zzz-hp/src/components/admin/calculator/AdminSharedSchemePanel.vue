@@ -2,13 +2,13 @@
 import AdminPageHeading from './AdminPageHeading.vue'
 import AdminWorkDialog from './AdminWorkDialog.vue'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
-import { computed, onActivated, onDeactivated, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AdminConfirmDialog from '@/components/admin/AdminConfirmDialog.vue'
 import {
   deleteSharedScheme,
   fetchAdminSharedSchemes,
-  fetchSharedSchemeRecovery, fetchOriginalSharedSchemes,
+  fetchSharedSchemeRecovery, fetchOriginalSharedSchemes, upgradeV7SharedSchemes, type SharedSchemeOriginals,
   importSharedSchemesFile,
   updateSharedScheme,
   type SharedSchemeDoc,
@@ -201,20 +201,43 @@ async function performUpload() {
 }
 
 const originalMessage = ref('')
-async function downloadOriginals() {
+const originals = shallowRef<SharedSchemeOriginals | null>(null)
+async function previewOriginals() {
+  busy.value = true
   try {
-    const originals = await fetchOriginalSharedSchemes()
-    if (!Object.values(originals.tables).some(rows => rows.length)) {
-      originalMessage.value = '没有可取回的旧共用记录。'
-      return
-    }
-    originalMessage.value = originals.reason
-    const link = document.createElement('a')
-    link.href = URL.createObjectURL(new Blob([JSON.stringify(originals)], {type:'application/json'}))
-    link.download = 'zzz-hp-shared-originals-' + Date.now() + '.json'
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
-  } catch (err) { originalMessage.value = '无法取回旧共用方案：' + String(err) }
+    originals.value = await fetchOriginalSharedSchemes()
+    originalMessage.value = Object.values(originals.value.tables).some(rows => rows.length)
+      ? originals.value.reason : '没有可取回的旧共用记录。'
+  } catch (err) {
+    if (!handleAuthError(err)) originalMessage.value = '无法取回旧共用方案。' + String(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function upgradeOriginals() {
+  const source = originals.value
+  if (!source?.revision || busy.value) return
+  busy.value = true
+  try {
+    const result = await upgradeV7SharedSchemes(source.revision)
+    originals.value = { ...source, archived: true, revision: '', preview: result }
+    originalMessage.value = `已升级 ${result.imported} 份共用方案，${result.rejected.length} 份待处理，${result.recoveryCount} 条已留档。可随时取回升级时的原件。`
+    await load()
+  } catch (err) {
+    if (handleAuthError(err)) originals.value = null
+    else originalMessage.value = '升级失败，旧库保留。请关闭并重新预览。' + String(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+function downloadHistory(data: unknown, label: string) {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }))
+  link.download = `zzz-hp-shared-${label}-${Date.now()}.json`
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 
 async function downloadRecovery(item: SharedSchemeRecoverySummary) {
@@ -277,14 +300,31 @@ onActivated(() => {
     <AdminPageHeading title="共用方案" icon="folder"
       description="导入方案库导出的 JSON，发布为所有用户可见的只读预设。用户使用后会复制到本机，修改副本不影响这里。">
       <template #actions>
-        <button class="secondary-btn" type="button" @click="downloadOriginals">取回旧版原件</button>
+        <button class="secondary-btn" type="button" :disabled="busy || loading" @click="previewOriginals">旧版原件与升级</button>
         <button v-if="quarantined.length" class="secondary-btn" type="button" @click="recoveryOpen = true">
           隔离记录 {{ quarantined.length }}
         </button>
         <span class="shared-total">共 {{ schemes.length }} 个方案</span>
       </template>
     </AdminPageHeading>
-    <p role="status">{{ originalMessage || '旧共用方案不兼容，请取回原件后按新版规范自行重建。' }}</p>
+    <p>发布会公开方案内全部自建招式及备注，包括未使用的招式。请先核对并移除不打算公开的内容。请在本机保存含隔离资料的原文件。</p>
+    <p v-if="originalMessage && !originals" role="status">{{ originalMessage }}</p>
+    <AdminWorkDialog v-if="originals" :title="originals.archived ? '升级时的固定备份' : '共用方案升级预览'" :busy="busy" @close="originals = null">
+      <div class="shared-recovery">
+        <p role="status">{{ originalMessage }}</p>
+        <p>来源 v7 · 方案 {{ originals.tables.calculator_shared_scheme_v7?.length ?? 0 }} 份 · 恢复记录 {{ originals.tables.calculator_shared_scheme_v7_recovery?.length ?? 0 }} 条</p>
+        <p>目标 v8 · {{ originals.archived ? '已升级' : '可转换' }} {{ originals.preview.imported }} 份 · 待处理 {{ originals.preview.rejected.length }} 份 · 仅留档 {{ originals.preview.recoveryCount }} 条 · 未归属资料 {{ originals.preview.unassigned.length }} 条</p>
+        <p v-if="originals.preview.conflict">{{ originals.preview.conflict }}</p>
+        <ul>
+          <li v-for="item in originals.preview.rejected" :key="item.oldId">{{ item.name }}（{{ item.oldId }}）{{ item.reason }}</li>
+          <li v-for="(notice, index) in originals.preview.notices" :key="index">{{ notice }}</li>
+        </ul>
+        <button type="button" class="secondary-btn" @click="downloadHistory(originals, 'originals')">下载原件及分配清单</button>
+        <button v-if="originals.preview.unassigned.length" type="button" class="secondary-btn" @click="downloadHistory(originals.preview.unassigned, 'unassigned')">下载未归属资料</button>
+        <p v-if="originals.revision">请关闭旧版写入页面。确认后保留启用状态和排序，原来启用的可用方案将公开。</p>
+        <button v-if="originals.revision" class="primary-btn" type="button" :disabled="busy || loading" @click="upgradeOriginals">确认升级到空库</button>
+      </div>
+    </AdminWorkDialog>
     <div class="admin-tools import-bar">
       <label class="field">
         <span class="field-label">导入方式</span>

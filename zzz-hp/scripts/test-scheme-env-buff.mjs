@@ -78,7 +78,4 @@ const saveEntry = /async function saveHistoryEntry\([\s\S]*?\n}\r?\n/.exec(page)
 const overwriteEntry = /async function overwriteHistoryEntry\([\s\S]*?\n}\r?\n/.exec(page)?.[0]
 assert.ok(entryCapture?.includes('...captureSchemeEnvironmentState(),') &&
   saveEntry?.includes('captureSchemeEntry(') && overwriteEntry?.includes('captureSchemeEntry('))
-assert.match(page, /applySchemeEnvironmentBuffChecks\(\s*multiSlotBuffSelection,\s*entry\.envBuffChecks,\s*activeEnvironmentBuffs\.value/)
-assert.ok(page.includes('const envModeCatalogLoaded =') && page.includes('envModeCatalogLoaded &&') &&
-  page.includes('!envPhaseOptions.value.some((option) => option.id === entry.envBuffPhaseId)'))
-assert.ok(page.includes('if (envSchemeNotice.value) return envSchemeNotice.value'))
+// 目录延迟、缺失提示、重开和改回原值由 test-workspace-draft-recovery.mjs 直接挂载页面验证。

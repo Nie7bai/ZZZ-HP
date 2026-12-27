@@ -4,6 +4,7 @@ import { isElementalPairBonus, projectDiscElement } from './discElementBonus'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import { toRaw } from 'vue'
 import {
+  fillSkillTalentLevels,
   isSkillConvertFromKey,
   type SkillTalentLevels,
 } from '@/utils/skillTalentLevels'
@@ -342,6 +343,24 @@ export function resolvePanelBuffSelectionForSlot(ctx: PanelCalcContext, slotInde
   return resolveLoadoutSelection(ctx, slotIndex, items)
 }
 
+function dropEmptySlotSelection(multi: MultiSlotBuffSelection, slotIndex: number) {
+  const slot = multi.bySlot[slotIndex]
+  if (slot && !Object.keys(slot.enabledIds).length && !Object.keys(slot.stacksByEffectId).length &&
+      !Object.keys(slot.manualTouchedIds ?? {}).length && !Object.keys(slot.singleRecipients ?? {}).length) {
+    delete multi.bySlot[slotIndex]
+  }
+}
+
+/** 场地效果缺省关闭。自动关闭与从未开启等价，手动关停、指定受益者和零层均须保留。 */
+export function compactEnvironmentSelections(multi: MultiSlotBuffSelection) {
+  for (const store of [multi.team, ...Object.values(multi.bySlot)]) {
+    for (const [id, enabled] of Object.entries(store.enabledIds)) {
+      if (!enabled && !store.manualTouchedIds?.[id] && isEnvironmentBuffSourceKey(id)) delete store.enabledIds[id]
+    }
+  }
+  for (const key of Object.keys(multi.bySlot)) dropEmptySlotSelection(multi, Number(key))
+}
+
 export function setBuffEffectEnabled(
   multi: MultiSlotBuffSelection,
   slotIndex: number,
@@ -350,6 +369,14 @@ export function setBuffEffectEnabled(
   enabled: boolean,
   options?: { manual?: boolean },
 ): void {
+  if (options?.manual === false && !enabled && isEnvironmentBuffSourceKey(effectId)) {
+    const store = buffStoreForEffect(multi, slotIndex, applyTarget)
+    if (!store) return
+    delete store.enabledIds[effectId]
+    delete store.manualTouchedIds?.[effectId]
+    if (!usesSharedSelection(applyTarget)) dropEmptySlotSelection(multi, slotIndex)
+    return
+  }
   const store = ensureBuffStoreForEffect(multi, slotIndex, applyTarget)
   store.enabledIds = { ...store.enabledIds, [effectId]: enabled }
   if (options?.manual === false) {
@@ -383,6 +410,20 @@ export function resolveEnvironmentBlockItemEnabled(
 
 function environmentBlockKey(item: CollectedEffect): string {
   return JSON.stringify([item.sourceKey, item.blockId])
+}
+
+/** 场地缺省关闭。自动联动只写入实际变化，不能为未选效果新建槽位或覆盖手动选择。 */
+export function syncEnvironmentEffectEnabled(
+  multi: MultiSlotBuffSelection,
+  slotIndex: number,
+  effect: BuffEffect,
+  active: boolean,
+  teamSlots: Array<{ agentId?: string | null }>,
+) {
+  const enabled = active && (usesSharedSelection(effect.applyTarget) || !!teamSlots[slotIndex]?.agentId)
+  const store = buffStoreForEffect(multi, slotIndex, effect.applyTarget)
+  if (store?.manualTouchedIds?.[effect.id] || (store?.enabledIds[effect.id] ?? false) === enabled) return
+  setBuffEffectEnabled(multi, slotIndex, effect.id, effect.applyTarget, enabled, { manual: false })
 }
 
 /**
@@ -420,14 +461,15 @@ export function syncTeamProfessionAutoEnabled(
     if (item.effect.extraGain) continue
     const effect = item.effect
     if (!effect.teamProfession?.trim()) continue
-    const store = ensureBuffStoreForEffect(multi, item.providerSlot ?? slotIndex, effect.applyTarget)
-    if (store.manualTouchedIds?.[effect.id]) continue
+    const provider = item.providerSlot ?? slotIndex
     if (isEnvironmentBuffSourceKey(item.sourceKey)) {
-      if (!envBlockActive.has(environmentBlockKey(item))) {
-        store.enabledIds = { ...store.enabledIds, [effect.id]: false }
-        continue
+      if (envBlockActive.has(environmentBlockKey(item))) {
+        syncEnvironmentEffectEnabled(multi, provider, effect, resolveEnvironmentBlockItemEnabled(effect, teamSlots, agents), teamSlots)
       }
+      continue
     }
+    const store = ensureBuffStoreForEffect(multi, provider, effect.applyTarget)
+    if (store.manualTouchedIds?.[effect.id]) continue
     const on = resolveEnvironmentBlockItemEnabled(effect, teamSlots, agents)
     store.enabledIds = { ...store.enabledIds, [effect.id]: on }
   }
@@ -475,8 +517,9 @@ export function mergeDefaultBuffSelectionIntoMulti(
   defaults: BuffSelectionState,
 ): void {
   // 换回原装备时要能恢复手动选择，由当前目录决定哪些记录参与本次求值。
-  for (const { effect, providerSlot } of effects) {
-    if (effect.extraGain) continue
+  for (const { effect, providerSlot, sourceKey } of effects) {
+    // 场地的缺省开关与层数由求值时读取。保留用户在选择器中实际设置的值。
+    if (effect.extraGain || isEnvironmentBuffSourceKey(sourceKey)) continue
     const store = ensureBuffStoreForEffect(multi, providerSlot ?? slotIndex, effect.applyTarget)
     const id = effect.id
     if (id in defaults.enabledIds) store.enabledIds[id] ??= defaults.enabledIds[id]!
@@ -1390,12 +1433,16 @@ function resolveEffectParameterInputs(
     if (sourceKind === 'missing') panelSourceValues = zeroSourceValuesFor(conversions)
     if (sourceKind === 'bangboo') panelSourceValues = bangbooPanel(panelSourceValues)
   }
-  const agentId = sourceSlotIndex != null ? ctx.teamSlots[sourceSlotIndex]?.agentId : undefined
+  const source = sourceSlotIndex != null ? ctx.teamSlots[sourceSlotIndex] : undefined
+  const readsLevel = source?.agentId && conversions?.some(({ convert }) =>
+    convert && (isSkillConvertFromKey(convert.from) || convert.ratioLevelSource))
   return {
     stacksByEffectId: overlay?.stacksByEffectId ?? selection?.stacksByEffectId,
     attrValues: ctx.attrValues,
     panelSourceValues,
-    skillTalentLevels: agentId ? ctx.skillTalentLevelsByAgent?.[agentId] : undefined,
+    skillTalentLevels: readsLevel
+      ? fillSkillTalentLevels(ctx.skillTalentLevelsByAgent?.[source.agentId], source.rank)
+      : undefined,
   }
 }
 

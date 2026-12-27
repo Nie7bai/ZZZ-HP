@@ -76,19 +76,11 @@ try {
   await click('.scheme-confirm-cancel')
   assert.deepEqual(calls, [])
 
-  // 顶栏直存遇到冲突时，要能在库内继续重新读取和重试。
   library.closeModal()
-  const conflict = { id: 'current', name: '同名方案', message: '版本冲突' }
-  await view.setProps({
-    overwriteScheme: async () => {
-      await view.setProps({ saveConflict: conflict })
-      return { ok: false, message: conflict.message }
-    },
-  })
+  await view.setProps({ overwriteScheme: async () => ({ ok: false, message: '版本冲突' }) })
   await library.saveActiveScheme()
   await view.settle()
-  assert.match(document.querySelector('.scheme-conflict-banner').textContent, /重新读取.*重试保存/)
-  await view.setProps({ saveConflict: null })
+  assert.match(document.querySelector('.scheme-header-message').textContent, /版本冲突/)
   library.closeModal()
   await view.setProps({ activeEntryId: 'missing' })
   await library.saveActiveScheme()

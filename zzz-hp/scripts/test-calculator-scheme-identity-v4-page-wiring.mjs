@@ -20,12 +20,14 @@ function entry(name, folder = '', body = 'body') {
     teamSlots: [{ agentId: 'a', rank: 0, wengineId: 'w-a', wengineRefine: 1,
       twoPieceDriveDiscId: '', fourPieceDriveDiscId: '' }],
     activeSlot: 0, selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'optimal',
+    customSkills: [],
     panelState: { externalPanel: {}, enemyInput: { bossName: body } },
     slots: [fixtureSlot('f1')], folder, order: 0 }
 }
 function draft(loadedSchemeId, marker) {
   return { savedAt: 1, loadedSchemeId, teamSlots: [], activeSlot: 0, selectedBangbooId: 'none',
     bangbooRefine: 1, panelCalcMode: 'optimal',
+    customSkills: [],
     panelState: { externalPanel: {}, enemyInput: { bossName: marker } },
     slots: [fixtureSlot(marker)] }
 }
@@ -45,13 +47,12 @@ await a.readVersion(); await b.readVersion()
 check('v4 入口标记', typeof a.overwriteSchemeV4 === 'function' && !('saveScheme' in a))
 
 const created = await createCatalogSchemeV4({ storage: a, entry: entry('A'), makeCurrent: true,
-  draft: draft('', 'new-body'), expectedDraftRevision: 0 })
+  expectedDraftRevision: 0 })
 const idA = created.entry.id
 const restore1 = await a.readRestoreSnapshot()
 check('新建返回事务实际 UUID 而非 schemeKey', idA !== schemeKey('', 'A') && idA.length === 36, idA)
 check('新建同事务更新当前项', restore1.currentSchemeId === idA)
-check('新建同事务写入完整草稿并绑定新 ID', restore1.draft?.loadedSchemeId === idA
-  && restore1.draft?.panelState?.enemyInput?.bossName === 'new-body' && restore1.draftRevision === created.draftRevision)
+check('新建同事务作废草稿', restore1.draft === null && restore1.draftRevision === created.draftRevision)
 const dup = await rejection(createCatalogSchemeV4({ storage: b, entry: entry('A') }))
 check('同名新建拒绝且不转覆盖', dup instanceof CalculatorV4WriteRejectedError
   && dup.reason === 'location-conflict' && (await a.readCatalogSnapshot()).schemeList.length === 1)
@@ -71,23 +72,22 @@ const staleRoot = await rejection(relocateCatalogSchemeV4({ storage: a, schemeId
   expected: { basis: await a.readCatalogSnapshot(), schemeRevision: created.schemeRevision, sourceFolderRevision: 0, targetFolderRevision: 0 } }))
 check('根目录版本受保护，过期来源版本被拒绝', staleRoot instanceof StorageVersionConflictError)
 
-const draftForOverwrite = draft(idA, 'overwrite-body')
+const prior = await a.saveWorkingDraftV4({draft:draft(idA, 'before-overwrite'),expectedDraftRevision:created.draftRevision})
 const overwritten = await overwriteCatalogSchemeV4({ storage: b, schemeId: idA,
   entry: { ...entry('Moved', '/d', 'overwrite-body'), id: idA }, expectedSchemeRevision: created.schemeRevision,
-  makeCurrent: true, draft: draftForOverwrite, expectedDraftRevision: created.draftRevision })
+  makeCurrent: true, expectedDraftRevision: prior.draftRevision })
 const restore2 = await b.readRestoreSnapshot()
 check('覆盖按冻结 ID 保持另一页移动后的位置', overwritten.entry.folder === '/d'
   && overwritten.entry.name === 'Moved' && overwritten.entry.id === idA)
-check('覆盖同事务更新当前项与草稿', restore2.currentSchemeId === idA
-  && restore2.draft?.panelState?.enemyInput?.bossName === 'overwrite-body'
-  && restore2.draft?.loadedSchemeId === idA && restore2.draftRevision === overwritten.draftRevision)
+check('覆盖同事务更新当前项并作废草稿', restore2.currentSchemeId === idA
+  && restore2.scheme.panelState.enemyInput.bossName === 'overwrite-body'
+  && restore2.draft === null && restore2.draftRevision === overwritten.draftRevision)
 const oldBasis = created.schemeRevision
 const refreshedRevision = (await a.readCatalogSnapshot()).schemeRevisions[idA]
 const scopedConflict = await rejection(overwriteCatalogSchemeV4({
   storage: a, schemeId: idA, entry: entry('Moved', '/d', 'from-old-editor'),
   expectedEditingSourceRevision: oldBasis,
   expectedSchemeRevision: refreshedRevision,
-  draft: { ...draft(idA, 'from-old-editor'), loadedSchemeRevision: oldBasis },
   expectedDraftRevision: restore2.draftRevision,
   makeCurrent: true,
 }))
@@ -96,10 +96,10 @@ check('仅刷新目录不授权以旧编辑依据覆盖新版正文', scopedConf
   && scopedConflict.conflicts[0].actual === refreshedRevision)
 a.close()
 const reopenedEditor = await a.readRestoreSnapshot()
-check('拒绝后重开，保留对方正文和事务内草稿的真实来源版本',
+check('拒绝后重开，保留新正文与版本且无旧草稿',
   reopenedEditor.draftRevision === restore2.draftRevision
   && reopenedEditor.scheme.panelState.enemyInput.bossName === 'overwrite-body'
-  && reopenedEditor.draft.loadedSchemeRevision === overwritten.schemeRevision)
+  && reopenedEditor.draft === null && reopenedEditor.schemeRevision === overwritten.schemeRevision)
 const staleOverwrite = await rejection(overwriteCatalogSchemeV4({ storage: a, schemeId: idA,
   entry: entry('Moved', '/d', 'stale'), expectedSchemeRevision: created.schemeRevision }))
 check('正文版本过期覆盖被拒绝且不写', staleOverwrite instanceof StorageVersionConflictError
@@ -110,15 +110,14 @@ check('目标已删除可见且不重定向', missing instanceof CalculatorV4Wri
 
 const beforeSelect = await a.readRestoreSnapshot()
 const staleSelect = await rejection(selectCatalogSchemeV4({ storage: a, schemeId: null,
-  draft: draft('', 'should-not-write'), expectedDraftRevision: beforeSelect.draftRevision - 1 }))
+  expectedDraftRevision: beforeSelect.draftRevision - 1 }))
 check('当前项切换草稿版本过期时整体回滚', staleSelect instanceof StorageVersionConflictError
   && (await a.readRestoreSnapshot()).currentSchemeId === beforeSelect.currentSchemeId)
 const selected = await selectCatalogSchemeV4({ storage: a, schemeId: null,
-  draft: draft('', 'cleared'), expectedDraftRevision: beforeSelect.draftRevision })
+  expectedDraftRevision: beforeSelect.draftRevision })
 const restore3 = await a.readRestoreSnapshot()
 check('显式清空当前项与草稿同一事务', selected.currentSchemeId === null
-  && restore3.currentSchemeId === null && restore3.draft?.loadedSchemeId === ''
-  && restore3.draft?.panelState?.enemyInput?.bossName === 'cleared')
+  && restore3.currentSchemeId === null && restore3.draft === null && restore3.draftRevision > beforeSelect.draftRevision)
 
 await createCatalogSchemeV4({ storage: b, entry: entry('Other') })
 const unrelated = await saveCatalogDraftV4({ storage: a, draft: draft(idA, 'only-draft-rev'),
