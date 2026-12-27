@@ -20,6 +20,7 @@ import { flowDamageLabels, flowRowOptions, useFlowLayout } from '@/composables/u
 import { buildSkillFlowDamageAnalysis, sumHitDamagesForEntry } from '@/utils/skillFlowDamageAnalysis'
 import FlowPopover from './FlowPopover.vue'
 import SkillFlowDialog from './SkillFlowDialog.vue'
+import PresetFlowPreviewDialog from './PresetFlowPreviewDialog.vue'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import type {
   AgentBuffDoc,
@@ -1146,46 +1147,11 @@ const selectedPreset = computed(() => matchingPresets.value.find(group => group.
 const presetIssue = computed(() => selectedPreset.value
   ? presetGroupIssue(selectedPreset.value, buffStore.findSkill, currentAgentId.value, currentAgent.value?.element)
   : '')
-const PRESET_PREVIEW_ROW_LIMIT = 200
-const presetPreview = computed(() => {
+const presetPreviewOwnerAgentId = computed(() => selectedPreset.value?.agentId || currentAgentId.value)
+const presetPreviewOwnerName = computed(() => {
   const group = selectedPreset.value
-  if (!group) return null
-  const ownerAgentId = group.agentId || currentAgentId.value
-  const members = Array.isArray(group.members)
-    ? [...group.members].filter(member => member && typeof member === 'object')
-      .sort((left, right) => (Number(left.order) || 0) - (Number(right.order) || 0))
-    : []
-  let totalRows = 0
-  let invalidMembers = 0
-  const rows: Array<{ key: string; name: string; typeIcon: ReturnType<typeof flowTypeIcon>; invalid: boolean }> = []
-  for (const [memberIndex, member] of members.entries()) {
-    const skillId = typeof member.skillId === 'string' ? member.skillId : ''
-    const validCount = Number.isSafeInteger(member.count) && member.count > 0
-    const repeat = validCount ? member.count : 1
-    const skill = skillId ? buffStore.findSkill(skillId) : null
-    const invalid = !skill || !validCount || Boolean(skill.ownerGroupId) ||
-      (skill.source !== undefined && skill.source !== 'preset') ||
-      Boolean(skill.agentId && skill.agentId !== ownerAgentId)
-    if (invalid) invalidMembers += 1
-    totalRows += repeat
-    for (let index = 0; index < repeat && rows.length < PRESET_PREVIEW_ROW_LIMIT; index++) {
-      rows.push({
-        key: `${memberIndex}-${skillId}-${index}`,
-        name: skill?.name || skillId || '缺少招式编号',
-        typeIcon: flowTypeIcon(skill),
-        invalid,
-      })
-    }
-  }
-  return {
-    ownerName: group.agentId
-      ? (props.agents.find(agent => agent.id === group.agentId)?.name ?? group.agentId)
-      : (currentAgent.value?.name ?? '通用'),
-    totalRows,
-    invalidMembers,
-    rows,
-    truncated: totalRows > rows.length,
-  }
+  if (group?.agentId) return props.agents.find(agent => agent.id === group.agentId)?.name ?? group.agentId
+  return currentAgent.value?.name ?? '通用'
 })
 
 watch(() => selectedPreset.value?.id, () => {
@@ -3260,44 +3226,15 @@ function scrollToAppend(list: 'flow' | 'prep') {
               </div>
             </div>
     </SkillFlowDialog>
-    <SkillFlowDialog v-if="presetPreviewOpen && presetPreview" :arcade="!!workspace" label="预设招式组预览"
-      @close="presetPreviewOpen = false">
-      <div class="skill-detail-panel flow-preset-preview-panel"
-        :role="workspace ? undefined : 'dialog'" :aria-modal="workspace ? undefined : true" aria-label="预设招式组预览">
-        <header class="skill-detail-head">
-          <i v-if="workspace"><ArcadeIcon name="book" /></i>
-          <h3>预设预览 · {{ presetPreview.ownerName }}</h3>
-          <button type="button" class="close-btn" aria-label="关闭预设预览" @click="presetPreviewOpen = false">×</button>
-        </header>
-        <div class="skill-detail-body flow-preset-preview-body">
-          <p class="flow-preset-preview-summary">
-            共 {{ presetPreview.totalRows }} 行 · 仅展示，不参与计算
-            <span v-if="presetPreview.invalidMembers" class="flow-preset-preview-warn"> · {{ presetPreview.invalidMembers }} 个成员不可用</span>
-          </p>
-          <p v-if="presetIssue" class="flow-preset-preview-warn" role="alert">{{ presetIssue }}</p>
-          <ul class="flow-preset-preview-list">
-            <SkillFlowCard v-for="(row, index) in presetPreview.rows" :key="row.key"
-              :arcade="workspace ? 'flow' : undefined"
-              readonly
-              compact
-              :can-open="false"
-              :index="index + 1"
-              :name="row.name"
-              :type-icon="row.typeIcon"
-              :count="1"
-              :stagger="false"
-              :row-draggable="false"
-              :skip="row.invalid"
-              :skip-reason="row.invalid ? '招式缺失或不可用于当前角色' : undefined"
-              :name-tooltip-enabled="false"
-            />
-          </ul>
-          <p v-if="presetPreview.truncated" class="flow-preset-preview-more">
-            其余 {{ presetPreview.totalRows - presetPreview.rows.length }} 行未在预览中显示
-          </p>
-        </div>
-      </div>
-    </SkillFlowDialog>
+    <PresetFlowPreviewDialog v-if="presetPreviewOpen && selectedPreset"
+      :arcade="!!workspace"
+      :group="selectedPreset"
+      :owner-agent-id="presetPreviewOwnerAgentId"
+      :owner-name="presetPreviewOwnerName"
+      :issue="presetIssue"
+      :find-skill="buffStore.findSkill"
+      @close="presetPreviewOpen = false"
+    />
   </section>
 </template>
 
@@ -3915,16 +3852,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
 }
 .flow-presets option { color: CanvasText; background: Canvas }
 .flow-presets [role="alert"] { width: 100%; overflow-wrap: anywhere; color: #dd643b }
-.skill-detail-panel.flow-preset-preview-panel {
-  width: min(760px, calc(100vw - 2rem));
-  min-height: 0;
-  max-height: min(80vh, 680px);
-}
-.flow-preset-preview-body { gap: 8px; }
-.flow-preset-preview-summary { margin: 0; font-size: 12px; opacity: 0.85; }
-.flow-preset-preview-warn { color: #dd643b; opacity: 1; }
-.flow-preset-preview-list { list-style: none; margin: 0; padding: 0; }
-.flow-preset-preview-more { margin: 0; opacity: 0.75; }
+
 .flow-sequence-header { flex: none; min-width: 0 }
 .flow-group-toolbar {
   display: flex;

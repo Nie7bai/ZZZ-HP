@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { buildSkillDirectory } from '@shared/skillFlowArchive.js'
 import { createPresetFlowEntries } from '../src/utils/flowIds.ts'
+import { buildPresetFlowPreview } from '../src/utils/presetFlowPreview.ts'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 import { BUFFS_JSON } from './_paths.mjs'
 
@@ -39,4 +40,21 @@ for (const group of data.skillGroups) {
   }
   count += expected.length
 }
+const firstGroup = data.skillGroups[0]
+const expectedRows = [...firstGroup.members].sort((a, b) => a.order - b.order)
+  .flatMap(member => Array(member.count).fill(member.skillId))
+const preview = buildPresetFlowPreview(firstGroup, lookup, firstGroup.agentId)
+assert.equal(preview.totalRows, expectedRows.length)
+assert.deepEqual(preview.rows.map(row => row.skill.id), expectedRows)
+assert.equal(preview.invalidMembers, 0)
+assert.equal(preview.truncated, false)
+const limited = buildPresetFlowPreview(firstGroup, lookup, firstGroup.agentId, 1)
+assert.equal(limited.rows.length, 1)
+assert.equal(limited.truncated, expectedRows.length > 1)
+const invalidGroup = { ...firstGroup, members: [...firstGroup.members,
+  { skillId: 'missing-skill', order: 999, count: 2, includeInFlow: true }] }
+const invalidPreview = buildPresetFlowPreview(invalidGroup, lookup, firstGroup.agentId)
+assert.equal(invalidPreview.totalRows, expectedRows.length + 2)
+assert.equal(invalidPreview.invalidMembers, 1)
+assert.ok(invalidPreview.rows.slice(-2).every(row => row.invalid && row.name === 'missing-skill'))
 console.log('预设组与逐行手工出招、重复插入、解散一致', data.skillGroups.length, count)
