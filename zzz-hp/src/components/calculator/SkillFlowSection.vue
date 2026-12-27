@@ -1134,6 +1134,7 @@ const presetQuery = ref('')
 const selectedPresetId = ref('')
 const presetBusy = ref(false)
 const presetNotice = ref('')
+const presetPreviewOpen = ref(false)
 const agentPresets = computed(() => buffStore.presetSkillGroups.filter(group =>
   !group.agentId || group.agentId === currentAgentId.value))
 const matchingPresets = computed(() => {
@@ -1187,6 +1188,10 @@ const presetPreview = computed(() => {
   }
 })
 
+watch(() => selectedPreset.value?.id, () => {
+  presetPreviewOpen.value = false
+})
+
 let targetRevision = 0
 watch([activeSlotIndex, currentAgentId, () => props.flowGeneration, () => props.workspace?.flowId,
   () => props.workspace?.schemeId, () => props.flowSwitching, modalTab], () => {
@@ -1194,6 +1199,7 @@ watch([activeSlotIndex, currentAgentId, () => props.flowGeneration, () => props.
   selectedPresetId.value = ''
   presetQuery.value = ''
   presetNotice.value = ''
+  presetPreviewOpen.value = false
 }, { flush: 'sync' })
 
 async function insertPreset() {
@@ -2617,38 +2623,13 @@ function scrollToAppend(list: 'flow' | 'prep') {
                     <option v-for="group in matchingPresets" :key="group.id" :value="group.id">{{ group.name }}</option>
                   </select>
                   <span v-else>无匹配预设</span>
+                  <button type="button" class="mini-btn flow-preset-preview-btn"
+                    :disabled="!selectedPreset || presetBusy || flowSwitching"
+                    title="查看插入后的流程展示（仅展示，不参与计算）"
+                    @click="presetPreviewOpen = true">预览</button>
                   <button type="button" class="mini-btn flow-preset-insert"
                     :disabled="!selectedPreset || !!presetIssue || presetBusy || flowSwitching"
                     @click="insertPreset">{{ presetBusy ? '正在核对…' : '插入预设' }}</button>
-                  <div v-if="presetPreview" class="flow-preset-preview" :class="{ 'is-invalid': !!presetIssue }"
-                    role="status" aria-label="预设招式组预览">
-                    <div class="flow-preset-preview-head">
-                      <span>预设预览 · {{ presetPreview.ownerName }} · 展开 {{ presetPreview.totalRows }} 行</span>
-                      <span v-if="presetPreview.invalidMembers" class="flow-preset-preview-warn">
-                        {{ presetPreview.invalidMembers }} 个成员不可用
-                      </span>
-                    </div>
-                    <ul class="flow-preset-preview-list">
-                      <SkillFlowCard v-for="(row, index) in presetPreview.rows" :key="row.key"
-                        :arcade="workspace ? 'flow' : undefined"
-                        readonly
-                        compact
-                        :can-open="false"
-                        :index="index + 1"
-                        :name="row.name"
-                        :type-icon="row.typeIcon"
-                        :count="1"
-                        :stagger="false"
-                        :row-draggable="false"
-                        :skip="row.invalid"
-                        :skip-reason="row.invalid ? '招式缺失或不可用于当前角色' : undefined"
-                        :name-tooltip-enabled="false"
-                      />
-                    </ul>
-                    <p v-if="presetPreview.truncated" class="flow-preset-preview-more">
-                      其余 {{ presetPreview.totalRows - presetPreview.rows.length }} 行未在预览中显示
-                    </p>
-                  </div>
                   <span v-if="presetIssue" role="alert">{{ presetIssue }}</span>
                 </template>
                 <span v-if="presetNotice" role="alert">{{ presetNotice }}</span>
@@ -3279,6 +3260,44 @@ function scrollToAppend(list: 'flow' | 'prep') {
               </div>
             </div>
     </SkillFlowDialog>
+    <SkillFlowDialog v-if="presetPreviewOpen && presetPreview" :arcade="!!workspace" label="预设招式组预览"
+      @close="presetPreviewOpen = false">
+      <div class="skill-detail-panel flow-preset-preview-panel"
+        :role="workspace ? undefined : 'dialog'" :aria-modal="workspace ? undefined : true" aria-label="预设招式组预览">
+        <header class="skill-detail-head">
+          <i v-if="workspace"><ArcadeIcon name="book" /></i>
+          <h3>预设预览 · {{ presetPreview.ownerName }}</h3>
+          <button type="button" class="close-btn" aria-label="关闭预设预览" @click="presetPreviewOpen = false">×</button>
+        </header>
+        <div class="skill-detail-body flow-preset-preview-body">
+          <p class="flow-preset-preview-summary">
+            共 {{ presetPreview.totalRows }} 行 · 仅展示，不参与计算
+            <span v-if="presetPreview.invalidMembers" class="flow-preset-preview-warn"> · {{ presetPreview.invalidMembers }} 个成员不可用</span>
+          </p>
+          <p v-if="presetIssue" class="flow-preset-preview-warn" role="alert">{{ presetIssue }}</p>
+          <ul class="flow-preset-preview-list">
+            <SkillFlowCard v-for="(row, index) in presetPreview.rows" :key="row.key"
+              :arcade="workspace ? 'flow' : undefined"
+              readonly
+              compact
+              :can-open="false"
+              :index="index + 1"
+              :name="row.name"
+              :type-icon="row.typeIcon"
+              :count="1"
+              :stagger="false"
+              :row-draggable="false"
+              :skip="row.invalid"
+              :skip-reason="row.invalid ? '招式缺失或不可用于当前角色' : undefined"
+              :name-tooltip-enabled="false"
+            />
+          </ul>
+          <p v-if="presetPreview.truncated" class="flow-preset-preview-more">
+            其余 {{ presetPreview.totalRows - presetPreview.rows.length }} 行未在预览中显示
+          </p>
+        </div>
+      </div>
+    </SkillFlowDialog>
   </section>
 </template>
 
@@ -3896,21 +3915,15 @@ function scrollToAppend(list: 'flow' | 'prep') {
 }
 .flow-presets option { color: CanvasText; background: Canvas }
 .flow-presets [role="alert"] { width: 100%; overflow-wrap: anywhere; color: #dd643b }
-.flow-preset-preview {
-  flex: 1 0 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 4px 6px;
-  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
-  border-radius: 5px;
-  font-size: 11px;
-  line-height: 1.4;
+.skill-detail-panel.flow-preset-preview-panel {
+  width: min(760px, calc(100vw - 2rem));
+  min-height: 0;
+  max-height: min(80vh, 680px);
 }
-.flow-preset-preview.is-invalid { border-color: #dd643b; }
-.flow-preset-preview-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; opacity: 0.85; }
+.flow-preset-preview-body { gap: 8px; }
+.flow-preset-preview-summary { margin: 0; font-size: 12px; opacity: 0.85; }
 .flow-preset-preview-warn { color: #dd643b; opacity: 1; }
-.flow-preset-preview-list { list-style: none; margin: 0; padding: 0; max-height: min(16rem, 40vh); overflow-y: auto; }
+.flow-preset-preview-list { list-style: none; margin: 0; padding: 0; }
 .flow-preset-preview-more { margin: 0; opacity: 0.75; }
 .flow-sequence-header { flex: none; min-width: 0 }
 .flow-group-toolbar {

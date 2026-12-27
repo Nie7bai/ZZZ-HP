@@ -407,6 +407,7 @@ body:has(.calc-arcade) .af-name-tip :is(.sf-name-pop-note,.sf-name-pop-mult-labe
 }
 #skill-flow.arc-flow .af-mask .skill-detail-panel { height: min(86dvh,810px) }
 #skill-flow.arc-flow .af-mask[aria-label="新建技能组"] .skill-detail-panel { width: min(455px,100%); height: min(292px,100%) }
+#skill-flow.arc-flow .af-mask[aria-label="预设招式组预览"] .skill-detail-panel { width: min(760px,100%); height: min(78dvh,680px) }
 #skill-flow.arc-flow .af-mask[aria-label="新建招式"] .skill-detail-panel { width: min(740px,100%); height: min(730px,94dvh) }
 #skill-flow.arc-flow .af-mask .scheme-confirm { width: min(468px,100%) }
 #skill-flow.arc-flow .af-mask :is(.skill-detail-head,.scheme-confirm-title) {
