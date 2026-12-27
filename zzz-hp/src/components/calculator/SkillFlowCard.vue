@@ -44,6 +44,7 @@ const props = withDefaults(
     associationAvailable?: boolean
     associationHighlighted?: boolean
     associationPinned?: boolean
+    readonly?: boolean
   }>(),
   {
     canOpen: true,
@@ -83,6 +84,7 @@ const namePrefix = computed(() => {
 })
 let pending: ReturnType<typeof setTimeout> | undefined
 function requestNamePop() {
+  if (props.readonly) return
   clearTimeout(pending)
   if (!props.arcade) return showNamePop()
   if (props.nameTooltipEnabled) pending = setTimeout(showNamePop, 460)
@@ -173,6 +175,7 @@ function emitCount(event: Event) {
   <li
     class="sf-card"
     :class="{
+      'sf-card--readonly': readonly,
       'sf-card--skip': skip,
       'sf-card--draggable': rowDraggable,
       'sf-card--dragging': dragging,
@@ -202,7 +205,13 @@ function emitCount(event: Event) {
         <FlowSkillEmblem :icon="typeIcon" />
       </button>
       <FlowSkillEmblem v-else :icon="typeIcon" />
-      <button ref="nameWrapRef" type="button" class="af-name" :disabled="canOpen === false"
+      <span v-if="readonly" class="af-name sf-name--readonly" :title="name">
+        <strong class="sf-name" :data-skill-type="typeIcon?.key">{{ name.slice(namePrefix.length) }}</strong>
+        <small v-if="warn || skipReason" class="af-warning" :title="warn || skipReason || undefined">
+          {{ warn || skipReason }}
+        </small>
+      </span>
+      <button v-else ref="nameWrapRef" type="button" class="af-name" :disabled="canOpen === false"
         :aria-label="'详情 ' + name" @click.stop="hideNamePop(); emit('open-detail')"
         @mouseenter="requestNamePop" @mouseleave="hideNamePop" @focus="($event.currentTarget as HTMLElement).matches(':focus-visible') && requestNamePop()" @blur="hideNamePop">
         <strong class="sf-name" :data-skill-type="typeIcon?.key">{{ name.slice(namePrefix.length) }}</strong>
@@ -217,7 +226,7 @@ function emitCount(event: Event) {
       <span v-if="arcade === 'flow' && rowDamage" class="af-row-damage" :title="rowDamage.title" :aria-label="rowDamage.title">
         <span>{{ rowDamage.text }}</span><span>{{ rowDamage.short }}</span>
       </span>
-      <FlowCount v-if="count != null" :count="count" :stagger="stagger" :label="name"
+      <FlowCount v-if="count != null" :count="count" :stagger="stagger" :label="name" :readonly="readonly"
         @count="emit('update:count', $event)" @stagger="emit('update:stagger', $event)">
         <template v-if="$slots.group" #default><slot name="group" /></template>
       </FlowCount>
@@ -241,7 +250,9 @@ function emitCount(event: Event) {
       <span v-if="mult" class="sf-mult" :title="mult">{{ mult }}</span>
       <template v-if="count != null">
         <span v-if="!compact" class="sf-mult-label">次数</span>
+        <span v-if="readonly" class="sf-count sf-count--readonly">{{ count }}</span>
         <input
+          v-else
           class="sf-count"
           type="number"
           min="0"
@@ -254,7 +265,7 @@ function emitCount(event: Event) {
           @input="emitCount"
         />
         <slot v-if="$slots.group" name="group" />
-        <label class="sf-stagger" draggable="false" @click.stop>
+        <label v-if="!readonly" class="sf-stagger" draggable="false" @click.stop>
           <input
             type="checkbox"
             :checked="stagger"
@@ -262,6 +273,7 @@ function emitCount(event: Event) {
           />
           失衡
         </label>
+        <span v-else class="sf-stagger">{{ stagger ? '失衡' : '常态' }}</span>
       </template>
       <span v-if="dtype" class="sf-dtype" :class="dtypeKind === 'direct' ? 'is-direct' : 'is-anomaly'">
         {{ dtype }}
@@ -308,7 +320,7 @@ function emitCount(event: Event) {
         </div>
     </Teleport>
     <span v-if="damage && !arcade" class="sf-damage">{{ damage }}</span>
-    <div class="sf-card-actions">
+    <div v-if="!readonly" class="sf-card-actions">
       <slot name="actions" />
     </div>
   </li>
@@ -333,6 +345,12 @@ function emitCount(event: Event) {
 }
 .sf-card--draggable {
   cursor: grab;
+}
+.sf-card--readonly {
+  cursor: default;
+}
+.sf-name--readonly {
+  cursor: default !important;
 }
 .sf-card--association-highlighted {
   outline: 2px solid #c9a55c;

@@ -442,7 +442,7 @@ const currentSlot = computed(() => slots.value[activeSlotIndex.value] ?? { prepa
 const {
   sequence, ordinals, visibleBefore, isCollapsed, toggleCollapsed, clearCollapsed, isEntryHidden,
   addBlank, editBlank, removeBlank, removeEntry: removeFlow, moveRow: reorderFlowToIndex,
-  groups, occupiedRowIds, picked, pick, clearSelection, groupSelection, leaveGroup, dissolveGroup, moveGroup, groupNotice,
+  groups, occupiedRowIds, picked, pick, clearSelection, groupSelection, leaveGroup, dissolveGroup, removeGroup, moveGroup, groupNotice,
 } = useFlowSequence(() => currentSlot.value.flow, activeSlotIndex, blankRows, () => !!props.workspace,
   () => slots.value.flatMap(slot => slot.flow))
 
@@ -1145,6 +1145,7 @@ const selectedPreset = computed(() => matchingPresets.value.find(group => group.
 const presetIssue = computed(() => selectedPreset.value
   ? presetGroupIssue(selectedPreset.value, buffStore.findSkill, currentAgentId.value, currentAgent.value?.element)
   : '')
+const PRESET_PREVIEW_ROW_LIMIT = 200
 const presetPreview = computed(() => {
   const group = selectedPreset.value
   if (!group) return null
@@ -1154,22 +1155,35 @@ const presetPreview = computed(() => {
       .sort((left, right) => (Number(left.order) || 0) - (Number(right.order) || 0))
     : []
   let totalRows = 0
-  const items = members.map(member => {
+  let invalidMembers = 0
+  const rows: Array<{ key: string; name: string; typeIcon: ReturnType<typeof flowTypeIcon>; invalid: boolean }> = []
+  for (const [memberIndex, member] of members.entries()) {
     const skillId = typeof member.skillId === 'string' ? member.skillId : ''
-    const count = Number.isSafeInteger(member.count) && member.count > 0 ? member.count : 0
-    totalRows += count
+    const validCount = Number.isSafeInteger(member.count) && member.count > 0
+    const repeat = validCount ? member.count : 1
     const skill = skillId ? buffStore.findSkill(skillId) : null
-    const invalid = !skill || count <= 0 || Boolean(skill.ownerGroupId) ||
+    const invalid = !skill || !validCount || Boolean(skill.ownerGroupId) ||
       (skill.source !== undefined && skill.source !== 'preset') ||
       Boolean(skill.agentId && skill.agentId !== ownerAgentId)
-    return { name: skill?.name || skillId || '缺少招式编号', count, invalid }
-  })
+    if (invalid) invalidMembers += 1
+    totalRows += repeat
+    for (let index = 0; index < repeat && rows.length < PRESET_PREVIEW_ROW_LIMIT; index++) {
+      rows.push({
+        key: `${memberIndex}-${skillId}-${index}`,
+        name: skill?.name || skillId || '缺少招式编号',
+        typeIcon: flowTypeIcon(skill),
+        invalid,
+      })
+    }
+  }
   return {
     ownerName: group.agentId
       ? (props.agents.find(agent => agent.id === group.agentId)?.name ?? group.agentId)
       : (currentAgent.value?.name ?? '通用'),
     totalRows,
-    items,
+    invalidMembers,
+    rows,
+    truncated: totalRows > rows.length,
   }
 })
 
@@ -2608,15 +2622,32 @@ function scrollToAppend(list: 'flow' | 'prep') {
                     @click="insertPreset">{{ presetBusy ? '正在核对…' : '插入预设' }}</button>
                   <div v-if="presetPreview" class="flow-preset-preview" :class="{ 'is-invalid': !!presetIssue }"
                     role="status" aria-label="预设招式组预览">
-                    <span class="flow-preset-preview-meta">
-                      预设预览 · {{ presetPreview.ownerName }} · 展开 {{ presetPreview.totalRows }} 行
-                    </span>
-                    <ol class="flow-preset-preview-members">
-                      <li v-for="(item, index) in presetPreview.items" :key="index" :class="{ 'is-invalid': item.invalid }"
-                        :title="item.invalid ? '招式缺失或不可用于当前角色' : item.name">
-                        {{ item.name }} ×{{ item.count || '?' }}
-                      </li>
-                    </ol>
+                    <div class="flow-preset-preview-head">
+                      <span>预设预览 · {{ presetPreview.ownerName }} · 展开 {{ presetPreview.totalRows }} 行</span>
+                      <span v-if="presetPreview.invalidMembers" class="flow-preset-preview-warn">
+                        {{ presetPreview.invalidMembers }} 个成员不可用
+                      </span>
+                    </div>
+                    <ul class="flow-preset-preview-list">
+                      <SkillFlowCard v-for="(row, index) in presetPreview.rows" :key="row.key"
+                        :arcade="workspace ? 'flow' : undefined"
+                        readonly
+                        compact
+                        :can-open="false"
+                        :index="index + 1"
+                        :name="row.name"
+                        :type-icon="row.typeIcon"
+                        :count="1"
+                        :stagger="false"
+                        :row-draggable="false"
+                        :skip="row.invalid"
+                        :skip-reason="row.invalid ? '招式缺失或不可用于当前角色' : undefined"
+                        :name-tooltip-enabled="false"
+                      />
+                    </ul>
+                    <p v-if="presetPreview.truncated" class="flow-preset-preview-more">
+                      其余 {{ presetPreview.totalRows - presetPreview.rows.length }} 行未在预览中显示
+                    </p>
                   </div>
                   <span v-if="presetIssue" role="alert">{{ presetIssue }}</span>
                 </template>
@@ -2649,7 +2680,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
                     :group="groups.get(entry.editorGroupId)!" :data-before="visibleBefore(index)" :agents="teamAgentOptions" :needs-agents="needsAgents"
                     :has-selection="!!picked.size" :collapsed="isCollapsed(entry.editorGroupId)"
                     @edit="editMembers" @append="groupSelection(entry.editorGroupId)" @toggle="toggleCollapsed(entry.editorGroupId)"
-                    @dissolve="dissolveGroup(entry.editorGroupId)" @position="chooseGroupPosition(entry.editorGroupId)"
+                    @dissolve="dissolveGroup(entry.editorGroupId)" @remove="removeGroup(entry.editorGroupId)" @position="chooseGroupPosition(entry.editorGroupId)"
                     @drag="onFlowDragStart(entry.editorGroupId, $event, 'group')" @end="onFlowDragEnd"
                   />
                   <FlowBlankLine v-if="blank" :model-value="blank.note" :draggable="flowDragEnabled"
@@ -3868,9 +3899,8 @@ function scrollToAppend(list: 'flow' | 'prep') {
 .flow-preset-preview {
   flex: 1 0 100%;
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 8px;
+  flex-direction: column;
+  gap: 4px;
   padding: 4px 6px;
   border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
   border-radius: 5px;
@@ -3878,10 +3908,10 @@ function scrollToAppend(list: 'flow' | 'prep') {
   line-height: 1.4;
 }
 .flow-preset-preview.is-invalid { border-color: #dd643b; }
-.flow-preset-preview-meta { opacity: 0.8; white-space: nowrap; }
-.flow-preset-preview-members { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 0; padding: 0; list-style: none; }
-.flow-preset-preview-members li { white-space: nowrap; }
-.flow-preset-preview-members li.is-invalid { color: #dd643b; text-decoration: line-through; }
+.flow-preset-preview-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; opacity: 0.85; }
+.flow-preset-preview-warn { color: #dd643b; opacity: 1; }
+.flow-preset-preview-list { list-style: none; margin: 0; padding: 0; max-height: min(16rem, 40vh); overflow-y: auto; }
+.flow-preset-preview-more { margin: 0; opacity: 0.75; }
 .flow-sequence-header { flex: none; min-width: 0 }
 .flow-group-toolbar {
   display: flex;

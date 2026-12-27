@@ -140,6 +140,12 @@ export function useFlowSequence(
     for (const entry of groups.value.get(id)?.members ?? []) delete entry.editorGroupId
     expandGroup(id)
   }
+  function removeGroup(id: string) {
+    const members = groups.value.get(id)?.members
+    if (!members?.length) return
+    for (const entry of [...members]) removeEntry(entry.id)
+    expandGroup(id)
+  }
 
   function occupiedRowIds() {
     return new Set([...allEntries(), ...blanks.value].map(row => row.id))
@@ -207,6 +213,6 @@ export function useFlowSequence(
   return {
     sequence, ordinals, visibleBefore, isCollapsed, toggleCollapsed, clearCollapsed, isEntryHidden,
     addBlank, editBlank, removeBlank, removeEntry, moveRow, moveGroup,
-    groups, occupiedRowIds, picked, pick, groupNotice, clearSelection, groupSelection, leaveGroup, dissolveGroup,
+    groups, occupiedRowIds, picked, pick, groupNotice, clearSelection, groupSelection, leaveGroup, dissolveGroup, removeGroup,
   }
 }

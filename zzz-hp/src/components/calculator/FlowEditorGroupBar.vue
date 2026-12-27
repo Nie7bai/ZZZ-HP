@@ -17,6 +17,7 @@ const emit = defineEmits<{
   append: []
   toggle: []
   dissolve: []
+  remove: []
   drag: [event: DragEvent]
   end: []
   position: []
@@ -73,6 +74,7 @@ const fields = computed(() => {
     </label>
     <button type="button" class="flow-group-append" :disabled="!hasSelection" @click="emit('append')">加入勾选行</button>
     <button type="button" class="flow-group-dissolve" @click="emit('dissolve')">解散</button>
+    <button type="button" class="flow-group-remove" @click="emit('remove')">移除整组</button>
   </li>
 </template>
 
@@ -118,4 +120,5 @@ const fields = computed(() => {
 }
 .flow-editor-group button:disabled { opacity: .55; cursor: default }
 .flow-group-append { margin-left: auto }
+.flow-group-remove { color: #ffb4a8; border-color: #8f4a43; }
 </style>
