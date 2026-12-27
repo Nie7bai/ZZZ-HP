@@ -15,7 +15,7 @@ import { createGameAffixLibraryEntries } from '../src/utils/gameAffixRules.ts'
 import { buildOptimalEvalContext, clearAffixEvalCache, evaluateAffixCounts, evaluateAffixCountsWithCacheInfo } from '../src/utils/optimalAffixAlloc.ts'
 import {
   buildDefaultBuffSelection, collectAllBuffEffects, createEmptyMultiSlotBuffSelection,
-  mergeDefaultBuffSelectionIntoMulti, syncTeamProfessionAutoEnabled, setBuffEffectEnabled, setBuffEffectStacks,
+  mergeDefaultBuffSelectionIntoMulti, setBuffEffectEnabled, setBuffEffectStacks,
 } from '../src/utils/panelBuffCalc.ts'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
@@ -197,7 +197,7 @@ await test('手动关闭时仍能通过攻击上限，应用和另存后重新�
   const live = { teamSlots: structuredClone(input.teamSlots), slotPanels: {}, multiSlotBuffSelection: structuredClone(selection) }
   const ui = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), [
     'prepareTheory', 'captureSchemeEntry', 'cloneTeamSlots', 'captureSchemeSlotPanels', 'cloneDraftAsPlainJson',
-    'syncBuffDefaultsForSlot', 'refreshCatalogSnapshot',
+    'refreshCatalogSnapshot',
   ], {
     calculatorBuffStore: {customSkills:[fixture.skill]}, reviewGainTargets: panel => panel,
     ...live, flowArchive: ref(archive), flowPreparation: ref(slots.map(slot => slot.prepared)), normalizeFlowVariantArchive,
@@ -210,8 +210,6 @@ await test('手动关闭时仍能通过攻击上限，应用和另存后重新�
     historyMessage: ref(''), describeStorageFailure: String, StorageVersionConflictError, CalculatorV4WriteRejectedError,
     captureSchemeEnvironmentState: () => ({}), captureSchemePanelState: () => ({ enemyInput: input.enemyInput }),
     canEditWorkspace: () => true, panelCalcSectionRef: ref(null),
-    buildBuffCollectContext: () => input, buffPickerSlotOptions: ref([{ index: 0 }]), collectAllBuffEffects,
-    buildDefaultBuffSelection, mergeDefaultBuffSelectionIntoMulti, syncTeamProfessionAutoEnabled,
     nextTick, resetSchemeExcludedPanelFields, resolveActivePanel, theoryModeNames, buildTheoryEquipment,
   })
   const plan = ui.prepareTheory({ ...found, mode: 'rebuild', index: 0, agentId: 'owner', after: found.panels.after })
@@ -223,7 +221,8 @@ await test('手动关闭时仍能通过攻击上限，应用和另存后重新�
   storage.close()
   plan.apply()
   await nextTick()
-  ui.syncBuffDefaultsForSlot(0)
+  assert.deepEqual(live.multiSlotBuffSelection, selection)
+  assert.deepEqual(saved.multiSlotBuffSelection, selection)
   for (const scheme of [{...live, slots}, saved]) {
     const { teamSlots, slotPanels, multiSlotBuffSelection } = scheme
     assert.equal(teamSlots[0].fourPieceDriveDiscId, hormone.fourPieceDriveDiscId)

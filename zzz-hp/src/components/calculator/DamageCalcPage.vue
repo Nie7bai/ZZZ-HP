@@ -143,7 +143,7 @@ import {
 import { pruneRecipients, recipientSlot } from '@/utils/singleBuffRecipient'
 import { isEffectEnabled } from '@/utils/buffEffect'
 import { isEnvironmentBuffSourceKey } from '@/utils/buffEffect'
-import { buildDefaultBuffSelection, collectAllBuffEffects, excludeExtraGainEntries, createEmptyMultiSlotBuffSelection, getBuffEffectEnabled, mergeDefaultBuffSelectionIntoMulti, resolveLoadoutSelection, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, slotHasPanelConvertEffect, syncTeamProfessionAutoEnabled, toTeammateView, type MultiSlotBuffSelection, type ConvertResolveInputs, type ResolvedEffectParameters, type BuffSelectionState } from '@/utils/panelBuffCalc'
+import { buildDefaultBuffSelection, collectAllBuffEffects, excludeExtraGainEntries, createEmptyMultiSlotBuffSelection, getBuffEffectEnabled, mergeDefaultBuffSelectionIntoMulti, resolveLoadoutSelection, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, slotHasPanelConvertEffect, syncEnvironmentEffectEnabled, syncTeamProfessionAutoEnabled, toTeammateView, type MultiSlotBuffSelection, type ConvertResolveInputs, type ResolvedEffectParameters, type BuffSelectionState } from '@/utils/panelBuffCalc'
 import { computeExternalPanelFromTeamSlot, restoreAffixPanelPrecision } from '@/utils/affixPanelCalc'
 import { MULTI_SLOT_BUFF_SELECTION_KEY } from '@/utils/presetBuffScope'
 import {
@@ -474,20 +474,14 @@ function resolveCalculatorFlow(slots: FlowSlot[]) {
 }
 const resolvedFlow = computed(() => resolveCalculatorFlow(currentFlow.value?.slots ?? []))
 
-/** 槽位影画变更时，技能等级跟随新影画档位上限（升档自动补高；语义见 dev-docs/skill-talent-level-rank-sync.md）。
- * 导入确认也会改 slot.rank（applyUnifiedImport），那一路的等级由 payload 显式写入，
- * 用 importRankGuard 跳过 watch，避免把用户刚确认的等级覆盖成上限。 */
-let importRankGuard = false
-watch(
-  () => teamSlots.map((slot) => `${slot.agentId}:${slot.rank}`).join('|'),
-  () => {
-    if (importRankGuard) return
-    for (const slot of teamSlots) {
-      if (!slot.agentId) continue
-      skillTalentLevelsByAgent[slot.agentId] = createDefaultSkillTalentLevels(slot.rank)
-    }
-  },
-)
+// 只重置当前角色已有的等级。未配置时按影画取默认值，不给存量方案新增等级记录。
+for (const slot of teamSlots) {
+  watch(() => slot.rank, (rank) => {
+    const { agentId } = slot
+    if (restoringWorkingState || !agentId || !skillTalentLevelsByAgent[agentId]) return
+    skillTalentLevelsByAgent[agentId] = createDefaultSkillTalentLevels(rank)
+  }, { flush: 'sync' })
+}
 const hits = computed(() => resolvedFlow.value.hits)
 
 const previewHits = computed(() =>
@@ -524,7 +518,9 @@ const envSchemeNotice = ref('')
 const crisisPhases = ref<PhaseData[]>([])
 const defenseSeasons = ref<DefenseSeason[]>([])
 const deductionPeriods = ref<DeductionPeriod[]>([])
-const envBuffLoadError = ref('')
+type EnvironmentMode = Exclude<EnvironmentBuffFilterMode, 'none'>
+const environmentErrors = reactive<Partial<Record<EnvironmentMode, string>>>({})
+const envBuffLoadError = computed(() => Object.values(environmentErrors).filter(Boolean).join('；'))
 let syncingBossFieldBuff = false
 let syncingEnemyFromEnv = false
 // 工作区替换时作废上一份编辑发起的异步回写。与是否仍选中同一个方案无关。
@@ -537,7 +533,7 @@ const workspaceState = ref<WorkspaceState>('opening')
 const selectionNeedsRead = computed(() => workspaceState.value === 'incomplete')
 const saveCopyOnly = computed(() => workspaceState.value === 'unread')
 const draftReadFailed = computed(() => workspaceState.value !== 'ready' && workspaceState.value !== 'opening')
-/** 恢复草稿/方案期间跳过 Buff 默认同步与场地 Buff 反写怪物 */
+/** 恢复草稿或方案期间跳过队伍和场地的编辑联动。 */
 let restoringWorkingState = false
 const comparisonSession = ref(0)
 const comparisonRestoring = ref(false)
@@ -855,79 +851,76 @@ const envBuffFilterHint = computed(() => {
     : '该防线暂无已录入结构化效果的 Buff。'
 })
 
-let environmentRequest: Promise<void> | null = null
-function loadEnvironmentBuffCatalogs() {
-  // 首次进入和打开选择器共用同一轮读取，避免重复回包打断已选场地的怪物查询。
-  environmentRequest ??= fetchEnvironmentBuffCatalogs().finally(() => { environmentRequest = null })
-  return environmentRequest
+const environmentRequests = new Map<EnvironmentMode, Promise<void>>()
+
+// 方案恢复和场地选择共用请求。每种玩法独立完成，只有依赖该目录的恢复才需要等待。
+function loadEnvironmentCatalog(mode: EnvironmentMode): Promise<void> {
+  const running = environmentRequests.get(mode)
+  if (running) return running
+  const request = fetchEnvironmentCatalog(mode).finally(() => environmentRequests.delete(mode))
+  environmentRequests.set(mode, request)
+  return request
 }
 
-async function fetchEnvironmentBuffCatalogs() {
-  const generation = workspaceGeneration.value
-  envBuffLoadError.value = ''
+async function fetchEnvironmentCatalog(mode: EnvironmentMode) {
   const errors: string[] = []
+  async function read<T>(label: string, fetchRows: (signal: AbortSignal) => Promise<T[]>) {
+    try {
+      return await fetchRows(AbortSignal.timeout(15_000))
+    } catch (error) {
+      errors.push(label + '：' + describeStorageFailure(error))
+      return null
+    }
+  }
 
-  const crisisResult = await Promise.allSettled([fetchCrisisAssaultPhases()])
-  if (crisisResult[0]?.status === 'fulfilled') {
-    crisisPhases.value = crisisResult[0].value
+  if (mode === 'crisis') {
+    const phases = await read('危局', fetchCrisisAssaultPhases)
+    if (phases) crisisPhases.value = phases
+  } else if (mode === 'deduction') {
+    const periods = await read('临界', fetchDeductionPhases)
+    if (periods) deductionPeriods.value = periods
   } else {
-    crisisPhases.value = []
-    const reason = crisisResult[0]?.reason
-    errors.push(
-      `危局：${reason instanceof Error ? reason.message : '加载失败'}`,
-    )
+    const [current, previous] = await Promise.all([
+      read('防卫(新)', signal => fetchDefenseSeasons('new', signal)),
+      read('防卫(旧)', signal => fetchDefenseSeasons('old', signal)),
+    ])
+    if (current || previous) defenseSeasons.value = [...(current ?? []), ...(previous ?? [])]
   }
+  environmentErrors[mode] = errors.join('；')
+}
 
-  const defenseResult = await Promise.allSettled([
-    fetchDefenseSeasons('new'),
-    fetchDefenseSeasons('old'),
-  ])
-  const defenseLoaded: import('@/types/defense').DefenseSeason[] = []
-  if (defenseResult[0]?.status === 'fulfilled') {
-    defenseLoaded.push(...defenseResult[0].value)
-  } else {
-    const reason = defenseResult[0]?.reason
-    errors.push(
-      `防卫(新)：${reason instanceof Error ? reason.message : '加载失败'}`,
-    )
-  }
-  if (defenseResult[1]?.status === 'fulfilled') {
-    defenseLoaded.push(...defenseResult[1].value)
-  } else {
-    const reason = defenseResult[1]?.reason
-    errors.push(
-      `防卫(旧)：${reason instanceof Error ? reason.message : '加载失败'}`,
-    )
-  }
-  defenseSeasons.value = defenseLoaded
-
-  const deductionResult = await Promise.allSettled([fetchDeductionPhases()])
-  if (deductionResult[0]?.status === 'fulfilled') {
-    deductionPeriods.value = deductionResult[0].value
-  } else {
-    deductionPeriods.value = []
-    const reason = deductionResult[0]?.reason
-    errors.push(
-      `临界：${reason instanceof Error ? reason.message : '加载失败'}`,
-    )
-  }
-
-  if (
-    errors.length &&
-    !crisisPhases.value.length &&
-    !defenseSeasons.value.length &&
-    !deductionPeriods.value.length
-  ) {
-    envBuffLoadError.value = errors.join('；')
-  } else if (errors.length) {
-    envBuffLoadError.value = `部分数据加载失败：${errors.join('；')}`
-  }
-
-  if (generation !== workspaceGeneration.value) return
+async function loadEnvironmentBuffCatalogs() {
+  const generation = workspaceGeneration.value
+  await Promise.all([loadEnvironmentCatalog('crisis'), loadEnvironmentCatalog('defense'), loadEnvironmentCatalog('deduction')])
+  if (generation !== workspaceGeneration.value || restoringWorkingState || disposing) return
   if (envBuffMode.value !== 'none' && !envBuffPhaseId.value) {
     envBuffPhaseId.value = pickLatestEnvPhaseId(envBuffMode.value)
     if (envBuffMode.value === 'defense') applyDefaultDefenseFrontier()
     if (envBuffMode.value === 'deduction') applyDefaultDeductionNode()
+  }
+}
+
+function hasEnvironmentPhase(mode: EnvironmentMode, id: string) {
+  if (mode === 'crisis') return !!crisisPhaseFor(id)
+  if (mode === 'deduction') return !!deductionPeriodFor(id)
+  return !!defenseSeasonFor(id)
+}
+
+async function ensureWorkspaceEnvironment(input: WorkspaceInput) {
+  const { envBuffMode: mode, envBuffPhaseId: id } = resolveWorkspaceEnvironment(input)
+  if (mode === 'none' || !id) return
+  const checks = input.envBuffChecks
+  const selection = input.multiSlotBuffSelection
+  const hasChecks = checks && (checks.team.length || Object.values(checks.bySlot).some(list => list.length))
+  // 工作草稿可能只有实际勾选，没有方案的勾选快照。
+  if (!hasChecks && ![selection?.team, ...Object.values(selection?.bySlot ?? {})].some(store =>
+    store && Object.entries(store.enabledIds).some(([key, on]) => on && isEnvironmentBuffSourceKey(key)),
+  )) return
+  const running = environmentRequests.get(mode)
+  if (running) await running
+  else if (environmentErrors[mode] !== '' && !hasEnvironmentPhase(mode, id)) await loadEnvironmentCatalog(mode)
+  if (environmentErrors[mode] && !hasEnvironmentPhase(mode, id)) {
+    throw new Error('环境目录暂时不可用，请重试。' + environmentErrors[mode])
   }
 }
 
@@ -1080,10 +1073,6 @@ function clearEnvironmentBuffSelections() {
   prevEnabledBossFieldKeys.value = []
   prevEnabledDefenseKeys.value = []
   prevEnabledDeductionNodeKeys.value = []
-  // 立刻写入环境 Buff 默认「未勾选」，避免缺省回退 enabledDefault 造成全选观感
-  for (const opt of buffPickerSlotOptions.value) {
-    syncBuffDefaultsForSlot(opt.index)
-  }
 }
 
 async function applyEnemyBossByName(
@@ -1288,23 +1277,6 @@ function fingerprintComparisonInputs(flowIds: readonly string[], contextSlot: nu
   }, (_key, value) => value && typeof value === 'object' && !Array.isArray(value)
     ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)
 }
-
-/** 队伍/音擎/驱动盘/邦布配置签名：变化时补默认 Buff，不整表清空勾选 */
-const teamBuffSignature = computed(() =>
-  JSON.stringify({
-    slots: teamSlots.map((slot) => ({
-      agentId: slot.agentId,
-      rank: slot.rank,
-      wengineId: slot.wengineId,
-      wengineRefine: slot.wengineRefine,
-      discBuild: slot.discBuild,
-      twoPieceDriveDiscId: slot.twoPieceDriveDiscId,
-      fourPieceDriveDiscId: slot.fourPieceDriveDiscId,
-    })),
-    bangbooId: selectedBangbooId.value,
-    bangbooRefine: bangbooRefine.value,
-  }),
-)
 
 /** 异放/乱流/紊乱有产生角色时，增益属性过滤跟随该角色属性；否则跟当前编辑槽位 */
 const damageElement = computed(() => {
@@ -1511,13 +1483,6 @@ const convertSlotIndexes = computed(() => {
   return indexes
 })
 
-function syncBuffDefaultsForSlot(slotIndex: number, team = teamSlots, selections = multiSlotBuffSelection) {
-  const effects = collectAllBuffEffects({ ...buildBuffCollectContext(slotIndex), teamSlots: team })
-  const defaults = buildDefaultBuffSelection(effects)
-  mergeDefaultBuffSelectionIntoMulti(selections, slotIndex, effects, defaults)
-  syncTeamProfessionAutoEnabled(selections, slotIndex, effects, team, agents.value)
-}
-
 function discCalculationSource(): ReturnType<InventoryBridge['source']> {
   const problem = currentFlowProblem()
   if (problem) throw Error(problem)
@@ -1527,7 +1492,12 @@ function discCalculationSource(): ReturnType<InventoryBridge['source']> {
       mainExternal: null, sourceExtraGains: [], staggerPhase: staggerPhase.value, globalDamageKind: damageKind.value,
     },
     sync(team, selections) {
-      for (const opt of buffPickerSlotOptions.value) syncBuffDefaultsForSlot(opt.index, team, selections)
+      // 试穿仅填充本次试算的副本，不能写回编辑中的选择。
+      for (const { index } of buffPickerSlotOptions.value) {
+        const effects = collectAllBuffEffects({ ...buildBuffCollectContext(index), teamSlots: team })
+        mergeDefaultBuffSelectionIntoMulti(selections, index, effects, buildDefaultBuffSelection(effects))
+        syncTeamProfessionAutoEnabled(selections, index, effects, team, agents.value)
+      }
     },
   }
 }
@@ -1545,13 +1515,6 @@ const inventoryBridge = computed<InventoryBridge>(() => ({
   },
 }))
 
-watch(teamBuffSignature, () => {
-  if (restoringWorkingState) return
-  for (const opt of buffPickerSlotOptions.value) {
-    syncBuffDefaultsForSlot(opt.index)
-  }
-})
-
 watch(
   () => teamSlots.map((slot) => slot.agentId).join(','),
   () => {
@@ -1562,14 +1525,11 @@ watch(
     if (!options.some((opt) => opt.index === buffPickerViewSlotIndex.value)) {
       buffPickerViewSlotIndex.value = activeSlot.value
     }
-    for (const opt of options) {
-      syncBuffDefaultsForSlot(opt.index)
-    }
   },
   { immediate: true },
 )
 
-/** 仅队伍职业构成变化时重同步人数条件勾选（保留人工勾选） */
+/** 常规增益由 resolveLoadoutSelection 按队伍求值。这里只联动已经选择的场地。 */
 watch(
   () =>
     [
@@ -1577,9 +1537,10 @@ watch(
       ...agents.value.map((agent) => `${agent.id}:${agent.profession}`),
     ].join('|'),
   () => {
-    if (restoringWorkingState) return
+    if (restoringWorkingState || !activeEnvironmentBuffs.value.length) return
     for (const opt of buffPickerSlotOptions.value) {
       const effects = collectAllBuffEffects(buildBuffCollectContext(opt.index))
+        .filter(item => isEnvironmentBuffSourceKey(item.sourceKey))
       syncTeamProfessionAutoEnabled(
         multiSlotBuffSelection,
         opt.index,
@@ -1891,8 +1852,7 @@ const activeFinalPanelPreview = computed(() => {
 function applyUnifiedImport(payload: UnifiedPresetConfirmPayload) {
   const slot = teamSlots[activeSlot.value]
   if (!slot) return
-  // 导入确认引起的 rank 变化不走「影画→重置等级上限」watch，等级以 payload 为准
-  importRankGuard = true
+  slot.agentId = payload.agentId
   slot.rank = payload.rank
   slot.wengineId = payload.wengineId
   slot.wengineRefine = payload.wengineRefine
@@ -1929,10 +1889,7 @@ function applyUnifiedImport(payload: UnifiedPresetConfirmPayload) {
     payload.skillTalentLevels,
     payload.rank,
   )
-  slot.agentId = agentId
   nextTick(() => {
-    // 本轮导入的 rank 变更已消费完毕，恢复影画 watch（watch 默认 flush pre，先于 nextTick 回调执行）
-    importRankGuard = false
     panelCalcSectionRef.value?.syncLivePanelFromCommitted?.()
   })
 }
@@ -2056,12 +2013,14 @@ function applyWorkspaceInputs(panel: ReturnType<typeof prepareWorkspacePanel>['p
 type WorkspaceInput = Omit<DamageCalcWorkingDraft, 'savedAt' | 'loadedSchemeId' | 'loadedSchemeRevision'>
 
 /** 页面恢复和正式方案对比共用同一表示，单流程与等价的多流程不会产生虚假修改。 */
-function prepareWorkspaceState<T extends WorkspaceInput>(input: T, generatedEffects?: Set<BuffEffect>) {
+async function prepareWorkspaceState<T extends WorkspaceInput>(input: T, generatedEffects?: Set<BuffEffect>) {
   if (input.flowVariants === undefined && !Array.isArray(input.slots)) throw new Error('草稿缺少流程，请检查原件')
   if (!input.panelState) throw new Error('缺少面板，请检查原件')
   if (!calculatorBuffStore.skillTargetCatalogReady) throw new Error('招式目录尚未核实，请重新加载')
   const teamIssue = teamSlotStructureIssue(input)
   if (teamIssue) throw new Error(teamIssue)
+  await ensureWorkspaceEnvironment(input)
+  if (disposing) throw new Error('已离开计算页，取消加载')
   const { slots, ...entry } = input
   delete entry.anomalySlotPanels
   const team = cloneTeamSlots(entry.teamSlots)
@@ -2109,11 +2068,12 @@ function prepareWorkspaceState<T extends WorkspaceInput>(input: T, generatedEffe
   }
   return { entry: prepared, discardedCount, restoredChecks, notice: [inspected.reason, ...inspected.notices].filter(Boolean).join('；') }
 }
+type PreparedWorkspace = Awaited<ReturnType<typeof prepareWorkspaceState>>
 
 /** 仅生成比较副本。原件未给编号的效果不应因再次加载产生的新编号而被误判为修改。 */
-function prepareFormalBaseline(scheme: DamageCalcHistoryEntry, draftGains: ExtraBuffGain[]) {
+async function prepareFormalBaseline(scheme: DamageCalcHistoryEntry, draftGains: ExtraBuffGain[]) {
   const generatedEffects = new Set<BuffEffect>()
-  const { entry } = prepareWorkspaceState(draftFromScheme(scheme), generatedEffects)
+  const { entry } = await prepareWorkspaceState(draftFromScheme(scheme), generatedEffects)
   if (!generatedEffects.size) return entry
   const savedById = new Map(draftGains.map(card => [card.id, card]))
   for (const gain of entry.panelState.extraGains) {
@@ -2129,7 +2089,7 @@ function prepareFormalBaseline(scheme: DamageCalcHistoryEntry, draftGains: Extra
 }
 
 async function applyWorkingState(
-  { entry, notice, discardedCount, restoredChecks }: ReturnType<typeof prepareWorkspaceState>,
+  { entry, notice, discardedCount, restoredChecks }: PreparedWorkspace,
   selection?: { id: string; revision?: number | null },
 ): Promise<void> {
   workspaceGeneration.value++
@@ -2157,20 +2117,9 @@ async function applyWorkingState(
     flowArchive.value = entry.flowVariants
     staggerPhase.value = entry.staggerPhase
     Object.assign(environment, resolveWorkspaceEnvironment(entry))
-    // 方案记录的期数在当前目录里找不到（下架 / 重导）：说清楚，别只留一个空下拉。
-    // 目录还没加载完时不判定，避免把「正在加载」误报成「期数不可用」。
-    const envModeCatalogLoaded =
-      entry.envBuffMode === 'crisis'
-        ? crisisPhases.value.length > 0
-        : entry.envBuffMode === 'defense'
-          ? defenseSeasons.value.length > 0
-          : entry.envBuffMode === 'deduction'
-            ? deductionPeriods.value.length > 0
-            : false
-    const envPhaseMissing =
-      envModeCatalogLoaded &&
-      !!entry.envBuffPhaseId &&
-      !envPhaseOptions.value.some((option) => option.id === entry.envBuffPhaseId)
+    const { envBuffMode: mode, envBuffPhaseId: phaseId } = environment
+    const envPhaseMissing = mode !== 'none' && !!phaseId &&
+      environmentErrors[mode] === '' && !hasEnvironmentPhase(mode, phaseId)
 
     applyWorkspaceInputs(entry.panelState)
     const applyPanelSnapshot = (isRestoreReplay = false) => {
@@ -2188,7 +2137,7 @@ async function applyWorkingState(
     // 否则新角色的面板要等下一帧才进快照，槽位卡片与预览会先用旧角色的面板渲染一帧。
     applyPanelSnapshot()
 
-    // Buff 默认同步仍等队伍签名 watch 跑完再覆盖。
+    // 队伍和面板完成回填后，再应用这份方案自身的勾选。
     // 返回的 Promise 在恢复（含面板快照与 Buff 重放）真正结束后才 resolve：
     // 调用方必须等它再取比较用面板，避免与恢复内部的 nextTick 同一拍拿到尚未恢复的面板。
     await nextTick()
@@ -2527,26 +2476,26 @@ async function restoreWorkingState(): Promise<void> {
 
 async function restoreSnapshot(snapshot: RestoreSnapshot) {
   const { draft, scheme, currentSchemeId, schemeRevision, draftRevision } = snapshot
-  let prepared: ReturnType<typeof prepareWorkspaceState> | undefined
+  let prepared: PreparedWorkspace | undefined
   let baseline: DamageCalcWorkingDraft | null = null
   let sourceIssue = snapshot.sourceReadFailed ? '暂时无法读取草稿来源' : ''
   try {
     if (!calculatorBuffStore.skillTargetCatalogReady) throw new Error('招式目录尚未核实，请重试读取')
     if (draft) {
-      prepared = prepareWorkspaceState(draft)
+      prepared = await prepareWorkspaceState(draft)
       if (scheme && draft.loadedSchemeRevision === schemeRevision) {
         // 来源单独核对，正式方案无法应用时不能阻止已通过检查的草稿恢复。
         try {
-          baseline = prepareFormalBaseline(scheme, prepared.entry.panelState.extraGains)
+          baseline = await prepareFormalBaseline(scheme, prepared.entry.panelState.extraGains)
         } catch (error) {
           sourceIssue = '无法核实草稿来源（' + describeStorageFailure(error) + '）'
         }
       }
     } else if (currentSchemeId) {
       if (!scheme) throw new Error('当前方案不可用，请检查方案库')
-      prepared = prepareWorkspaceState(draftFromScheme(scheme))
+      prepared = await prepareWorkspaceState(draftFromScheme(scheme))
     } else if (workspaceState.value !== 'opening' || calculatorBuffStore.customSkills.length) {
-      prepared = prepareEmptySchemeState()
+      prepared = await prepareEmptySchemeState()
     }
   } catch (error) {
     // 已读出但不可应用的草稿版本只供明确替换，不能授权更新当前编辑。
@@ -2681,9 +2630,6 @@ function prepareTheory(result: TheorySelection): ReturnType<PrepareTheory> {
       if (!entry) throw new Error('角色面板尚未就绪，请稍后重试。')
       Object.assign(entry.teamSlots[index]!, patch.gear)
       entry.panelState.externalPanel = resetSchemeExcludedPanelFields(resolveActivePanel(patch.sources)!)
-      for (const opt of buffPickerSlotOptions.value) {
-        syncBuffDefaultsForSlot(opt.index, entry.teamSlots, entry.multiSlotBuffSelection!)
-      }
       try {
         await createCatalogSchemeV4({
           entry: cloneDraftAsPlainJson(entry), makeCurrent: false,
@@ -2787,7 +2733,8 @@ async function loadHistoryEntryV4(
     if (discardRevision !== undefined && discardRevision !== record.revision) {
       return { ok: false, message: '正式方案版本已变化，请先另存编辑，再重新加载。' }
     }
-    const prepared = prepareWorkspaceState(draftFromScheme(record.entry))
+    const prepared = await prepareWorkspaceState(draftFromScheme(record.entry))
+    if (generation !== schemeLoadGeneration) return { ok: false, message: '已取消加载' }
     const selection = await storage.selectSchemeV4({
       schemeId: id,
       expectedSchemeRevision: record.revision,
@@ -2929,7 +2876,7 @@ function prepareEmptySchemeState() {
   })
 }
 
-async function applyEmptySchemeState(prepared: ReturnType<typeof prepareWorkspaceState>) {
+async function applyEmptySchemeState(prepared: PreparedWorkspace) {
   await applyWorkingState(prepared)
   for (const key of Object.keys(skillTalentLevelsByAgent)) delete skillTalentLevelsByAgent[key]
   extraGains.value = []
@@ -2971,7 +2918,7 @@ async function applyWorkspaceSnapshot(
 
 async function resetPageSchemeConfig(): Promise<SchemeSaveOutcome> {
   return runWorkspaceChange(async () => {
-    const prepared = prepareEmptySchemeState()
+    const prepared = await prepareEmptySchemeState()
     const result = await selectCatalogSchemeV4({
       schemeId: null,
       expectedDraftRevision: confirmedWorkspaceRevision(),
@@ -3173,9 +3120,11 @@ const battleContext = computed<BattleContext>(() => {
       ? (enemyInput.value.bossSource === 'manual' ? '参数已自定义' : '基础怪物')
       : '自定义怪物'
   let warning = envSchemeNotice.value
-  if (linked && (!field?.ready || (mode === 'crisis' && !linked.choice?.ready))) warning = '部分效果待录入'
-  else if (enemyInput.value.battleTarget && !linked) warning = '当前期数或目标不可用，请重新选择'
-  else if (!linked && mode !== 'none') warning = '沿用已有配置 · ' + location
+  if (!warning) {
+    if (linked && (!field?.ready || (mode === 'crisis' && !linked.choice?.ready))) warning = '部分效果待录入'
+    else if (enemyInput.value.battleTarget && !linked) warning = '当前期数或目标不可用，请重新选择'
+    else if (!linked && mode !== 'none') warning = '沿用已有配置 · ' + location
+  }
   return {
     crisis: crisisPhases.value, defense: defenseSeasons.value, enemy: enemyInput.value, mode,
     periodId: envBuffPhaseId.value, frontierId: envBuffFrontierId.value, description: description || '无场地增益',
@@ -3191,7 +3140,7 @@ function syncTargetEffects() {
     for (const { sourceKey, effect } of effects) {
       if (!isEnvironmentBuffSourceKey(sourceKey)) continue
       const enabled = linked.sources.has(sourceKey) && resolveEnvironmentBlockItemEnabled(effect, teamSlots, agents.value)
-      setBuffEffectEnabled(multiSlotBuffSelection, index, effect.id, effect.applyTarget, enabled, { manual: false })
+      syncEnvironmentEffectEnabled(multiSlotBuffSelection, index, effect, enabled)
     }
   }
 }

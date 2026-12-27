@@ -400,7 +400,7 @@ function resetDraftPanelFromSlot() {
     createDefaultSkillTalentLevels(selected.value.rank),
     fillSkillTalentLevels(
       agentId ? props.skillTalentLevelsByAgent?.[agentId] : null,
-      selected.value.rank || slot?.rank || 0,
+      selected.value.rank,
     ),
   )
   const saved = agentId ? panelOfSource(props.slotPanels?.[agentId], 'imported') : undefined
@@ -495,11 +495,11 @@ watch(
   },
 )
 
+// 打开和换人会整体回填角色，只有编辑当前角色的影画才重置等级。
 watch(
-  () => selected.value.rank,
-  (rank) => {
-    if (!open.value) return
-    // 弹窗内改影画：技能等级草稿跟随新影画档位上限（语义见 dev-docs/skill-talent-level-rank-sync.md）
+  () => [selected.value, selected.value.agentId, selected.value.rank] as const,
+  ([selection, agentId, rank], [previous, previousAgentId]) => {
+    if (!open.value || selection !== previous || agentId !== previousAgentId) return
     Object.assign(draftSkillTalentLevels, createDefaultSkillTalentLevels(rank))
   },
 )

@@ -99,6 +99,25 @@ check('折算量 = 150 × 35% = 52.5', near(entries[0]?.amount, 52.5))
 const baked = sumImportedConvertBaked(entries)
 check('按属性汇总', near(baked.critRate, 52.5) && Object.keys(baked).length === 1, JSON.stringify(baked))
 
+// 同一份三影面板，未填写等级和明确填写上限时，面板扣减与战斗转模使用同一等级。
+{
+  const ctx = structuredClone(makeCtx())
+  ctx.teamSlots[0].rank = 3
+  const pack = ctx.agents[0].mindscapeBuffs[0]
+  const effects = [...pack.effects, ...pack.effectBlocks.flatMap(block => block.effects)]
+  for (const effect of effects) {
+    if (effect.stat !== 'critRate' || effect.convert?.from !== 'critDmg') continue
+    Object.assign(effect.convert, { ratioLevelSource: 'skillLevelSpecial', ratioPercent: 10, ratioPercentPerLevel: 1 })
+  }
+  const amount = levels => collectImportedConvertBaked(ctx, 0, gamePanel(), { skillTalentLevels: levels })[0].amount
+  check('手填等级按 7 级折算', near(amount({ special: 7 }), 24))
+  check('缺省等级按三影上限 14 级折算', near(amount(), 34.5))
+  const restored = backfillImportedConvertBaked({
+    ...ctx, slotPanels: { sunbringer: { ...createAgentPanelSources(), importedPanel: gamePanel(), active: 'imported' } },
+  })
+  check('方案补录折算使用相同等级', near(restored.sunbringer.importedConvertBaked?.critRate, 34.5))
+}
+
 // ===================== 2. 取面板时扣减 =====================
 const storedPanel = gamePanel()
 const record = {

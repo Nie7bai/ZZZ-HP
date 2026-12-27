@@ -211,6 +211,31 @@ cases.set('K19', async () => {
     const lid=collectAllBuffEffects(level.context.panelContext)[0].effect.id
     const lp=runtimeFor(level).getHitBuffPreview(0,{...level.hits[0],buffOverride:{convertInputsByEffectId:{[lid]:9999}}})
     equal(lp.configurationParameters[lid].convertBase.value,12)
+
+    // 正式方案可省略默认等级。来源槽位和受益者不同，不能取受益者的等级或把缺省当作 0。
+    const growth = eventFixture({
+      mode, damageType: 'normal', sourceSlot: 1,
+      effects: [convert('special-level', { convert: {
+        from: 'skillLevelSpecial', panelSource: 'final', ratioPercent: 150, initialBase: 0, cap: null,
+      } })],
+    })
+    const growthId = collectAllBuffEffects(growth.context.panelContext)[0].effect.id
+    const growthHit = { ...growth.hits[0], multOverrides: { directDmgMult: 100 } }
+    for (const [rank, manual, expected] of [[1, null, 12], [3, null, 14], [5, null, 16], [1, 7, 7], [1, null, 12]]) {
+      const levels = { owner: { special: 9 } }
+      if (manual != null) levels.power = { special: manual }
+      growth.teamSlots[1].rank = rank
+      const calc = runtimeFor(growth, { contextInput: { skillTalentLevelsByAgent: levels } })
+      const global = calc.getConfigurationInputs(0, 'global')
+      const preview = calc.getHitBuffPreview(0, growthHit)
+      equal(global.configurationParameters[growthId].convertBase.value, expected, mode + ' source level, rank ' + rank)
+      equal(preview.configurationParameters[growthId].convertBase.value, expected)
+      equal(preview.effectAmounts[growthId], expected * 1.5)
+      const applied = calc.getHitDetail(growthHit).evaluation.effectRecords
+        .filter(record => record.effectId === growthId && record.usedInputs.length)
+      ok(applied.length && applied.every(record => record.amount === expected * 1.5))
+      if (manual == null) ok(!Object.hasOwn(levels, 'power'))
+    }
   }
 })
 

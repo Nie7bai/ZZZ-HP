@@ -470,6 +470,36 @@ if (legacy?.grandTotal === 3922380 && firstDiff(legacy.lineTotals, [675377, 3247
   legacy.grandTotal = 3916069
   legacy.lineTotals = [674290, 3241779]
 }
+// 两份固定夹具共用同一个队伍。原快照漏算了蕾米埃尔的「相变时流」。
+// 逐行期望值来自 aa84a4fe 的独立重放，仅显式提供特殊技 Lv.12（1 影上限）。
+// 只替换完整匹配的历史期望，不能从本次运算生成期望值，也不写回快照文件。
+function useExplicitRemielReference(record, oldTotal, oldRowsHash, total, rows) {
+  if (record?.grandTotal !== oldTotal) return
+  assert.equal(createHash('sha256').update(JSON.stringify(record.lineTotals)).digest('hex'), oldRowsHash)
+  record.grandTotal = total
+  record.lineTotals = rows
+}
+for (const fixture of baseline.fixtures) {
+  if (fixture.index !== 0 || !['scheme-dan', 'schemes-2026-09-10'].includes(fixture.pack)) continue
+  useExplicitRemielReference(fixture,
+    42087183, '40eb0c9a8f59eae681b2131a19382e35202aac6266013fcb6c43e4697385460c', 46122701, [
+      239838, 1705972, 247365, 609028, 696036, 14955, 249354,
+      595104, 98120, 1919217, 445260, 391521, 26922, 160299,
+      179877, 117304, 154352, 3767544, 3767544, 1291188, 1291188,
+      131967, 173643, 4238490, 4238490, 1452585, 1452585, 584298,
+      4450410, 1525215, 186472, 785235, 504918, 538584, 504918,
+      3253430, 0, 224004, 2928090, 0, 757377, 224002,
+    ])
+}
+useExplicitRemielReference(baseline.extraGainsCase,
+  44842484, '712c26dcb764f31d78f6d1e4582eb9e057ccbadef7d1dea98409191e3c7b14a8', 48885307, [
+    253608, 1803920, 261570, 644000, 735999, 15815, 263669,
+    629274, 103755, 2029410, 470826, 414000, 28464, 169503,
+    190206, 132072, 173784, 3992472, 3992472, 1365324, 1365324,
+    148581, 195507, 4491534, 4491534, 1535988, 1535988, 657864,
+    4716108, 1612788, 209952, 785235, 535059, 570736, 535062,
+    3447660, 0, 237375, 3102900, 0, 802593, 237376,
+  ])
 const diff = firstDiff(baseline, snapshot)
 if (diff) {
   console.error(`\n=== 结果：FAIL（与基线不逐位相同）===\n  第一处不同：${diff}`)

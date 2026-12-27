@@ -65,20 +65,26 @@ async function verify(label, fault, test, options = {}) {
       }
     }
     options.beforeMount?.(store)
-    const dependencies = options.fetchPhases
-      ? { ...imports, '@/api/crisisAssault': { ...imports['@/api/crisisAssault'], fetchCrisisAssaultPhases: options.fetchPhases } }
-      : options.lookupBossInfo
-      ? { ...imports, '@/api/bossInfo': { ...imports['@/api/bossInfo'], lookupBossInfo: options.lookupBossInfo } }
-      : imports
+    const dependencies = { ...imports }
+    for (const [api, method, request] of [
+      ['crisisAssault', 'fetchCrisisAssaultPhases', options.fetchPhases],
+      ['defense', 'fetchDefenseSeasons', options.fetchDefense],
+      ['deduction', 'fetchDeductionPhases', options.fetchDeduction],
+      ['bossInfo', 'lookupBossInfo', options.lookupBossInfo],
+    ]) {
+      const key = '@/api/' + api
+      if (request) dependencies[key] = { ...imports[key], [method]: request }
+    }
     page = mountVueSetup(url, { plugins: [pinia], imports: dependencies, expose: [
       'previewImport', 'importSchemePack', 'retryPersistWorkingDraft', 'enemyInput', 'crisisPhases', 'defenseSeasons',
-      'multiSlotBuffSelection', 'buffPickerViewSlotIndex', 'buildBuffCollectContext', 'loadEnvironmentBuffCatalogs', 'buffPickerOpen',
+      'multiSlotBuffSelection', 'mainSlotBuffSelection', 'buffPickerViewSlotIndex', 'buildBuffCollectContext', 'loadEnvironmentBuffCatalogs', 'buffPickerOpen',
       'restoreWorkingState', 'panelCalcSectionRef', 'activeHistoryId', 'loadHistoryEntry', 'saveHistoryEntry',
       'overwriteHistoryEntry', 'draftSaveWarning', 'catalogSnapshot', 'refreshCatalogSnapshot', 'captureWorkingDraft',
       'persistWorkingDraftNow', 'hasUnsavedChanges', 'resetPageSchemeConfig', 'discardWorkspaceChanges', 'renameFlow',
       'notifyWorkspaceLeave', 'onCatalogItemsDeleted', 'recoveryNotice', 'bangbooRefine', 'envBuffMode', 'envBuffVersion',
       'envBuffPhaseId', 'envBuffFrontierId', 'envBuffNodeId', 'comparisonSession',
       'historySectionRef', 'extraGains', 'schemeSlots', 'slotPanels', 'applyUnifiedImport',
+      'teamSlots', 'clearSlot', 'envSchemeNotice', 'envBuffFilterHint', 'battleContext', 'restoreCommittedSchemePack',
     ] })
     const vm = page.vm
     vm.panelCalcSectionRef = {
@@ -1014,6 +1020,389 @@ await verify('N11 不借被剔除的同号卡片忽略显式效果编号的修�
   {id:'g',sourceSlot:9,applySlot:'team',effects:[{kind:'fixed',stat:'dmgBonus',value:5}]},
   {id:'g',sourceSlot:0,applySlot:'team',effects:[{kind:'fixed',stat:'dmgBonus',id:'explicit',value:5}]},
 ]}}})})
+
+// 一份只带环境勾选快照的合法方案。对照勾选与求值，不能只断言页面完成加载。
+const { collectAllBuffEffects } = await import('@/utils/panelBuffCalc')
+const { isEffectEnabled } = await import('@/utils/buffEffect')
+const roomBuff = withRoom.frontiers[0].rooms[0].roomBuff
+function environmentEntry(entry, mode, sourceKey) {
+  const check = { sourceKey, effects: [{ id: sourceKey + '::b::team::effect', enabled: true, manual: true }] }
+  return { ...entry, envBuffMode: mode, envBuffPhaseId: 'season',
+    envBuffFrontierId: mode === 'defense' ? 'current' : '', envBuffNodeId: mode === 'deduction' ? 'test' : '',
+    envBuffChecks: { team: [check], bySlot: {} } }
+}
+const defenseEntry = entry => environmentEntry(entry, 'defense', 'defense-buff-181')
+function assertEnvironmentEnabled(vm, key) {
+  const hit = collectAllBuffEffects(vm.buildBuffCollectContext(0)).find(item => item.sourceKey === key)
+  assert.ok(hit, '真实场地目录中应有该效果')
+  assert.equal(isEffectEnabled(hit.effect, vm.multiSlotBuffSelection.team), true, '勾选必须参与本次求值')
+  assert.equal(vm.envSchemeNotice, '')
+}
+for (const [mode, key, api, response] of [
+  ['defense', 'defense-buff-181', 'fetchDefense', withRoom],
+  ['crisis', 'crisis-buff-181', 'fetchPhases', { id:'season', phase:'01', version:'2.0',
+    buffs: [{...roomBuff, lines:[]}], enemies:[] }],
+  ['deduction', 'deduction-buff-season-test-0', 'fetchDeduction', { periodId:'season', phase:'01',
+    nodes: [{type:2, nodeId:'test', name:'节点', buffs:[{ title:'临界', effect_blocks:roomBuff.effectBlocks }], layers:[]}] }],
+]) {
+  let calls = 0
+  const catalog = Promise.withResolvers()
+  await verify('R1 冷启动等待当前场地目录 ' + mode, '', async ({vm, original}) => {
+    await catalog.promise
+    await nextTick()
+    assertEnvironmentEnabled(vm, key)
+    assert.equal(calls, 1)
+    await vm.persistWorkingDraftNow()
+    assert.equal(vm.hasUnsavedChanges, false)
+    assert.deepEqual(await storage.readRestoreSnapshot(), original)
+  }, {
+    schemes: ({entry}) => ({ A: environmentEntry(entry, mode, key) }),
+    [api](variant) {
+      if (variant === 'old') return Promise.resolve([])
+      calls++
+      setTimeout(() => catalog.resolve([response]), 30)
+      return catalog.promise
+    },
+  })
+}
+
+const unrelatedCrisis = Promise.withResolvers()
+await verify('R1 仅等待有关目录，手动加载后放弃修改仍使用同一份勾选', '', async ({vm,seed}) => {
+  const id = seed.created[1].entry.id
+  const loaded = await Promise.race([
+    vm.loadHistoryEntry(id),
+    new Promise(resolve => {
+      const timer = setTimeout(() => resolve({ok:false,message:'加载防卫方案被危局请求阻塞'}), 3000)
+      unrelatedCrisis.promise.then(() => clearTimeout(timer))
+    }),
+  ]).finally(() => unrelatedCrisis.resolve([]))
+  assert.ok(loaded.ok, loaded.message)
+  assertEnvironmentEnabled(vm, 'defense-buff-181')
+  vm.enemyInput.level++
+  await vm.persistWorkingDraftNow()
+  assert.ok((await vm.discardWorkspaceChanges()).ok)
+  assertEnvironmentEnabled(vm, 'defense-buff-181')
+  assert.equal(vm.hasUnsavedChanges, false)
+}, {
+  schemes: ({entry}) => ({ A:entry, B: defenseEntry({...entry, name:'B'}) }),
+  fetchPhases: () => unrelatedCrisis.promise,
+  fetchDefense: async variant => variant === 'new' ? [withRoom] : [],
+})
+
+{
+  let online = false
+  await verify('R1 目标目录故障不能提交无增益的切换，保留旧编辑后可重试', 'healthy', async ({vm,seed,original}) => {
+    const id = seed.created[1].entry.id
+    const outcome = await vm.loadHistoryEntry(id)
+    assert.equal(outcome.ok, false)
+    assert.match(outcome.message, /防卫|环境/)
+    assert.deepEqual(await storage.readRestoreSnapshot(), original)
+    assert.equal(vm.bangbooRefine, 4)
+    online = true
+    assert.ok((await vm.loadHistoryEntry(id)).ok)
+    assertEnvironmentEnabled(vm, 'defense-buff-181')
+  }, {
+    schemes: ({entry}) => ({ A:entry, B: defenseEntry({...entry, name:'B'}) }),
+    fetchDefense: async variant => {
+      if (!online) throw Error('网络中断')
+      return variant === 'new' ? [withRoom] : []
+    },
+  })
+}
+await verify('R1 目录确实没有该房间时保留选择范围并提示缺失', '', async ({vm}) => {
+  assert.equal(vm.envBuffFrontierId, 'current')
+  assert.match(vm.envSchemeNotice, /1 条效果.*找不到/)
+  assert.equal(vm.envBuffFilterHint, vm.envSchemeNotice)
+  assert.equal(vm.battleContext.warning, vm.envSchemeNotice)
+  assert.equal(vm.hasUnsavedChanges, false)
+}, { schemes: ({entry}) => ({ A: defenseEntry(entry) }), fetchDefense: async () => [defense] })
+
+await verify('R1 目录加载完成且记录的期数已下架时才提示期数缺失', '', async ({vm}) => {
+  assert.match(vm.envBuffFilterHint, /期数已不可用/)
+  assert.equal(vm.battleContext.warning, vm.envBuffFilterHint)
+  assert.equal(vm.hasUnsavedChanges, false)
+}, { schemes: ({entry}) => ({ A: defenseEntry(entry) }), fetchDefense: async () => [] })
+
+const {createDefaultSkillTalentLevels} = await import('@/utils/skillTalentLevels')
+function twoAgents(entry, rank = 0) {
+  return { ...entry, teamSlots: pair.map(({id}) => ({agentId:id, rank})), panelState: {
+    ...entry.panelState, skillTalentLevelsByAgent: {
+      [pair[0].id]: {...createDefaultSkillTalentLevels(rank), basic:6},
+      [pair[1].id]: {...createDefaultSkillTalentLevels(rank), basic:7},
+    },
+  } }
+}
+for (const action of ['改影画','移除角色','重新导入面板']) {
+  await verify('R2 ' + action + '不能重置队友的手填等级', '', async ({vm,id}) => {
+    const basic = i => vm.captureWorkingDraft().panelState.skillTalentLevelsByAgent[pair[i].id].basic
+    assert.equal(basic(1), 7)
+    if (action === '移除角色') vm.clearSlot(0)
+    else if (action === '改影画') vm.teamSlots[0].rank = 3
+    else vm.applyUnifiedImport({...vm.captureWorkingDraft().teamSlots[0], rank:3, panelSource:'imported',
+      externalPanel:{atk:2400}, skillTalentLevels:{...createDefaultSkillTalentLevels(3), basic:9}})
+    await nextTick()
+    assert.equal(basic(1), 7)
+    if (action !== '移除角色') assert.equal(basic(0), action === '改影画' ? createDefaultSkillTalentLevels(3).basic : 9)
+    await vm.persistWorkingDraftNow()
+    storage.close()
+    await vm.restoreWorkingState()
+    assert.equal(basic(1), 7)
+    assert.equal((await storage.readScheme(id)).entry.panelState.skillTalentLevelsByAgent[pair[1].id].basic, 7)
+  }, { beforeMount(store) { store.agents=pair }, schemes:({entry})=>({A:twoAgents(entry)}) })
+}
+
+const editRoleUrl = new URL('../src/components/calculator/UnifiedPresetPicker.vue',import.meta.url)
+const roleImports = await loadVueSetupImports(editRoleUrl)
+await verify('R2 仅打开非零影画角色的编辑框不能覆盖技能等级，手动变更影画才重置', '', async ({vm}) => {
+  const editor = mountVueSetup(editRoleUrl, {
+    props:{open:false,teamSlots:vm.teamSlots,activeSlot:1,agents:defaultAgentBuffDocs.slice(0,3),wengines:[],driveDiscs:[],
+      skillTalentLevelsByAgent:{...vm.captureWorkingDraft().panelState.skillTalentLevelsByAgent,
+        [defaultAgentBuffDocs[2].id]:{basic:8}}},
+    imports:{...roleImports,'@/composables/useArcadeDialog':{useArcadeDialog:()=>({})}},
+    expose:['selected','draftSkillTalentLevels','pickAgent'],
+  })
+  try {
+    editor.props.open=true
+    await nextTick()
+    assert.equal(editor.vm.selected.rank, 1)
+    assert.equal(editor.vm.draftSkillTalentLevels.basic, 7)
+    editor.vm.selected.rank=3
+    await nextTick()
+    assert.equal(editor.vm.draftSkillTalentLevels.basic, createDefaultSkillTalentLevels(3).basic)
+    editor.vm.pickAgent(defaultAgentBuffDocs[2].id)
+    await nextTick()
+    assert.equal(editor.vm.draftSkillTalentLevels.basic, 8, '换人时按新角色已填的等级回填')
+    editor.props.open=false
+    await nextTick()
+    editor.props.open=true
+    await nextTick()
+    assert.equal(editor.vm.draftSkillTalentLevels.basic, 7)
+  } finally { editor.unmount() }
+}, {beforeMount(store){store.agents=pair},schemes:({entry})=>({A:twoAgents(entry,1)})})
+
+for (const mode of ['默认关闭','层数与职业条件']) {
+  const field = structuredClone(withRoom)
+  const effects = field.frontiers[0].rooms[0].roomBuff.effectBlocks[0].effects
+  if (mode !== '默认关闭') {
+    effects[0] = {...effects[0],kind:'stacked',valuePerStack:5,maxStacks:5,defaultStacks:2}
+    effects.push({...effects[0], id:'conditional', teamProfession:pair[0].profession || '强攻',applyTarget:'self'})
+  }
+  await verify('R3 未勾选环境效果的' + mode + '不能让改回原值的方案误报未保存', '', async ({vm,seed}) => {
+    vm.defenseSeasons=[field]
+    assert.ok((await vm.loadHistoryEntry(seed.created[1].entry.id)).ok)
+    await nextTick()
+    const before=vm.captureWorkingDraft()
+    assert.equal(collectAllBuffEffects(vm.buildBuffCollectContext(0)).filter(x => x.sourceKey==='defense-buff-181').length,effects.length)
+    assert.equal(vm.hasUnsavedChanges, false)
+    for (const rank of [1,0]) {
+      vm.teamSlots[0].rank=rank
+      await nextTick()
+      await vm.persistWorkingDraftNow()
+      if (rank) assert.equal(vm.hasUnsavedChanges,true)
+    }
+    assert.deepEqual(vm.captureWorkingDraft().multiSlotBuffSelection,before.multiSlotBuffSelection)
+    assert.equal(vm.hasUnsavedChanges,false)
+    // 中间编辑已暂存，恢复时不能再出现中途的影画或多余的环境选择。
+    const current = await storage.readRestoreSnapshot()
+    assert.equal(current.draft?.teamSlots[0].rank, 0)
+    assert.deepEqual(current.draft.multiSlotBuffSelection, before.multiSlotBuffSelection)
+    storage.close()
+    await vm.restoreWorkingState()
+    assert.equal(vm.hasUnsavedChanges,false)
+  }, {
+    beforeMount(store) { store.agents=pair },
+    schemes:({entry})=>({A:entry,B:{...twoAgents(entry),name:'B',
+      panelState:{...entry.panelState,skillTalentLevelsByAgent:Object.fromEntries(pair.map(a=>[a.id,createDefaultSkillTalentLevels(0)]))},
+      envBuffMode:'defense',envBuffPhaseId:'season',envBuffFrontierId:'current'}}),
+  })
+}
+
+await verify('R1 按槽位恢复草稿，正式基准也必须等待目录，重开不能把手动关闭改回开启', 'healthy', async ({vm})=>{
+  const eid = 'defense-buff-181::b::self::effect'
+  const selection = vm.multiSlotBuffSelection.bySlot[0]
+  assert.equal(selection?.enabledIds[eid],true)
+  assert.equal(selection.manualTouchedIds[eid],true)
+  vm.bangbooRefine=2
+  await vm.persistWorkingDraftNow()
+  assert.equal(vm.hasUnsavedChanges,false)
+  selection.enabledIds[eid]=false
+  await vm.persistWorkingDraftNow()
+  assert.equal(vm.hasUnsavedChanges,true)
+  storage.close()
+  await vm.restoreWorkingState()
+  assert.equal(vm.multiSlotBuffSelection.bySlot[0].enabledIds[eid],false)
+  assert.equal(vm.hasUnsavedChanges,true)
+  assert.ok((await vm.discardWorkspaceChanges()).ok)
+  assert.equal(vm.multiSlotBuffSelection.bySlot[0].enabledIds[eid],true)
+}, {
+  schemes:({entry})=>{
+    const saved=defenseEntry(entry)
+    const [card]=saved.envBuffChecks.team
+    card.effects[0].id='defense-buff-181::b::self::effect'
+    saved.envBuffChecks={team:[],bySlot:{0:[card]}}
+    return {A:saved}
+  },
+  fetchDefense:async variant=>{
+    if (variant==='old') return []
+    const field=structuredClone(withRoom)
+    field.frontiers[0].rooms[0].roomBuff.effectBlocks[0].effects[0].applyTarget='self'
+    await new Promise(resolve=>setTimeout(resolve,35))
+    return [field]
+  },
+})
+
+await verify('R3 已选场地同块有未满足的职业条件时，不补写关闭，手动层数继续保留', '', async ({vm})=>{
+  const key='defense-buff-181::b::team::effect'
+  const effects = collectAllBuffEffects(vm.buildBuffCollectContext(0)).filter(x=>x.sourceKey==='defense-buff-181')
+  assert.equal(effects.length, 2)
+  const before=vm.captureWorkingDraft().multiSlotBuffSelection
+  assert.equal(before.team.enabledIds[key],true)
+  assert.equal(before.team.stacksByEffectId[key],3)
+  for (const n of [1,0]) {
+    vm.teamSlots[0].rank=n
+    await nextTick()
+  }
+  await vm.persistWorkingDraftNow()
+  assert.deepEqual(vm.captureWorkingDraft().multiSlotBuffSelection, before)
+  assert.equal(vm.hasUnsavedChanges,false)
+  assert.equal((await storage.readRestoreSnapshot()).draft,null)
+  vm.multiSlotBuffSelection.team.stacksByEffectId[key]=4
+  await vm.persistWorkingDraftNow()
+  assert.equal(vm.hasUnsavedChanges,true)
+  storage.close()
+  await vm.restoreWorkingState()
+  assert.equal(vm.multiSlotBuffSelection.team.stacksByEffectId[key],4)
+  assert.equal(vm.hasUnsavedChanges,true)
+}, {
+  beforeMount(store){store.agents=pair},
+  schemes: ({entry})=>{
+    const e=defenseEntry(twoAgents(entry))
+    e.panelState.skillTalentLevelsByAgent[pair[0].id]=createDefaultSkillTalentLevels(0)
+    e.envBuffChecks.team[0].effects[0].stacks=3
+    return {A:e}
+  },
+  fetchDefense:async variant=>{
+    if (variant==='old') return []
+    const field=structuredClone(withRoom)
+    const effects=field.frontiers[0].rooms[0].roomBuff.effectBlocks[0].effects
+    const effect=effects[0]
+    effects[0]={...effect,kind:'stacked',valuePerStack:5,maxStacks:5,defaultStacks:2}
+    effects.push({...effect,id:'conditional',teamProfession:'强攻',teamProfessionValues:[null,null,10],applyTarget:'self'})
+    return [field]
+  },
+})
+
+{
+  let online = false
+  await verify('R1 覆盖包写入后遇到场地读取失败，重试只恢复已提交内容', 'healthy', async ({vm,original}) => {
+    const { SCHEME_PACK_VERSION } = await import('@shared/schemeValidation.js')
+    const row = defenseEntry({...original.scheme, id:'s:/B', name:'B'})
+    const json = JSON.stringify({type:'zzz-hp-schemes', version:SCHEME_PACK_VERSION, exportedAt:1, dirs:{},
+      schemes:{[row.id]:row}, loadedSchemeId:row.id})
+    const preview = await vm.previewImport(json, 'replace')
+    const result = await vm.importSchemePack({json,mode:'replace',expected:preview.expected})
+    assert.equal(result.ok,false)
+    assert.match(result.message,/存档已更新.*环境目录.*重试/)
+    const written = await storage.readRestoreSnapshot()
+    assert.equal(written.scheme.name,'B')
+    assert.deepEqual(written.scheme.envBuffChecks,row.envBuffChecks)
+    await vm.persistWorkingDraftNow()
+    assert.deepEqual(await storage.readRestoreSnapshot(),written)
+    online = true
+    const retry = await vm.restoreCommittedSchemePack()
+    assert.ok(retry.ok,retry.message)
+    assertEnvironmentEnabled(vm,'defense-buff-181')
+    await vm.persistWorkingDraftNow()
+    assert.deepEqual(await storage.readRestoreSnapshot(),written)
+  }, {
+    fetchDefense:async variant=>{
+      if (!online) throw Error('暂时离线')
+      return variant === 'new' ? [withRoom] : []
+    },
+  })
+}
+
+// 存量方案可以省略默认值。影画往返时既不得补写原有默认值，也不得留下中途才出现的增益。
+for (const edit of ['切回原影画','手动禁用并设为零层']) {
+  const buff = { ...roomBuff.effectBlocks[0].effects[0], applyTarget:'self', kind:'stacked',
+    maxStacks:5, defaultStacks:2, valuePerStack:5 }
+  const roles = [
+    {...pair[0], profession:'强攻', mindscapeBuffs:[
+      {effectBlocks:[{id:'initial', name:'初始', effects:[buff,
+        {...buff,id:'conditional',teamProfession:'强攻',teamProfessionValues:[5,5,5]}]}]},
+      {effectBlocks:[{id:'first',name:'一影',effects:[{...buff,applyTarget:'team'}]}]},
+    ]},
+    {...pair[1], mindscapeBuffs:[{effectBlocks:[{id:'ally',name:'队友',effects:[{...buff,applyTarget:'team'}]}]}]},
+  ]
+  await verify('R3 真实角色默认增益与新增影画效果 ' + edit, '', async ({vm})=>{
+    const { setBuffEffectEnabled, setBuffEffectStacks } = await import('@/utils/panelBuffCalc')
+    const entries = () => collectAllBuffEffects(vm.buildBuffCollectContext(0))
+    const initial = entries().find(item=>item.blockId==='initial' && !item.effect.teamProfession).effect
+    const auto = entries().find(item=>item.effect.teamProfession).effect
+    const manual = edit!=='切回原影画'
+    const start = vm.captureWorkingDraft().multiSlotBuffSelection
+    assert.ok(isEffectEnabled(initial,vm.mainSlotBuffSelection))
+    assert.ok(isEffectEnabled(auto,vm.mainSlotBuffSelection))
+    if (manual) {
+      setBuffEffectEnabled(vm.multiSlotBuffSelection,0,initial.id,'self',false)
+      setBuffEffectStacks(vm.multiSlotBuffSelection,0,initial.id,'self',0)
+    }
+    vm.teamSlots[0].rank=1
+    await nextTick()
+    const first=entries().find(item=>item.blockId==='first').effect
+    assert.ok(isEffectEnabled(first,vm.mainSlotBuffSelection))
+    vm.teamSlots[0].rank=0
+    await nextTick()
+    assert.ok(!entries().some(item=>item.blockId==='first'))
+    await vm.persistWorkingDraftNow()
+    if (!manual) {
+      assert.deepEqual(vm.captureWorkingDraft().multiSlotBuffSelection,start)
+      assert.equal((await storage.readRestoreSnapshot()).draft,null)
+    }
+    assert.equal(vm.hasUnsavedChanges,manual)
+    storage.close()
+    await vm.restoreWorkingState()
+    assert.equal(vm.hasUnsavedChanges,manual)
+    assert.equal(isEffectEnabled(initial,vm.mainSlotBuffSelection),!manual)
+    assert.ok(isEffectEnabled(auto,vm.mainSlotBuffSelection))
+    if (manual) assert.equal(vm.mainSlotBuffSelection.stacksByEffectId[initial.id],0)
+  }, {
+    beforeMount(store){store.agents=roles},
+    schemes:({entry})=>{
+      const e=twoAgents(entry)
+      e.panelState.skillTalentLevelsByAgent[pair[0].id]=createDefaultSkillTalentLevels(0)
+      return {A:e}
+    },
+  })
+}
+
+await verify('R2 / R3 未单列技能等级的角色随影画取上限，改回时不新建等级记录', '', async ({vm})=>{
+  const {fillSkillTalentLevels} = await import('@/utils/skillTalentLevels')
+  const state=()=>vm.captureWorkingDraft().panelState.skillTalentLevelsByAgent
+  const before=state()
+  assert.equal(before[pair[0].id],undefined)
+  assert.equal(before[pair[1].id].basic,7)
+  for (const rank of [3,0]) {
+    vm.teamSlots[0].rank=rank
+    await nextTick()
+    assert.equal(fillSkillTalentLevels(state()[pair[0].id],vm.teamSlots[0].rank).basic,rank===3?14:12)
+    assert.equal(state()[pair[1].id].basic,7)
+    await vm.persistWorkingDraftNow()
+  }
+  assert.deepEqual(state(),before)
+  assert.equal(vm.hasUnsavedChanges,false)
+  storage.close()
+  await vm.restoreWorkingState()
+  assert.deepEqual(state(),before)
+  assert.equal(vm.hasUnsavedChanges,false)
+}, {
+  beforeMount(store){store.agents=pair},
+  schemes:({entry})=>{
+    const e=twoAgents(entry)
+    delete e.panelState.skillTalentLevelsByAgent[pair[0].id]
+    return {A:e}
+  },
+})
 
 const pickerUrl = new URL('../src/components/calculator/EnemyBossPickerModal.vue',import.meta.url)
 const pickerImports = await loadVueSetupImports(pickerUrl)

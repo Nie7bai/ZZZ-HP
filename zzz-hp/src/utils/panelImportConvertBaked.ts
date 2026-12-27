@@ -16,7 +16,7 @@ import {
   resolveCollectedEffectSourceSlot,
   type PanelCalcContext,
 } from '@/utils/panelBuffCalc'
-import type { SkillTalentLevels } from '@/utils/skillTalentLevels'
+import { fillSkillTalentLevels, type SkillTalentLevels } from '@/utils/skillTalentLevels'
 
 /**
  * 「面板导入」的数字里**已经含着的**转模折算。
@@ -74,6 +74,10 @@ export function collectImportedConvertBaked(
   options?: { skillTalentLevels?: Partial<SkillTalentLevels> | null },
 ): ImportedConvertBakedEntry[] {
   const panelValues = panelToConvertAttrValues(fillPanelStatsDefaults(panel))
+  const slot = ctx.teamSlots[slotIndex]
+  const levels = slot?.agentId
+    ? fillSkillTalentLevels(options?.skillTalentLevels ?? ctx.skillTalentLevelsByAgent?.[slot.agentId], slot.rank)
+    : undefined
   const entries: ImportedConvertBakedEntry[] = []
   for (const item of collectAllBuffEffects(ctx)) {
     const effect = item.effect
@@ -93,7 +97,7 @@ export function collectImportedConvertBaked(
       effect,
       panelValues,
       { external: panelValues },
-      options?.skillTalentLevels,
+      levels,
     )
     if (!detail.amount) continue
     entries.push({
