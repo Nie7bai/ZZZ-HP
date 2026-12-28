@@ -3,8 +3,7 @@
  *
  * 依据：面板通用上文原本会丢掉所有带伤害类型条件的效果（`docs/specs/buff-pipeline.md` §「通用面板」），
  * 但锋御的直伤固定是锐化，额外能力的「锐暴伤害提升 25%」这类效果在面板里必须可见。
- * 面板汇总对锋御改用 `directSubKind: 'sharpen'` + `generic: false`：类型条件按锐化匹配，
- * 招式限定效果仍因没有具体招式而不命中。
+ * 锋御的通用面板仅放行锐爆字段按锐化匹配。招式限定效果仍不命中。
  *
  * 运行：npx vite-node scripts/test-fengyu-sharpen-panel.mjs
  */
@@ -14,10 +13,13 @@ import { createDefaultExternalPanel, createDefaultAffixDriveDiscMainStats } from
 import { normalizeSelfTeamBuffs } from '../src/utils/calculatorUi.ts'
 import { computePanelStages } from '../src/utils/panelBuffCalc.ts'
 import {
+  evaluateAffixCounts,
+  evaluateAffixCountsForSweep,
   buildGlobalPanelContext,
   buildOptimalEvalContext,
 } from '../src/utils/optimalAffixAlloc.ts'
-import { buildGenericPanelSkillContext } from '../src/utils/resolvedHit.ts'
+import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
+import { buildGenericPanelSkillContext, resolveFlow } from '../src/utils/resolvedHit.ts'
 import { EMPTY_BANGBOO_DOC } from '../src/utils/panelImportConvertBaked.ts'
 import { computeExternalPanelFromTeamSlot } from '../src/utils/affixPanelCalc.ts'
 import { externalPreviewFields, withBaseSharpenForDisplay } from '../src/utils/teamPanelPreview.ts'
@@ -67,7 +69,7 @@ function panel() {
   return { ...createDefaultExternalPanel(), hp: 6000, atk: 1500, def: 900, critRate: 33.8, critDmg: 50, mastery: 80, anomalyControl: 90, energyRegen: 120, directDmgMult: 100 }
 }
 
-function makeEvalContext(teamSlots, agents) {
+function makeEvalContext(teamSlots, agents, damageKind = 'direct', hits) {
   const activeSlotPanels = Object.fromEntries(teamSlots.map((item) => [item.agentId, panel()]))
   return buildOptimalEvalContext({
     isMb: false,
@@ -83,8 +85,8 @@ function makeEvalContext(teamSlots, agents) {
     enemyInput: { level: 60, defense: 952.8, resistanceType: 'normal', vulnerableMultiplier: 1, staggerMultiplier: 1.5, specialMultiplier: 1 },
     baseDamageSource: 'def',
     activeSlotPanels,
-    // 页面交给运行期的是通用上下文；锋御面板应在 buildGlobalPanelContext 里自行换成锐化口径
-    skillContext: buildGenericPanelSkillContext({ element: '火', damageKind: 'direct' }),
+    hits,
+    skillContext: buildGenericPanelSkillContext({ element: agents[0].element, damageKind, staggerPhase: 'stagger' }),
   })
 }
 
@@ -102,6 +104,37 @@ const duoSlots = [slot('sunbringer'), slot('claret')]
 const duoAgents = [SUNBRINGER, CLARET]
 check('挽昼面板 200', sharpenCritOf(duoSlots, duoAgents, 0) === 200, String(sharpenCritOf(duoSlots, duoAgents, 0)))
 check('克拉蕾面板 200', sharpenCritOf(duoSlots, duoAgents, 1) === 200, String(sharpenCritOf(duoSlots, duoAgents, 1)))
+
+const panelOnly = ['direct', 'anomaly'].map(kind => {
+  const ctx = makeEvalContext(duoSlots, duoAgents, kind)
+  const result = evaluateAffixCounts(ctx, createEmptyAffixCounts())
+  assert.equal(result.finalPanel.sharpenCritDmgBonus, 200)
+  return result.grandTotal
+})
+assert.ok(panelOnly[0] > 0)
+assert.equal(panelOnly[1], 0, '无异常倍率时，面板显示锐爆不能把异常试算切成直伤')
+for (const damageType of ['sharpen', 'attributeAnomaly']) {
+  const skill = { id: 'event', name: '事件', agentId: SUNBRINGER.id, source: 'custom', damageType,
+    skillTypes: ['basic'], multiplierMode: 'fixed', baseMult: 100 }
+  const flow = [{ id: 'r', ownerAgentId: skill.agentId, skillId: skill.id, skillSource: skill.source,
+    anomalyPowerAgentId: skill.agentId, triggerAgentId: skill.agentId, count: 1, staggerPhase: 'stagger', critMode: 'expected' }]
+  const { hits } = resolveFlow({ teamSlots: duoSlots, slots: [{ flow }], findSkill: () => skill })
+  assert.equal(hits.length, 1)
+  const totals = ['direct', 'anomaly'].map(kind => {
+    const ctx = makeEvalContext(duoSlots, duoAgents, kind, hits)
+    const counts = createEmptyAffixCounts()
+    const result = evaluateAffixCounts(ctx, counts)
+    const global = computePanelStages(panel(), buildGlobalPanelContext(ctx, null, 0)).finalBreakdown
+    assert.equal(ctx.panelContext.skillContext.damageKind, kind)
+    assert.equal(global.finalPanel.sharpenCritDmgBonus, 200)
+    assert.equal(result.finalPanel.sharpenCritDmgBonus, 200, damageType + ' / ' + kind)
+    assert.equal(result.eventLines.length, 1)
+    assert.equal(result.grandTotal, evaluateAffixCountsForSweep(ctx, counts).grandTotal)
+    assert.ok(result.grandTotal > 0)
+    return result.grandTotal
+  })
+  assert.equal(totals[0], totals[1])
+}
 
 console.log('\n[3] 非锋御角色不受锐化口径影响')
 const normalPanel = { ...createDefaultExternalPanel(), hp: 8000, atk: 2500, def: 600, critRate: 40, critDmg: 100, mastery: 100, anomalyControl: 100, energyRegen: 120, directDmgMult: 100 }
@@ -145,6 +178,7 @@ const skillScopedAgent = {
   }),
 }
 const scopedCtx = makeEvalContext([{ ...slot('fengyu-skill-scoped') }], [skillScopedAgent])
+assert.equal(evaluateAffixCounts(scopedCtx, createEmptyAffixCounts()).finalPanel.sharpenCritDmgBonus, 150)
 const scopedGlobal = buildGlobalPanelContext(scopedCtx, null, 0)
 const scopedFinal = computePanelStages(panel(), scopedGlobal).finalBreakdown.finalPanel
 check('招式限定锐化 99 不面板', scopedFinal.sharpenCritDmgBonus === 150, String(scopedFinal.sharpenCritDmgBonus))
@@ -180,6 +214,7 @@ const sharpenDefenseAgent = {
   ),
 }
 const defenseCtx = makeEvalContext([slot('fengyu-sharpen-defense')], [sharpenDefenseAgent])
+assert.equal(evaluateAffixCounts(defenseCtx, createEmptyAffixCounts()).finalPanel.reduceDefense, 0)
 const defenseGlobal = buildGlobalPanelContext(defenseCtx, null, 0)
 const defenseFinal = computePanelStages(panel(), defenseGlobal).finalBreakdown.finalPanel
 check('锐化减防 20 不进全局面板', defenseFinal.reduceDefense === 0, String(defenseFinal.reduceDefense))

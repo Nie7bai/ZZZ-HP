@@ -489,11 +489,11 @@ function resolvePanelOnlyDamageCalcBase(ctx: OptimalEvalContext) {
 
 function computePanelOnlyBreakdown(ctx: OptimalEvalContext, external: PanelStats, includeDetails = true) {
   const { panelContext } = ctx
-  const skillContext = panelContext.skillContext
-  const breakdown = computeFinalPanel(external, {
-    ...buildPanelContextForSlot(ctx, panelContext.mainSlotIndex, external, external),
-    skillContext: skillContext ?? undefined,
-  }, { includeDetails, trackZoneSources: zoneSchemeNeedsProviderTracking() })
+  const slot = panelContext.mainSlotIndex
+  const context = buildPanelContextForSlot(ctx, slot, external, external, panelContext.skillContext?.generic
+    ? { skillContext: displayPanelSkillContext(ctx, slot), rowBuffOverride: null }
+    : undefined)
+  const breakdown = computeFinalPanel(external, context, { includeDetails, trackZoneSources: zoneSchemeNeedsProviderTracking() })
   const zoneInputs = buildZoneInputs(breakdown, panelContext.mainSlotIndex)
   return { breakdown, zoneInputs }
 }
@@ -729,6 +729,19 @@ export function buildEventPanelContext(
   })
 }
 
+/** 只为通用面板匹配增益。保留原始分析模式，事件的类型仍由实际出手决定。 */
+function displayPanelSkillContext(ctx: OptimalEvalContext, slotIndex: number, skill = ctx.panelContext.skillContext) {
+  const agentId = ctx.panelContext.teamSlots[slotIndex]?.agentId
+  const agent = ctx.panelContext.agents.find(item => item.id === agentId)
+  const sharpen = agent?.profession === FENGYU_PROFESSION
+  return buildGenericPanelSkillContext({
+    element: agent?.element,
+    staggerPhase: skill?.staggerPhase ?? 'stagger',
+    damageKind: sharpen ? 'direct' : skill?.damageKind,
+    ...(sharpen ? { directSubKind: 'sharpen', genericAllowedStats: ['sharpenCritDmgBonus'] } : {}),
+  })
+}
+
 /** 全局通用视图与事件视图共用槽位/来源装配，行级状态不进入全局。 */
 export function buildGlobalPanelContext(
   ctx: OptimalEvalContext,
@@ -738,29 +751,11 @@ export function buildGlobalPanelContext(
   const mainPanel = resolveMainExternalPanel(ctx, mainExternal)
   const agentId = ctx.panelContext.teamSlots[slotIndex]?.agentId ?? ''
   const external = resolveExternalForAgent(ctx, agentId, slotIndex, mainPanel)
-  const skill = ctx.panelContext.skillContext
-  const agent = ctx.panelContext.agents.find(item => item.id === agentId)
-  const isFengYu = agent?.profession === FENGYU_PROFESSION
-  const base = buildPanelContextForSlot(ctx, slotIndex, external, mainPanel, {
+  return buildPanelContextForSlot(ctx, slotIndex, external, mainPanel, {
     rowBuffOverride: null,
     deferSourceValues: true,
-    skillContext: isFengYu
-      // 锋御的直伤固定是锐化：通用面板仍只放行「锐爆伤害加成」这一项按锐化匹配，
-      // 其余类型限定效果（如减防、增伤）保持事件内结算，招式限定效果同样不命中。
-      ? buildGenericPanelSkillContext({
-        element: agent?.element,
-        damageKind: 'direct',
-        staggerPhase: skill?.staggerPhase ?? 'stagger',
-        directSubKind: 'sharpen',
-        genericAllowedStats: ['sharpenCritDmgBonus'],
-      })
-      : buildGenericPanelSkillContext({
-        element: agent?.element,
-        damageKind: skill?.damageKind ?? 'direct',
-        staggerPhase: skill?.staggerPhase ?? 'stagger',
-      }),
+    skillContext: displayPanelSkillContext(ctx, slotIndex),
   })
-  return base
 }
 
 /**
@@ -1218,7 +1213,7 @@ export function resolveContextConfigurationParameters(
       const external = resolveExternalForAgent(ctx, ctx.panelContext.teamSlots[index]?.agentId ?? '', index, main)
       context = buildPanelContextForSlot(ctx, index, external, main, {
         skillContext: query.skillContext!.generic
-          ? buildGenericPanelSkillContext({ ...query.skillContext, element: ctx.panelContext.agents.find(a => a.id === ctx.panelContext.teamSlots[index]?.agentId)?.element })
+          ? displayPanelSkillContext(ctx, index, query.skillContext)
           : query.skillContext!,
         rowBuffOverride: query.rowBuffOverride,
         deferSourceValues: true,
