@@ -940,15 +940,15 @@ console.log('\n[10] 当前词条收益（与新增档收益可切换）')
   })
   const crit = currentTable.rows.find((row) => row.target === 'panel:critRate')
   check('当前暴击词条档数回填', crit?.currentRolls === 3, String(crit?.currentRolls))
-  const expected = evaluateAffixCounts(ctx, baseCounts).grandTotal -
-    evaluateAffixCounts(ctx, { ...baseCounts, critRate: 2 }).grandTotal
+  const critWithoutLast = evaluateAffixCounts(ctx, { ...baseCounts, critRate: 2 }).grandTotal
+  const expected = evaluateAffixCounts(ctx, baseCounts).grandTotal - critWithoutLast
   check(
     '当前暴击词条收益 = 当前第 3 档（只移除 1 档）的单独伤害差',
     crit != null && Math.abs(crit.currentDamageDelta - expected) < 1e-4,
     `${crit?.currentDamageDelta} vs ${expected}`,
   )
-  const allCritRollsDelta = evaluateAffixCounts(ctx, baseCounts).grandTotal -
-    evaluateAffixCounts(ctx, { ...baseCounts, critRate: 0 }).grandTotal
+  const zeroCritDamage = evaluateAffixCounts(ctx, { ...baseCounts, critRate: 0 }).grandTotal
+  const allCritRollsDelta = evaluateAffixCounts(ctx, baseCounts).grandTotal - zeroCritDamage
   check(
     '当前这一档收益区别于移除整条 3 档暴击的总收益',
     crit != null && Math.abs(crit.currentDamageDelta - allCritRollsDelta) > 1e-4,
@@ -958,6 +958,16 @@ console.log('\n[10] 当前词条收益（与新增档收益可切换）')
     '当前词条总收益 = 移除该词条当前全部 3 档暴击的伤害差',
     crit != null && Math.abs((crit.currentTotalDamageDelta ?? 0) - allCritRollsDelta) < 1e-4,
     `${crit?.currentTotalDamageDelta} vs ${allCritRollsDelta}`,
+  )
+  check(
+    '当前词条单独收益率 = 增量 ÷ 移除这一档后的总伤',
+    crit != null && Math.abs(crit.currentPercentDelta - (expected / critWithoutLast) * 100) < 1e-4,
+    `${crit?.currentPercentDelta} vs ${(expected / critWithoutLast) * 100}`,
+  )
+  check(
+    '当前词条总收益率 = 总增量 ÷ 移除该词条后的总伤',
+    crit != null && Math.abs((crit.currentTotalPercentDelta ?? 0) - (allCritRollsDelta / zeroCritDamage) * 100) < 1e-4,
+    `${crit?.currentTotalPercentDelta} vs ${(allCritRollsDelta / zeroCritDamage) * 100}`,
   )
   check('当前词条收益率 > 0', crit != null && crit.currentPercentDelta > 0, String(crit?.currentPercentDelta))
   const critRows = currentTable.rows.filter((row) => row.target === 'panel:critRate')
@@ -978,7 +988,6 @@ console.log('\n[10] 当前词条收益（与新增档收益可切换）')
     critSeries?.cumulativePercent.length === 4,
     String(critSeries?.cumulativePercent.length),
   )
-  const zeroCritDamage = evaluateAffixCounts(ctx, { ...baseCounts, critRate: 0 }).grandTotal
   const fullCritDamage = evaluateAffixCounts(ctx, baseCounts).grandTotal
   check(
     '当前词条曲线第 3 档累计 = 相对 0 档全投入的提升',
@@ -1033,7 +1042,7 @@ console.log('\n[10] 当前词条收益（与新增档收益可切换）')
     '当前词条总收益 = 移除全部当前词条后的伤害差',
     total.damageDelta > 0 && total.percentDelta > 0 &&
       Math.abs(total.damageDelta - expected) > 0 &&
-      Math.abs(total.percentDelta - (total.damageDelta / currentTable.baselineDamage) * 100) < 1e-6,
+      Math.abs(total.percentDelta - (total.damageDelta / (currentTable.baselineDamage - total.damageDelta)) * 100) < 1e-6,
     `${total.damageDelta} / ${total.percentDelta}%`,
   )
   const mainTable = computeAffixBenefitTable({
