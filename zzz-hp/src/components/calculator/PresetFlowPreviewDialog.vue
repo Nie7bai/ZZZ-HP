@@ -12,11 +12,11 @@ const props = defineProps<{
   group: SkillGroup
   ownerAgentId: string
   ownerName: string
-  issue: string
+  element: string
   findSkill: (id: string) => Skill | null
 }>()
 const emit = defineEmits<{ close: [] }>()
-const preview = computed(() => buildPresetFlowPreview(props.group, props.findSkill, props.ownerAgentId))
+const preview = computed(() => buildPresetFlowPreview(props.group, props.findSkill, props.ownerAgentId, props.element))
 function typeIconFor(skill: Skill | null) {
   return props.arcade ? skillTypeIcon(skill) : undefined
 }
@@ -36,7 +36,7 @@ function typeIconFor(skill: Skill | null) {
           共 {{ preview.totalRows }} 行 · 仅展示，不参与计算
           <span v-if="preview.invalidMembers" class="flow-preset-preview-warn"> · {{ preview.invalidMembers }} 个成员不可用</span>
         </p>
-        <p v-if="issue" class="flow-preset-preview-warn" role="alert">{{ issue }}</p>
+        <p v-if="preview.issue" class="flow-preset-preview-warn" role="alert">{{ preview.issue }}</p>
         <ul class="flow-preset-preview-list">
           <SkillFlowCard v-for="(row, index) in preview.rows" :key="row.key"
             :arcade="arcade ? 'flow' : undefined"
@@ -50,7 +50,7 @@ function typeIconFor(skill: Skill | null) {
             :stagger="false"
             :row-draggable="false"
             :skip="row.invalid"
-            :skip-reason="row.invalid ? '招式缺失或不可用于当前角色' : undefined"
+            :skip-reason="row.reason"
             :name-tooltip-enabled="false"
           />
         </ul>

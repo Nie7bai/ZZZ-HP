@@ -591,7 +591,7 @@ function selectGroup(item: SkillGroup) {
     agentId: item.agentId,
     name: item.name,
     note: item.note ?? '',
-    members: presetGroupIssue(item, store.findSkill, item.agentId)
+    members: presetGroupIssue(item, store.findSkill, item.agentId, agents.value.find(agent => agent.id === item.agentId)?.element)
       ? item.members.map(member => ({ ...member }))
       : sortSkillGroupMembers(item.members.map(member => ({ ...member }))),
   }

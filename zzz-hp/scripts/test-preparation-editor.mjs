@@ -17,11 +17,11 @@ store.presetSkillGroups = [{ id: 'g', name: '连续技', source: 'preset', agent
   members: ['A','B','A'].map((skillId, order) => ({ skillId, order, count: order === 1 ? 3 : 1, includeInFlow: true })) }]
 store.refreshPresetSkillGroups = async () => {}
 let view, slotWrites
-async function mount(prepared = [], flow = []) {
+async function mount(prepared = [], flow = [], arcade = true) {
   view?.unmount()
   slotWrites = 0
   view = await mountCalculatorComponent('SkillFlowSection', {
-    workspace: { section: 'flow', flows: [], schemeId: 's', flowId: 'first', navigate() {} },
+    workspace: arcade ? { section: 'flow', flows: [], schemeId: 's', flowId: 'first', navigate() {} } : undefined,
     agents, teamSlots: [{ agentId: 'a' }, {}, {}], slots: [{ prepared, flow }, ...[1,2].map(() => ({ prepared: [], flow: [] }))],
     flowEditable: true, flowGeneration: 1, editedSlotIndex: 0, blankRows: [],
     'onUpdate:slots': value => { slotWrites++; view.state.slots = value },
@@ -109,8 +109,29 @@ try {
     assert.equal(rows.length, 7)
     assert.equal(panel.querySelectorAll('.flow-preset-preview-list .sf-card--skip').length, 2)
     assert.match(rows[5].textContent, /missing/)
-    assert.match(panel.textContent, /招式缺失或不可用于当前角色/)
+    assert.match(rows[5].textContent, /招式不存在或不可用/)
     store.presetSkillGroups = [group]
+  })
+  await test('公共预设按当前角色元素校验，预览与插入拦截指向同一成员', async () => {
+    const groups = store.presetSkillGroups
+    const skills = store.presetSkills
+    try {
+      store.presetSkills = [...skills, { ...skills[0], agentId: '', id: 'ice', element: '冰' }]
+      store.presetSkillGroups = [{ ...groups[0], agentId: '', members: [{ skillId: 'ice', count: 2, order: 0 }] }]
+      for (const arcade of [true, false]) {
+        await mount([], [], arcade)
+        assert.equal(view.one('.flow-preset-insert').disabled, true)
+        await click('.flow-preset-preview-btn')
+        const panel = document.querySelector('.flow-preset-preview-panel')
+        assert.match(panel.querySelector('[role="alert"]').textContent, /第 1 个成员.*不适用于该角色/)
+        assert.match(panel.querySelector('.flow-preset-preview-summary').textContent, /1 个成员不可用/)
+        assert.equal(panel.querySelectorAll('.sf-card--skip').length, 2)
+        assert.equal(slotWrites, 0)
+      }
+    } finally {
+      store.presetSkills = skills
+      store.presetSkillGroups = groups
+    }
   })
   await test('组栏允许移除整组并保留组外出招', async () => {
     await mount([], [

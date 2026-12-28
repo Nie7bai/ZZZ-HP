@@ -1149,7 +1149,6 @@ const selectedPreset = computed(() => matchingPresets.value.find(group => group.
 const presetIssue = computed(() => selectedPreset.value
   ? presetGroupIssue(selectedPreset.value, buffStore.findSkill, currentAgentId.value, currentAgent.value?.element)
   : '')
-const presetPreviewOwnerAgentId = computed(() => selectedPreset.value?.agentId || currentAgentId.value)
 const presetPreviewOwnerName = computed(() => {
   const group = selectedPreset.value
   if (group?.agentId) return props.agents.find(agent => agent.id === group.agentId)?.name ?? group.agentId
@@ -3227,9 +3226,9 @@ function scrollToAppend(list: 'flow' | 'prep') {
     <PresetFlowPreviewDialog v-if="presetPreviewOpen && selectedPreset"
       :arcade="!!workspace"
       :group="selectedPreset"
-      :owner-agent-id="presetPreviewOwnerAgentId"
+      :owner-agent-id="currentAgentId"
       :owner-name="presetPreviewOwnerName"
-      :issue="presetIssue"
+      :element="currentAgent?.element ?? ''"
       :find-skill="buffStore.findSkill"
       @close="presetPreviewOpen = false"
     />
