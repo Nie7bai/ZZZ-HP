@@ -1,7 +1,10 @@
 import test from 'node:test'
+import pool from '../src/config/db.js'
+import { ensureBossDefenseSchema } from '../src/utils/bossSchema.js'
 import assert from 'node:assert/strict'
 
 import {
+  applyBackfill,
   DEFENSE_BACKFILL,
   DEFENSE_TABLES,
   summarizeDefenseRows,
@@ -40,4 +43,41 @@ test('没有旧值时全为 0（幂等预检）', () => {
     summarizeDefenseRows([{ defense: 952.8, count: 216 }]).map((item) => item.rows),
     [0, 0],
   )
+})
+
+test('运行时只升级零位小数列，保留更高精度列', async t => {
+  const altered = []
+  t.mock.method(pool, 'query', async (sql, args) => {
+    const table = args[0]
+    if (sql.includes('COUNT(*)')) return [[{ c: 1 }]]
+    if (sql.includes('information_schema.COLUMNS')) {
+      return [[{ dataType: 'decimal', scale: table === 'boss' ? 0 : 2 }]]
+    }
+    if (sql.startsWith('ALTER TABLE')) altered.push(table)
+    return [[]]
+  })
+  await ensureBossDefenseSchema()
+  assert.deepEqual(altered, ['boss'])
+})
+
+test('旧值消失但指定行仍为 476 时回滚，不能用其他行的正确值抵消', async () => {
+  const transactions = []
+  const connection = {
+    async beginTransaction() { transactions.push('begin') },
+    async commit() { transactions.push('commit') },
+    async rollback() { transactions.push('rollback') },
+    async query(sql, args) {
+      if (sql.includes('FOR UPDATE')) return [args[1] === 477 ? [{ id: 7 }] : []]
+      if (sql.startsWith('UPDATE')) return [{ affectedRows: 1 }]
+      if (sql.includes('WHERE id IN')) {
+        assert.deepEqual(args[1], [7])
+        return [[{ id: 7, defense: '476' }]]
+      }
+      throw new Error('未预期查询 ' + sql)
+    },
+  }
+  const result = await applyBackfill(connection)
+  assert.equal(result.committed, false)
+  assert.match(result.error, /boss.*7.*476\.2/)
+  assert.deepEqual(transactions, ['begin', 'rollback'])
 })

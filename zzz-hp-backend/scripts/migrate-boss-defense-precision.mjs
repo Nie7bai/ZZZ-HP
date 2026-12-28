@@ -7,14 +7,14 @@
  *
  * 用法：
  *   node scripts/migrate-boss-defense-precision.mjs              # 预检，不写库（默认）
- *   node scripts/migrate-boss-defense-precision.mjs --write      # 升级列精度 → 备份 → 单事务写入 → 回读校验
+ *   node scripts/migrate-boss-defense-precision.mjs --write      # 备份 → 升级列精度 → 单事务写入 → 按行回读校验
  *
  * 选项：
  *   --write                 真正写库；缺省只预检
  *   --backup-dir=<dir>      备份目录，默认 `zzz-hp-backend/migration-backups`
  *   --help                  打印本说明
  *
- * 幂等：没有 953/477 的库直接报「无需迁移」；`--write` 也不会写任何行。
+ * 幂等：列精度足够且没有 953/477 时无需迁移。结构修改独立提交。
  * 备份是两张表的全量行，回退时按 id 写回 defense 即可。
  * 退出码：0 = 成功（含「无需迁移」）；1 = 失败。
  */
@@ -24,21 +24,19 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import mysql from 'mysql2/promise'
 import dotenv from 'dotenv'
+import { DEFENSE_TABLES, readDefenseColumn, upgradeDefenseColumn } from '../src/utils/bossDefenseColumn.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const BACKEND_DIR = resolvePath(__dirname, '..')
 dotenv.config({ path: join(BACKEND_DIR, '.env') })
 
-/** 只处理这两张带 defense 列的业务表。 */
-export const DEFENSE_TABLES = Object.freeze(['boss', 'boss_info'])
+export { DEFENSE_TABLES }
 
 /** 存量整数 → 精确值。 */
 export const DEFENSE_BACKFILL = Object.freeze([
   Object.freeze({ from: 953, to: 952.8 }),
   Object.freeze({ from: 477, to: 476.2 }),
 ])
-
-const DEFENSE_COLUMN_COMMENT = '防御力（一位小数：476.2 / 952.8 / 1588）'
 
 function stamp() {
   const d = new Date()
@@ -59,27 +57,6 @@ export function summarizeDefenseRows(rows) {
     to,
     rows: byFrom.get(from) ?? 0,
   }))
-}
-
-async function columnType(connection, table) {
-  const [rows] = await connection.query(
-    `SELECT DATA_TYPE AS dataType
-     FROM information_schema.COLUMNS
-     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'defense'`,
-    [table],
-  )
-  return rows[0]?.dataType ? String(rows[0].dataType).toLowerCase() : null
-}
-
-async function ensureDecimalColumn(connection, table) {
-  const type = await columnType(connection, table)
-  if (!type) return { table, altered: false, previousType: null, note: '表或 defense 列不存在，跳过' }
-  if (type === 'decimal') return { table, altered: false, previousType: type }
-  await connection.query(
-    `ALTER TABLE \`${table}\`
-     MODIFY COLUMN defense DECIMAL(8,1) NOT NULL DEFAULT 0 COMMENT '${DEFENSE_COLUMN_COMMENT}'`,
-  )
-  return { table, altered: true, previousType: type }
 }
 
 async function countTargets(connection, table) {
@@ -119,25 +96,34 @@ async function backupTables(connection, backupDir) {
         null,
         2,
       ),
-      'utf8',
+      { encoding: 'utf8', flag: 'wx' },
     )
     backups.push({ table, path, rows: rows.length })
   }
   return backups
 }
 
-async function applyBackfill(connection) {
+export async function applyBackfill(connection) {
   await connection.beginTransaction()
   try {
     const updated = {}
     for (const table of DEFENSE_TABLES) {
       updated[table] = 0
       for (const { from, to } of DEFENSE_BACKFILL) {
-        const [result] = await connection.query(
-          `UPDATE \`${table}\` SET defense = ? WHERE defense = ?`,
-          [to, from],
+        const [targets] = await connection.query(
+          'SELECT id FROM ?? WHERE defense = ? FOR UPDATE', [table, from],
         )
-        updated[table] += result.affectedRows ?? 0
+        if (!targets.length) continue
+        const ids = targets.map(row => row.id)
+        await connection.query('UPDATE ?? SET defense = ? WHERE id IN (?)', [table, to, ids])
+        const [rows] = await connection.query('SELECT id, defense FROM ?? WHERE id IN (?)', [table, ids])
+        const actual = new Map(rows.map(row => [row.id, row.defense]))
+        for (const id of ids) {
+          if (Number(actual.get(id)) !== to) {
+            throw new Error(`${table} ID ${id} 防御回读应为 ${to}，实际为 ${actual.get(id) ?? '缺失'}`)
+          }
+        }
+        updated[table] += ids.length
       }
     }
     const leftovers = {}
@@ -166,7 +152,7 @@ async function main(argv) {
         '敌方防御精度回填：953 → 952.8、477 → 476.2（boss / boss_info）',
         '',
         '  node scripts/migrate-boss-defense-precision.mjs           预检，不写库',
-        '  node scripts/migrate-boss-defense-precision.mjs --write   升级列精度 → 备份 → 单事务写入 → 回读校验',
+        '  node scripts/migrate-boss-defense-precision.mjs --write   备份 → 升级列精度 → 单事务写入 → 按行回读校验',
         '',
         '  --write               真正写库',
         '  --backup-dir=<dir>    备份目录（默认 migration-backups）',
@@ -194,7 +180,8 @@ async function main(argv) {
     const columns = {}
     const targets = {}
     for (const table of DEFENSE_TABLES) {
-      columns[table] = { type: await columnType(connection, table) }
+      columns[table] = await readDefenseColumn(connection, table)
+      if (!columns[table]) throw new Error(`缺少 ${table}.defense，无法迁移`)
       targets[table] = await countTargets(connection, table)
     }
     const totalTargets = Object.values(targets)
@@ -214,14 +201,16 @@ async function main(argv) {
     }
 
     if (write) {
-      if (totalTargets === 0) {
-        report.writeResult = { committed: false, error: null, skipped: '无需迁移（没有 953/477 行）' }
+      if (!totalTargets && !DEFENSE_TABLES.some(table => columns[table].needsUpgrade)) {
+        report.writeResult = { committed: false, error: null, skipped: '无需迁移（列精度足够且没有 953/477 行）' }
       } else {
+        report.backups = await backupTables(connection, backupDir)
         report.columnUpgrade = []
         for (const table of DEFENSE_TABLES) {
-          report.columnUpgrade.push(await ensureDecimalColumn(connection, table))
+          const column = columns[table]
+          await upgradeDefenseColumn(connection, table, column)
+          report.columnUpgrade.push({ table, altered: column.needsUpgrade, previousType: column.type })
         }
-        report.backups = await backupTables(connection, backupDir)
         report.writeResult = await applyBackfill(connection)
         if (report.writeResult.committed) {
           report.distributionAfter = {}
