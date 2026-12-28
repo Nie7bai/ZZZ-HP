@@ -51,7 +51,7 @@ export interface AffixBenefitRow {
   weight: number
   /** 当前已投入档数（按当前词条数与主属性回填） */
   currentRolls: number
-  /** 当前已投入的最后一档（第 N 档）单独带来的总伤增量（相对移除这一档） */
+  /** 当前已投入的最后一档（第 N 档，非整数档取实际零头）单独带来的总伤增量（相对移除这一档） */
   currentDamageDelta: number
   /** 当前这一档的单独收益率（%，分母为移除这一档后的总伤） */
   currentPercentDelta: number
@@ -79,6 +79,8 @@ export interface AffixBenefitSeries {
   cumulativePercent: number[]
   /** 逐档边际收益率（%） */
   marginalPercent: number[]
+  /** 每个点实际持有的档数（同 cumulativePercent 索引）；未提供时按整数索引显示 */
+  pointRolls?: number[]
   /** 该档是否已因上限不可再加（曲线图用）。**预留字段：当前全 `false`** */
   cappedAt: boolean[]
 }
@@ -207,7 +209,7 @@ export function computeAffixBenefitTable(input: AffixBenefitInput): AffixBenefit
     const percentDelta = baselineDamage > 0 ? (damageDelta / baselineDamage) * 100 : 0
     const currentRolls = currentRollsOfEntry(entry, input.currentCounts, input.currentMainStats)
     const currentRemoval = currentRolls > 0
-      ? currentEntryRemoval(entry, Math.min(1, currentRolls), ctx, baseCounts, basePanelDeltas, valuePerCount, baseExtraGains, baselineDamage)
+      ? currentEntryRemoval(entry, lastCurrentRollStep(currentRolls), ctx, baseCounts, basePanelDeltas, valuePerCount, baseExtraGains, baselineDamage)
       : { damageDelta: 0, damageAfterRemoval: baselineDamage }
     const currentTotalRemoval = currentRolls > 0
       ? currentEntryRemoval(entry, currentRolls, ctx, baseCounts, basePanelDeltas, valuePerCount, baseExtraGains, baselineDamage)
@@ -321,11 +323,14 @@ export function computeCurrentAffixBenefitSeriesForTable(
     const zeroDamage = damageWithHeld(0)
     const cumulativePercent: number[] = [0]
     const marginalPercent: number[] = [0]
+    const pointRolls: number[] = [0]
     let prevDamage = zeroDamage
     for (let n = 1; n <= steps; n += 1) {
-      const damage = damageWithHeld(n >= total ? total : n)
+      const held = n >= total ? total : n
+      const damage = damageWithHeld(held)
       cumulativePercent.push(zeroDamage > 0 ? ((damage - zeroDamage) / zeroDamage) * 100 : 0)
       marginalPercent.push(prevDamage > 0 ? ((damage - prevDamage) / prevDamage) * 100 : 0)
+      pointRolls.push(held)
       prevDamage = damage
     }
     raw.push({
@@ -335,6 +340,7 @@ export function computeCurrentAffixBenefitSeriesForTable(
       color: '',
       cumulativePercent,
       marginalPercent,
+      pointRolls,
       cappedAt: cumulativePercent.map(() => false),
     })
   }
@@ -472,10 +478,22 @@ interface CurrentEntryRemoval {
 }
 
 /**
+ * 当前已投入词条「最后一档」应移除的档数。
+ *
+ * 整数档取 1；非整数档取小数零头（如 2.5 档取 0.5），与当前词条曲线最后一段
+ * （floor(total) → total）保持同一档位区间；不足一档时取全部当前档数。
+ */
+function lastCurrentRollStep(total: number): number {
+  if (!Number.isFinite(total) || total <= 0) return 0
+  const fraction = total - Math.floor(total)
+  return fraction > 1e-9 ? fraction : Math.min(1, total)
+}
+
+/**
  * 当前已投入词条移除 `removedRolls` 档后的总伤差与移除后总伤。
  *
  * 收益率分母统一用移除后总伤，与新增词条收益「增量 ÷ 基准（不含该档）」同口径。
- * - 传 1（或不足一档时的零头）→ 「当前这一档」的单独收益；
+ * - 传最后一档档数（整数 1 / 非整数零头）→ 「当前这一档」的单独收益；
  * - 传当前全部档数 → 「该词条当前总收益」。
  */
 function currentEntryRemoval(

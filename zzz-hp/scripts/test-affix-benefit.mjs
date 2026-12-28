@@ -1063,6 +1063,74 @@ console.log('\n[10] 当前词条收益（与新增档收益可切换）')
       withoutCurrent.currentTotal.mainStatCount === 0 &&
       withoutCurrent.currentTotal.damageDelta === 0,
   )
+
+  // 非整数档数：5 条标准暴击（每档 2.4）按自定义每档 4.8 折算为 2.5 档
+  const fractionalEntries = library.map((entry) =>
+    entry.target === 'panel:critRate' ? { ...entry, perRoll: 4.8 } : entry)
+  const fractionalCounts = { ...createEmptyAffixCounts(), critRate: 5 }
+  const fractionalTable = computeAffixBenefitTable({
+    ctx,
+    baseCounts: fractionalCounts,
+    entries: fractionalEntries,
+    rollsPerStep: 1,
+    currentCounts: fractionalCounts,
+    currentMainStats: driveDiscMainStats,
+  })
+  const fractionalCrit = fractionalTable.rows.find((row) => row.target === 'panel:critRate')
+  check(
+    '非整数档数回填：5 条标准暴击 ÷ 每档 4.8 = 2.5 档',
+    fractionalCrit?.currentRolls === 2.5,
+    String(fractionalCrit?.currentRolls),
+  )
+  const fractionalFull = evaluateAffixCounts(ctx, fractionalCounts).grandTotal
+  const fractionalWithoutLastStep = evaluateAffixCounts(ctx, { ...fractionalCounts, critRate: 4 }).grandTotal
+  const fractionalZero = evaluateAffixCounts(ctx, { ...fractionalCounts, critRate: 0 }).grandTotal
+  check(
+    '非整数档数：当前词条单独收益 = 上一档到当前档（2 → 2.5）的增量',
+    fractionalCrit != null && Math.abs(fractionalCrit.currentDamageDelta - (fractionalFull - fractionalWithoutLastStep)) < 1e-4,
+    `${fractionalCrit?.currentDamageDelta} vs ${fractionalFull - fractionalWithoutLastStep}`,
+  )
+  check(
+    '非整数档数：当前词条单独收益率 = 增量 ÷ 移除零头后的总伤',
+    fractionalCrit != null &&
+      Math.abs(fractionalCrit.currentPercentDelta - ((fractionalFull - fractionalWithoutLastStep) / fractionalWithoutLastStep) * 100) < 1e-4,
+    `${fractionalCrit?.currentPercentDelta} vs ${((fractionalFull - fractionalWithoutLastStep) / fractionalWithoutLastStep) * 100}`,
+  )
+  check(
+    '非整数档数：当前词条总收益率 = 总增量 ÷ 移除全部 2.5 档后的总伤',
+    fractionalCrit != null &&
+      Math.abs(fractionalCrit.currentTotalPercentDelta - ((fractionalFull - fractionalZero) / fractionalZero) * 100) < 1e-4,
+    `${fractionalCrit?.currentTotalPercentDelta} vs ${((fractionalFull - fractionalZero) / fractionalZero) * 100}`,
+  )
+  const fractionalSeries = computeCurrentAffixBenefitSeriesForTable(
+    {
+      ctx,
+      baseCounts: fractionalCounts,
+      entries: fractionalEntries,
+      rollsPerStep: 1,
+      currentCounts: fractionalCounts,
+      currentMainStats: driveDiscMainStats,
+      maxCurveSeries: 10,
+    },
+    { rows: [fractionalCrit] },
+  ).find((series) => series.key === fractionalCrit?.entryId)
+  check(
+    '非整数档数：曲线各点实际档数为 0 / 1 / 2 / 2.5',
+    fractionalSeries?.pointRolls?.join(',') === '0,1,2,2.5',
+    JSON.stringify(fractionalSeries?.pointRolls),
+  )
+  check(
+    '非整数档数：曲线最后一点边际收益率 = 表侧单独收益率',
+    fractionalSeries != null && fractionalCrit != null &&
+      Math.abs(fractionalSeries.marginalPercent.at(-1) - fractionalCrit.currentPercentDelta) < 1e-4,
+    `${fractionalSeries?.marginalPercent.at(-1)} vs ${fractionalCrit?.currentPercentDelta}`,
+  )
+  check(
+    '非整数档数：曲线最后一点累计收益率 = 表侧总收益率',
+    fractionalSeries != null && fractionalCrit != null &&
+      Math.abs(fractionalSeries.cumulativePercent.at(-1) - fractionalCrit.currentTotalPercentDelta) < 1e-4,
+    `${fractionalSeries?.cumulativePercent.at(-1)} vs ${fractionalCrit?.currentTotalPercentDelta}`,
+  )
 }
 
 console.log(`\n结果：${passed} passed, ${failed} failed`)

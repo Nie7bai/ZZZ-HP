@@ -461,6 +461,8 @@ export interface BenefitCurveSeries {
   cumulativePercent: number[]
   /** values[n] = marginal % of the n-th roll */
   marginalPercent: number[]
+  /** 每个点实际持有的档数（同 cumulativePercent 索引）；未提供时按整数索引显示 */
+  pointRolls?: number[]
   /** values[n] = 第 n 条因上限未计入 */
   cappedAt: boolean[]
 }
