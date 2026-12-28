@@ -327938,6 +327938,62 @@
       ]
     },
     {
+      "id": "sg-a8ccbd76-afd6-4ca3-82e3-83bb3b2236c6",
+      "agentId": "billy",
+      "name": "失衡2连携3e1大（带妮可）",
+      "note": "",
+      "members": [
+        {
+          "skillId": "sk-billy-nk-1081013-main",
+          "order": 0,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-billy-nk-1081018-main",
+          "order": 1,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-billy-nk-1081016-周身射击",
+          "order": 2,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-billy-nk-1081018-main",
+          "order": 3,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-billy-nk-1081020-main",
+          "order": 4,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-billy-nk-1081013-main",
+          "order": 5,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-billy-nk-1081019-main",
+          "order": 6,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-billy-nk-1081013-main",
+          "order": 7,
+          "count": 1,
+          "includeInFlow": true
+        }
+      ]
+    },
+    {
       "id": "sg-claret-muz5p3zb",
       "agentId": "claret",
       "name": "失衡6毁伤1大",
@@ -328007,6 +328063,216 @@
           "skillId": "sk-claret-nk-1611013-毁伤",
           "order": 10,
           "count": 3,
+          "includeInFlow": true
+        }
+      ]
+    },
+    {
+      "id": "sg-c7cd8bae-7bf7-4b80-a201-30c958d06249",
+      "agentId": "ellen",
+      "name": "0鲨3霜峰1连携2e2大（带琉）",
+      "note": "",
+      "members": [
+        {
+          "skillId": "sk-ellen-nk-1191027-对中体型敌人",
+          "order": 0,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-ellen-nk-1191004-一段",
+          "order": 1,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-ellen-nk-1191005-二段",
+          "order": 2,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-ellen-nk-1191006-三段",
+          "order": 3,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-ellen-nk-1191027-对中体型敌人",
+          "order": 4,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-ellen-nk-1191017-main",
+          "order": 5,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-ellen-nk-1191011-main",
+          "order": 6,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-ellen-nk-1191012-main",
+          "order": 7,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-ellen-nk-1191027-对中体型敌人",
+          "order": 8,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-ellen-nk-1191016-main",
+          "order": 9,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-ellen-nk-1191017-main",
+          "order": 10,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-ellen-nk-1191004-一段",
+          "order": 11,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-ellen-nk-1191005-二段",
+          "order": 12,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-ellen-nk-1191006-三段",
+          "order": 13,
+          "count": 1,
+          "includeInFlow": true
+        }
+      ]
+    },
+    {
+      "id": "sg-cba73d42-3787-4730-b72a-ffea1466b8d0",
+      "agentId": "evelyn",
+      "name": "5连携1大",
+      "note": "",
+      "members": [
+        {
+          "skillId": "sk-evelyn-nk-1321015-main",
+          "order": 0,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-evelyn-nk-1321015-main",
+          "order": 1,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-evelyn-nk-1321015-main",
+          "order": 2,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-evelyn-nk-1321006-main",
+          "order": 3,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-evelyn-nk-1321016-main",
+          "order": 4,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-evelyn-nk-1321015-main",
+          "order": 5,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-evelyn-nk-1321015-main",
+          "order": 6,
+          "count": 1,
+          "includeInFlow": true
+        }
+      ]
+    },
+    {
+      "id": "sg-86639984-3f5f-4ab8-80ac-ae49effdc684",
+      "agentId": "evelyn",
+      "name": "伊琉耀4连携2大",
+      "note": "",
+      "members": [
+        {
+          "skillId": "sk-evelyn-nk-1321016-main",
+          "order": 0,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-evelyn-nk-1321015-main",
+          "order": 1,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-evelyn-nk-1321015-main",
+          "order": 2,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-evelyn-nk-1321006-main",
+          "order": 3,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-evelyn-nk-1321016-main",
+          "order": 4,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-evelyn-nk-1321015-main",
+          "order": 5,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-evelyn-nk-1321015-main",
+          "order": 6,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-evelyn-nk-1321011-缠绕",
+          "order": 7,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-evelyn-nk-1321012-引爆",
+          "order": 8,
+          "count": 1,
+          "includeInFlow": true
+        },
+        {
+          "skillId": "sk-evelyn-nk-1321006-main",
+          "order": 9,
+          "count": 1,
           "includeInFlow": true
         }
       ]
