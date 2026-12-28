@@ -14,7 +14,8 @@
  *   --backup-dir=<dir>      备份目录，默认 `zzz-hp-backend/migration-backups`
  *   --help                  打印本说明
  *
- * 幂等：没有 953/477 的库直接报「无需迁移」；`--write` 也不会写任何行。
+ * 幂等：没有 953/477 的库不写任何数据行；`--write` 仍会把 `defense` 列校正为 DECIMAL(8,1)
+ * （包括小数位为 0 的旧 DECIMAL 列），已符合精度的列不动。
  * 备份是两张表的全量行，回退时按 id 写回 defense 即可。
  * 退出码：0 = 成功（含「无需迁移」）；1 = 失败。
  */
@@ -24,6 +25,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import mysql from 'mysql2/promise'
 import dotenv from 'dotenv'
+import {
+  DEFENSE_COLUMN_COMMENT,
+  DEFENSE_COLUMN_DECIMAL,
+  defenseColumnNeedsUpgrade,
+  defenseColumnTypeLabel,
+  normalizeDefenseColumnInfo,
+} from '../src/shared/bossDefenseColumn.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const BACKEND_DIR = resolvePath(__dirname, '..')
@@ -37,8 +45,6 @@ export const DEFENSE_BACKFILL = Object.freeze([
   Object.freeze({ from: 953, to: 952.8 }),
   Object.freeze({ from: 477, to: 476.2 }),
 ])
-
-const DEFENSE_COLUMN_COMMENT = '防御力（一位小数：476.2 / 952.8 / 1588）'
 
 function stamp() {
   const d = new Date()
@@ -61,25 +67,26 @@ export function summarizeDefenseRows(rows) {
   }))
 }
 
-async function columnType(connection, table) {
+async function defenseColumnInfo(connection, table) {
   const [rows] = await connection.query(
-    `SELECT DATA_TYPE AS dataType
+    `SELECT DATA_TYPE AS dataType, NUMERIC_PRECISION AS numericPrecision, NUMERIC_SCALE AS numericScale
      FROM information_schema.COLUMNS
      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'defense'`,
     [table],
   )
-  return rows[0]?.dataType ? String(rows[0].dataType).toLowerCase() : null
+  return normalizeDefenseColumnInfo(rows[0])
 }
 
-async function ensureDecimalColumn(connection, table) {
-  const type = await columnType(connection, table)
-  if (!type) return { table, altered: false, previousType: null, note: '表或 defense 列不存在，跳过' }
-  if (type === 'decimal') return { table, altered: false, previousType: type }
+export async function ensureDecimalColumn(connection, table) {
+  const column = await defenseColumnInfo(connection, table)
+  if (!column) return { table, altered: false, previousType: null, note: '表或 defense 列不存在，跳过' }
+  const previousType = defenseColumnTypeLabel(column)
+  if (!defenseColumnNeedsUpgrade(column)) return { table, altered: false, previousType }
   await connection.query(
     `ALTER TABLE \`${table}\`
-     MODIFY COLUMN defense DECIMAL(8,1) NOT NULL DEFAULT 0 COMMENT '${DEFENSE_COLUMN_COMMENT}'`,
+     MODIFY COLUMN defense ${DEFENSE_COLUMN_DECIMAL} NOT NULL DEFAULT 0 COMMENT '${DEFENSE_COLUMN_COMMENT}'`,
   )
-  return { table, altered: true, previousType: type }
+  return { table, altered: true, previousType }
 }
 
 async function countTargets(connection, table) {
@@ -159,6 +166,57 @@ async function applyBackfill(connection) {
   }
 }
 
+/** 执行预检或写入，返回报告（不打印、不关闭连接）。 */
+export async function runDefensePrecisionMigration(connection, options = {}) {
+  const write = options.write === true
+  const backupDir = options.backupDir ?? resolvePath(BACKEND_DIR, 'migration-backups')
+  const columns = {}
+  const targets = {}
+  for (const table of DEFENSE_TABLES) {
+    const column = await defenseColumnInfo(connection, table)
+    columns[table] = {
+      type: defenseColumnTypeLabel(column),
+      numericScale: column?.numericScale ?? null,
+    }
+    targets[table] = await countTargets(connection, table)
+  }
+  const totalTargets = Object.values(targets)
+    .flat()
+    .reduce((total, item) => total + item.rows, 0)
+  const report = {
+    mode: write ? 'write' : 'dry-run',
+    database: options.database ?? {
+      host: process.env.DB_HOST || 'localhost',
+      name: process.env.DB_NAME || 'zzz',
+    },
+    backupDir,
+    mapping: DEFENSE_BACKFILL,
+    columns,
+    targets,
+    totalTargets,
+  }
+
+  if (write) {
+    report.columnUpgrade = []
+    for (const table of DEFENSE_TABLES) {
+      report.columnUpgrade.push(await ensureDecimalColumn(connection, table))
+    }
+    if (totalTargets === 0) {
+      report.writeResult = { committed: false, error: null, skipped: '无需迁移（没有 953/477 行）' }
+    } else {
+      report.backups = await backupTables(connection, backupDir)
+      report.writeResult = await applyBackfill(connection)
+      if (report.writeResult.committed) {
+        report.distributionAfter = {}
+        for (const table of DEFENSE_TABLES) {
+          report.distributionAfter[table] = await defenseDistribution(connection, table)
+        }
+      }
+    }
+  }
+  return report
+}
+
 async function main(argv) {
   if (argv.includes('--help')) {
     console.log(
@@ -191,46 +249,14 @@ async function main(argv) {
   })
   let report
   try {
-    const columns = {}
-    const targets = {}
-    for (const table of DEFENSE_TABLES) {
-      columns[table] = { type: await columnType(connection, table) }
-      targets[table] = await countTargets(connection, table)
-    }
-    const totalTargets = Object.values(targets)
-      .flat()
-      .reduce((total, item) => total + item.rows, 0)
-    report = {
-      mode: write ? 'write' : 'dry-run',
+    report = await runDefensePrecisionMigration(connection, {
+      write,
+      backupDir,
       database: {
         host: process.env.DB_HOST || 'localhost',
         name: process.env.DB_NAME || 'zzz',
       },
-      backupDir,
-      mapping: DEFENSE_BACKFILL,
-      columns,
-      targets,
-      totalTargets,
-    }
-
-    if (write) {
-      if (totalTargets === 0) {
-        report.writeResult = { committed: false, error: null, skipped: '无需迁移（没有 953/477 行）' }
-      } else {
-        report.columnUpgrade = []
-        for (const table of DEFENSE_TABLES) {
-          report.columnUpgrade.push(await ensureDecimalColumn(connection, table))
-        }
-        report.backups = await backupTables(connection, backupDir)
-        report.writeResult = await applyBackfill(connection)
-        if (report.writeResult.committed) {
-          report.distributionAfter = {}
-          for (const table of DEFENSE_TABLES) {
-            report.distributionAfter[table] = await defenseDistribution(connection, table)
-          }
-        }
-      }
-    }
+    })
   } finally {
     await connection.end()
   }
