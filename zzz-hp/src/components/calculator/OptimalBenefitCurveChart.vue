@@ -40,12 +40,19 @@ const isHidden = (key: string) => hiddenKeys.value.has(key)
  * - `selectMode = false`（默认）：悬停十字线 + 提示，保持原行为；
  * - `selectMode = true`：悬停十字线关闭；在绘图区**按住拖出选区** → 松手把 X 轴缩到那一段；**双击复位**。
  */
-const viewFrom = ref(1)
-const viewTo = ref(0) // 0 = 还没初始化，跟 maxAdded 走
-const viewRange = computed(() => {
-  const to = viewTo.value || props.maxAdded
-  const from = Math.max(1, Math.min(viewFrom.value, to))
-  return { from, to }
+// 当前收益按每条线的实际末档取并集，避免把 2.5 档与另一条线的 3 档画在一起。
+const axisRolls = computed(() => {
+  const ends = props.series.map(s => s.endRoll).filter((n): n is number => n !== undefined)
+  const max = ends.length ? Math.max(...ends) : props.maxAdded
+  const rolls = Array.from({ length: Math.floor(max) }, (_, i) => i + 1)
+  return [...new Set([...rolls, ...ends])].sort((a, b) => a - b)
+})
+const viewFrom = ref(0)
+const viewTo = ref<number | null>(null)
+const pointsX = computed(() => {
+  const points = axisRolls.value
+  if (viewTo.value == null || viewTo.value >= points.length) return points
+  return points.slice(viewFrom.value, viewTo.value + 1)
 })
 const dragging = ref(false)
 const dragStartX = ref(0)
@@ -70,12 +77,10 @@ function plotXOf(event: PointerEvent): number {
   if (!rect) return 0
   return Math.max(0, Math.min(plotW.value, event.clientX - rect.left - padding.left))
 }
-/** 绘图区像素 x → 档位（1..maxAdded） */
-function rollAtX(x: number): number {
-  const { from, to } = viewRange.value
-  const span = to - from + 1
-  const n = from + Math.round((x / Math.max(1, plotW.value)) * span - 0.5)
-  return Math.max(1, Math.min(props.maxAdded, n))
+/** 按相邻坐标中点划分悬停与框选区域。 */
+function rollIndexAtX(x: number): number {
+  const point = hitAreas.value.find(area => x + padding.left <= area.right)
+  return point ? axisRolls.value.indexOf(point.roll) : axisRolls.value.length - 1
 }
 function onSelectPointerDown(event: PointerEvent) {
   if (!props.selectMode) return
@@ -95,16 +100,16 @@ function onSelectPointerUp() {
   const x2 = dragCurrentX.value
   dragging.value = false
   if (!wasSelection) return
-  const a = rollAtX(Math.min(x1, x2))
-  const b = rollAtX(Math.max(x1, x2))
+  const a = rollIndexAtX(Math.min(x1, x2))
+  const b = rollIndexAtX(Math.max(x1, x2))
   if (b - a >= 1) {
     viewFrom.value = a
     viewTo.value = b
   }
 }
 function resetView() {
-  viewFrom.value = 1
-  viewTo.value = 0
+  viewFrom.value = 0
+  viewTo.value = null
 }
 
 const containerEl = ref<HTMLElement | null>(null)
@@ -131,50 +136,65 @@ const width = computed(() => Math.max(320, containerWidth.value))
 const plotW = computed(() => width.value - padding.left - padding.right)
 const plotH = computed(() => props.height - padding.top - padding.bottom)
 
-const pointsX = computed(() => {
-  const { from, to } = viewRange.value
-  return Array.from({ length: to - from + 1 }, (_, i) => from + i)
-})
-
-/** 某条曲线最后一个有数据的档位（各词条当前档数不同，短曲线不画后面的档位） */
-function seriesLastIndex(s: BenefitCurveSeries) {
-  return Math.max(0, s.cumulativePercent.length - 1)
+function hasRoll(s: BenefitCurveSeries, roll: number) {
+  const end = s.endRoll ?? s.cumulativePercent.length - 1
+  return roll === end || (Number.isInteger(roll) && roll < end)
 }
 
 function visiblePointsX(s: BenefitCurveSeries) {
-  const last = seriesLastIndex(s)
-  return pointsX.value.filter((n) => n <= last)
+  return pointsX.value.filter(roll => hasRoll(s, roll))
 }
 
 const maxY = computed(() => {
   let max = 0
-  const { from, to } = viewRange.value
   for (const s of props.series) {
-    const arr = props.mode === 'cumulative' ? s.cumulativePercent : s.marginalPercent
-    const last = seriesLastIndex(s)
-    for (let i = from; i <= Math.min(to, last); i += 1) {
-      const v = arr[i] ?? 0
-      if (v > max) max = v
-    }
+    for (const roll of visiblePointsX(s)) max = Math.max(max, seriesValueAt(s, roll))
   }
   return max > 0 ? max * 1.08 : 1
 })
 
 function xPos(n: number) {
-  const { from, to } = viewRange.value
+  const from = pointsX.value[0] ?? 1
+  const to = pointsX.value.at(-1) ?? from
   return padding.left + ((n - from + 0.5) / (to - from + 1)) * plotW.value
 }
+
+const hitAreas = computed(() => pointsX.value.map((roll, i, points) => {
+  const prev = points[i - 1]
+  const next = points[i + 1]
+  const left = prev == null ? padding.left : xPos((prev + roll) / 2)
+  const right = next == null ? padding.left + plotW.value : xPos((roll + next) / 2)
+  return { roll, left, right }
+}))
+
+function formatRoll(roll: number) {
+  const rounded = Number(roll.toFixed(2))
+  return Number.isInteger(rounded) && rounded !== roll ? String(Number(roll.toPrecision(6))) : String(rounded)
+}
+
+// 密集时只省略重叠的文字，保留末档、所有采样点和各自的悬浮区。
+const axisLabels = computed(() => {
+  const labels: number[] = []
+  let nextLeft = Infinity
+  for (const roll of [...pointsX.value].reverse()) {
+    const halfWidth = formatRoll(roll).length * 3.5
+    const x = xPos(roll)
+    if (x + halfWidth + 5 > nextLeft) continue
+    labels.push(roll)
+    nextLeft = x - halfWidth
+  }
+  return labels.reverse()
+})
 
 function yPos(v: number) {
   return padding.top + plotH.value * (1 - Math.max(0, v) / maxY.value)
 }
 
 function linePath(s: BenefitCurveSeries) {
-  const arr = props.mode === 'cumulative' ? s.cumulativePercent : s.marginalPercent
   return visiblePointsX(s)
     .map((n, i) => {
       const x = xPos(n)
-      const y = yPos(arr[n] ?? 0)
+      const y = yPos(seriesValueAt(s, n))
       return `${i === 0 ? 'M' : 'L'}${x},${y}`
     })
     .join(' ')
@@ -191,16 +211,15 @@ const hoverN = ref<number | null>(null)
 
 function seriesValueAt(s: BenefitCurveSeries, n: number) {
   const arr = props.mode === 'cumulative' ? s.cumulativePercent : s.marginalPercent
-  return arr[n] ?? 0
+  return arr[Math.ceil(n)] ?? 0
 }
-
-const hitWidth = computed(() => plotW.value / Math.max(props.maxAdded, 1))
 
 const tipStyle = computed(() => {
   if (hoverN.value == null) return {}
   const n = hoverN.value
   let topY = padding.top + plotH.value
   for (const s of props.series) {
+    if (!hasRoll(s, n)) continue
     const y = yPos(seriesValueAt(s, n))
     if (y < topY) topY = y
   }
@@ -216,11 +235,12 @@ const hoverTipRows = computed(() => {
   if (hoverN.value == null) return []
   const n = hoverN.value
   return [...props.series]
-    .filter((s) => n <= seriesLastIndex(s))
+    .filter((s) => hasRoll(s, n))
     .map((s) => {
-      const cumulative = s.cumulativePercent[n] ?? 0
-      const marginal = s.marginalPercent[n] ?? 0
-      const capped = Boolean(s.cappedAt?.[n])
+      const index = Math.ceil(n)
+      const cumulative = s.cumulativePercent[index] ?? 0
+      const marginal = s.marginalPercent[index] ?? 0
+      const capped = Boolean(s.cappedAt?.[index])
       const primary =
         props.mode === 'cumulative' ? cumulative : marginal
       return {
@@ -288,14 +308,14 @@ function formatTipPrimary(row: { value: number; marginal: number; capped: boolea
       </text>
 
       <text
-        v-for="n in pointsX"
+        v-for="n in axisLabels"
         :key="`x-${n}`"
         :x="xPos(n)"
         :y="height - 10"
         class="axis-label"
         text-anchor="middle"
       >
-        {{ n }}
+        {{ formatRoll(n) }}
       </text>
 
       <path
@@ -315,7 +335,7 @@ function formatTipPrimary(row: { value: number; marginal: number; capped: boolea
           v-show="!isHidden(s.key)"
           :key="`${s.key}-${n}`"
           :cx="xPos(n)"
-          :cy="yPos((mode === 'cumulative' ? s.cumulativePercent : s.marginalPercent)[n] ?? 0)"
+          :cy="yPos(seriesValueAt(s, n))"
           :r="hoverN === n ? 4 : 2.5"
           :fill="s.color"
         />
@@ -330,20 +350,20 @@ function formatTipPrimary(row: { value: number; marginal: number; capped: boolea
         class="guide"
       />
       <rect
-        v-for="n in pointsX"
-        :key="`hit-${n}`"
+        v-for="area in hitAreas"
+        :key="`hit-${area.roll}`"
         class="hit"
-        :x="xPos(n) - hitWidth / 2"
+        :x="area.left"
         :y="padding.top"
-        :width="hitWidth"
+        :width="area.right - area.left"
         :height="plotH"
-        @mouseenter="hoverN = n"
+        @mouseenter="hoverN = area.roll"
         @mouseleave="hoverN = null"
       />
     </svg>
     <div v-if="hasSelection" class="select-rect" :style="selectRectStyle" />
     <div v-if="hoverN != null && !selectMode" class="line-tip" :style="tipStyle">
-      <p class="line-tip__label">{{ tipLabel }} {{ hoverN }} 词条</p>
+      <p class="line-tip__label">{{ tipLabel }} {{ formatRoll(hoverN) }} 词条</p>
       <p v-for="row in hoverTipRows" :key="row.key" class="line-tip__row">
         <i :style="{ background: row.color }" />
         {{ row.label }}：<strong>{{ formatTipPrimary(row) }}</strong>

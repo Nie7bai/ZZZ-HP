@@ -1,9 +1,8 @@
 import type { AffixCounts } from '@/types/calculatorPanel'
 import {
-  AFFIX_GAIN_SOURCE_ID_PREFIX,
+  AFFIX_PRESET_DEFAULT_GROUP,
   affixValuePerCountFromEntries,
   entryRollsToEvalInput,
-  extraGainFromLibraryEntry,
   isGainTarget,
   panelFieldOfTarget,
   statKeyOfTarget,
@@ -21,6 +20,7 @@ import type { AffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import {
   evaluateAffixCounts,
   type AffixValuePerCount,
+  type BenefitCurveSeries,
   type OptimalEvalContext,
 } from '@/utils/optimalAffixAlloc'
 import type { ExtraBuffGain } from '@/utils/extraBuffCalc'
@@ -69,18 +69,8 @@ export interface AffixBenefitRow {
   note?: string
 }
 
-export interface AffixBenefitSeries {
+export interface AffixBenefitSeries extends BenefitCurveSeries {
   entryId: string
-  /** 图表组件的系列 key */
-  key: string
-  label: string
-  color: string
-  /** 逐档累计收益率（%），索引 = 档数，[0] = 0 */
-  cumulativePercent: number[]
-  /** 逐档边际收益率（%） */
-  marginalPercent: number[]
-  /** 该档是否已因上限不可再加（曲线图用）。**预留字段：当前全 `false`** */
-  cappedAt: boolean[]
 }
 
 export interface AffixBenefitCurrentTotal {
@@ -153,9 +143,56 @@ export interface AffixBenefitInput {
   includeSeries?: boolean
 }
 
-/** 目标口径：流程全部事件加总（有 hits 走事件，无 hits 回落到面板口径总伤） */
-function metricOf(evaluated: { grandTotal: number }): number {
-  return evaluated.grandTotal
+/** 表格的当前贡献以当前总伤为分母，新增、累计和边际提升以各自的起点为分母。 */
+function compareDamage(before: number, after: number, relativeTo: 'before' | 'after') {
+  const damageDelta = after - before
+  const base = relativeTo === 'before' ? before : after
+  return { damageDelta, percentDelta: base > 0 ? (damageDelta / base) * 100 : 0 }
+}
+
+function benefitEvaluator(input: AffixBenefitInput) {
+  const { ctx, baseCounts, basePanelDeltas, baseExtraGains } = input
+  const valuePerCount = affixValuePerCountFromEntries(input.entries)
+  const damage = (deltas = basePanelDeltas) =>
+    evaluateAffixCounts(ctx, baseCounts, deltas, valuePerCount, baseExtraGains).grandTotal
+
+  function changedDamage(entry: AffixLibraryEntry, rolls: number): number {
+    if (rolls > 0) {
+      const added = rollsToEvalInput([entry], { [entry.id]: rolls }, baseCounts, basePanelDeltas, baseExtraGains)
+      return evaluateAffixCounts(ctx, added.counts, added.panelDeltas, added.valuePerCount, added.extraGains).grandTotal
+    }
+    // 现有投入已包含在角色面板中。只扣实际面板字段，不向新增接口传负档数。
+    const field = panelFieldOfTarget(entry.target) ?? statKeyOfTarget(entry.target)
+    if (!field || !rolls) return damage()
+    return damage({ ...basePanelDeltas, [field]: (basePanelDeltas?.[field] ?? 0) + rolls * entry.perRoll })
+  }
+  return { damage, changedDamage }
+}
+
+function benefitCurve(
+  entry: AffixLibraryEntry,
+  endRoll: number,
+  startDamage: number,
+  damageAt: (roll: number) => number,
+  current: boolean,
+): AffixBenefitSeries {
+  const cumulativePercent = [0]
+  const marginalPercent = [0]
+  const cappedAt = [false]
+  let previous = startDamage
+  for (let step = 1; step <= Math.ceil(endRoll); step++) {
+    const roll = Math.min(step, endRoll)
+    const damage = damageAt(roll)
+    cumulativePercent.push(compareDamage(startDamage, damage, 'before').percentDelta)
+    marginalPercent.push(compareDamage(previous, damage, 'before').percentDelta)
+    cappedAt.push(current && roll === endRoll)
+    previous = damage
+  }
+  return {
+    entryId: entry.id, key: entry.id, label: entry.label, color: '',
+    cumulativePercent, marginalPercent, cappedAt,
+    ...(current ? { endRoll } : {}),
+  }
 }
 
 /** 曲线配色，与扫掠柱图/曲线图保持一致的观感 */
@@ -173,61 +210,35 @@ const CURVE_COLORS = [
  * 同时产出逐档收益曲线（每档真实调引擎），供折线图使用。
  */
 export function computeAffixBenefitTable(input: AffixBenefitInput): AffixBenefitTable {
-  const { ctx, baseCounts, entries } = input
+  const { entries } = input
   const step = Math.max(1, Math.round(input.rollsPerStep ?? 1))
-  const basePanelDeltas = input.basePanelDeltas
-  const baseExtraGains = input.baseExtraGains
-  // 每档值以词条库条目为准（合并后副词条也读 entry.perRoll）
-  const valuePerCount = affixValuePerCountFromEntries(entries)
-
-  const baseEval = evaluateAffixCounts(
-    ctx,
-    baseCounts,
-    basePanelDeltas,
-    valuePerCount,
-    baseExtraGains,
-  )
-  const baselineDamage = metricOf(baseEval)
+  const { damage, changedDamage } = benefitEvaluator(input)
+  const baselineDamage = damage()
 
   const rows: AffixBenefitRow[] = []
   // 临时条目（`group` 为空）不进收益表（2026-09-16 口径：空组属于临时条目，不算正式条目）
   for (const entry of entries) {
     if (!entry.group) continue
-    const nextCounts = bumpEntryCounts(baseCounts, entry, step)
-    const nextDeltas = bumpEntryDeltas(basePanelDeltas, entry, step)
-    const nextGains = bumpEntryExtraGains(baseExtraGains, entry, step)
-    const evaluated = evaluateAffixCounts(
-      ctx,
-      nextCounts,
-      nextDeltas,
-      valuePerCount,
-      nextGains,
-    )
-    const damageDelta = metricOf(evaluated) - baselineDamage
-    const percentDelta = baselineDamage > 0 ? (damageDelta / baselineDamage) * 100 : 0
+    const added = compareDamage(baselineDamage, changedDamage(entry, step), 'before')
     const currentRolls = currentRollsOfEntry(entry, input.currentCounts, input.currentMainStats)
-    const currentDamageDelta = currentRolls > 0
-      ? currentEntryDamageDelta(entry, Math.min(1, currentRolls), ctx, baseCounts, basePanelDeltas, valuePerCount, baseExtraGains, baselineDamage)
-      : 0
-    const currentTotalDamageDelta = currentRolls > 0
-      ? currentEntryDamageDelta(entry, currentRolls, ctx, baseCounts, basePanelDeltas, valuePerCount, baseExtraGains, baselineDamage)
-      : 0
-    const currentPercentDelta = baselineDamage > 0 ? (currentDamageDelta / baselineDamage) * 100 : 0
-    const currentTotalPercentDelta = baselineDamage > 0 ? (currentTotalDamageDelta / baselineDamage) * 100 : 0
+    const contribution = (removed: number) => compareDamage(
+      removed > 0 ? changedDamage(entry, -removed) : baselineDamage, baselineDamage, 'after',
+    )
+    const single = contribution(Math.min(1, currentRolls))
+    const total = currentRolls <= 1 ? single : contribution(currentRolls)
     rows.push({
       entryId: entry.id,
       label: entry.label,
       target: entry.target,
       perRoll: entry.perRoll,
-      damageDelta,
-      percentDelta,
+      ...added,
       weight: 0,
       currentRolls,
-      currentDamageDelta,
-      currentPercentDelta,
+      currentDamageDelta: single.damageDelta,
+      currentPercentDelta: single.percentDelta,
       currentWeight: 0,
-      currentTotalDamageDelta,
-      currentTotalPercentDelta,
+      currentTotalDamageDelta: total.damageDelta,
+      currentTotalPercentDelta: total.percentDelta,
       currentTotalWeight: 0,
       capped: false,
     })
@@ -250,32 +261,13 @@ export function computeAffixBenefitTable(input: AffixBenefitInput): AffixBenefit
 
   const series = input.includeSeries === false
     ? []
-    : computeAffixBenefitSeries({
-        ctx,
-        baseCounts,
-        basePanelDeltas,
-        baseExtraGains,
-        entries,
-        baselineDamage,
-        rankedRows: rows,
-        maxCurveRolls: Math.max(2, Math.round(input.maxCurveRolls ?? 10)),
-        maxCurveSeries: Math.max(1, Math.round(input.maxCurveSeries ?? 6)),
-      })
-
+    : computeAffixBenefitSeriesForTable(input, { baselineDamage, rows })
   return {
     baselineDamage,
     rows,
     evaluatedCount: entries.length,
     series,
-    currentTotal: currentTotalAffixBenefit(
-      input,
-      ctx,
-      baseCounts,
-      basePanelDeltas,
-      valuePerCount,
-      baseExtraGains,
-      baselineDamage,
-    ),
+    currentTotal: currentTotalAffixBenefit(input, baselineDamage, damage),
   }
 }
 
@@ -290,56 +282,24 @@ export function computeCurrentAffixBenefitSeriesForTable(
   input: AffixBenefitInput,
   table: Pick<AffixBenefitTable, 'rows'>,
 ): AffixBenefitSeries[] {
-  const { ctx, baseCounts, basePanelDeltas, baseExtraGains, entries } = input
-  const valuePerCount = affixValuePerCountFromEntries(entries)
-  const entryById = new Map(entries.map((entry) => [entry.id, entry]))
+  const { changedDamage } = benefitEvaluator(input)
+  const entryById = new Map(input.entries.map(entry => [entry.id, entry]))
   const maxCurveSeries = Math.max(1, Math.round(input.maxCurveSeries ?? 6))
   const candidates = table.rows
     .filter((row) => row.currentRolls > 0 && row.currentTotalDamageDelta > 0)
     .sort((a, b) => b.currentTotalPercentDelta - a.currentTotalPercentDelta)
     .slice(0, maxCurveSeries)
-  const raw: AffixBenefitSeries[] = []
+  const curves: AffixBenefitSeries[] = []
   for (const row of candidates) {
     const entry = entryById.get(row.entryId)
     if (!entry || isGainTarget(entry.target)) continue
-    const field = panelFieldOfTarget(entry.target) ?? statKeyOfTarget(entry.target)
-    if (!field) continue
     const total = row.currentRolls
-    const steps = Math.max(1, Math.ceil(total))
-    const damageWithHeld = (held: number): number => {
-      const removal = total - held
-      const deltas: AffixDeltaMap = { ...(basePanelDeltas ?? {}) }
-      if (removal > 0) deltas[field] = (deltas[field] ?? 0) - removal * entry.perRoll
-      return metricOf(evaluateAffixCounts(ctx, baseCounts, deltas, valuePerCount, baseExtraGains))
-    }
-    const zeroDamage = damageWithHeld(0)
-    const cumulativePercent: number[] = [0]
-    const marginalPercent: number[] = [0]
-    let prevDamage = zeroDamage
-    for (let n = 1; n <= steps; n += 1) {
-      const damage = damageWithHeld(n >= total ? total : n)
-      cumulativePercent.push(zeroDamage > 0 ? ((damage - zeroDamage) / zeroDamage) * 100 : 0)
-      marginalPercent.push(prevDamage > 0 ? ((damage - prevDamage) / prevDamage) * 100 : 0)
-      prevDamage = damage
-    }
-    raw.push({
-      entryId: entry.id,
-      key: entry.id,
-      label: entry.label,
-      color: '',
-      cumulativePercent,
-      marginalPercent,
-      cappedAt: cumulativePercent.map(() => false),
-    })
+    const damageAt = (held: number) => changedDamage(entry, held - total)
+    const series = benefitCurve(entry, total, damageAt(0), damageAt, true)
+    series.color = CURVE_COLORS[curves.length % CURVE_COLORS.length]!
+    curves.push(series)
   }
-  return raw.map((series, index) => {
-    const lastIndex = series.cumulativePercent.length - 1
-    return {
-      ...series,
-      color: CURVE_COLORS[index % CURVE_COLORS.length]!,
-      cappedAt: series.cappedAt.map((_, i) => i > 0 && i === lastIndex),
-    }
-  })
+  return curves
 }
 
 /**
@@ -352,67 +312,12 @@ export function computeAffixBenefitSeriesForTable(
   input: AffixBenefitInput,
   table: Pick<AffixBenefitTable, 'baselineDamage' | 'rows'>,
 ): AffixBenefitSeries[] {
-  return computeAffixBenefitSeries({
-    ctx: input.ctx,
-    baseCounts: input.baseCounts,
-    basePanelDeltas: input.basePanelDeltas,
-    baseExtraGains: input.baseExtraGains,
-    entries: input.entries,
-    baselineDamage: table.baselineDamage,
-    rankedRows: table.rows,
-    maxCurveRolls: Math.max(2, Math.round(input.maxCurveRolls ?? 10)),
-    maxCurveSeries: Math.max(1, Math.round(input.maxCurveSeries ?? 6)),
-  })
-}
-
-/**
- * 逐档收益曲线：对收益最高的若干条目，逐档累加并真实重算。
- * 第 0 档为基线（0%），第 n 档为「该条目累计 n 档」相对基线的收益率。
- *
- * **只画正收益条目**：`rankedRows` 里 `percentDelta <= 0` 的条目一律不进曲线。
- * 调用方按分组切好 `rankedRows` 就得到「组内对比」，本函数只负责「取正收益里的前 N 条」。
- */
-function computeAffixBenefitSeries(input: {
-  ctx: OptimalEvalContext
-  baseCounts: AffixCounts
-  basePanelDeltas?: AffixDeltaMap
-  baseExtraGains?: ExtraBuffGain[]
-  entries: AffixLibraryEntry[]
-  baselineDamage: number
-  rankedRows: AffixBenefitRow[]
-  maxCurveRolls: number
-  maxCurveSeries: number
-}): AffixBenefitSeries[] {
-  const { ctx, baseCounts, basePanelDeltas, baseExtraGains, baselineDamage, rankedRows } = input
+  const { baselineDamage, rows: rankedRows } = table
   if (baselineDamage <= 0) return []
-  const entryById = new Map(input.entries.map((entry) => [entry.id, entry]))
-  const valuePerCount = affixValuePerCountFromEntries(input.entries)
-
-  /** 算一条完整曲线（第 0 档 = 基线，第 n 档 = 这条累计 n 档） */
-  const buildSeries = (row: AffixBenefitRow, entry: AffixLibraryEntry, index: number): AffixBenefitSeries => {
-    const cumulativePercent: number[] = [0]
-    const marginalPercent: number[] = [0]
-    let prevDamage = baselineDamage
-    for (let n = 1; n <= input.maxCurveRolls; n += 1) {
-      const counts = bumpEntryCounts(baseCounts, entry, n)
-      const deltas = bumpEntryDeltas(basePanelDeltas, entry, n)
-      const gains = bumpEntryExtraGains(baseExtraGains, entry, n)
-      const evaluated = evaluateAffixCounts(ctx, counts, deltas, valuePerCount, gains)
-      const damage = metricOf(evaluated)
-      cumulativePercent.push(((damage - baselineDamage) / baselineDamage) * 100)
-      marginalPercent.push(prevDamage > 0 ? ((damage - prevDamage) / prevDamage) * 100 : 0)
-      prevDamage = damage
-    }
-    return {
-      entryId: entry.id,
-      key: entry.id,
-      label: entry.label,
-      color: CURVE_COLORS[index % CURVE_COLORS.length]!,
-      cumulativePercent,
-      marginalPercent,
-      cappedAt: cumulativePercent.map(() => false),
-    }
-  }
+  const maxCurveRolls = Math.max(2, Math.round(input.maxCurveRolls ?? 10))
+  const maxCurveSeries = Math.max(1, Math.round(input.maxCurveSeries ?? 6))
+  const entryById = new Map(input.entries.map(entry => [entry.id, entry]))
+  const { changedDamage } = benefitEvaluator(input)
 
   // 画谁（2026-09-18 用户口径：**整条曲线都 ≤ 0 才排除**）：
   // - 正收益的照旧取前 N 条；
@@ -421,15 +326,16 @@ function computeAffixBenefitSeries(input: {
   // - 整条都 ≤ 0 的（纯平线 / 下降线）仍然不画（画出来没信息量，还白占名额）。
   // 代价：本组条目都要算一遍曲线（组不大，可接受）；这也正是"50 档"的意义所在。
   const built: { row: AffixBenefitRow; series: AffixBenefitSeries }[] = []
-  rankedRows.forEach((row, index) => {
+  for (const row of rankedRows) {
     const entry = entryById.get(row.entryId)
-    if (!entry) return
-    built.push({ row, series: buildSeries(row, entry, index) })
-  })
-  const positive = built.filter((item) => item.row.percentDelta > 0).slice(0, input.maxCurveSeries)
+    if (!entry) continue
+    const series = benefitCurve(entry, maxCurveRolls, baselineDamage, n => changedDamage(entry, n), false)
+    built.push({ row, series })
+  }
+  const positive = built.filter((item) => item.row.percentDelta > 0).slice(0, maxCurveSeries)
   const rescued = built
     .filter((item) => !(item.row.percentDelta > 0) && item.series.cumulativePercent.some((v) => v > 0))
-    .slice(0, input.maxCurveSeries)
+    .slice(0, maxCurveSeries)
   return [...positive, ...rescued].map((item, index) => ({
     ...item.series,
     color: CURVE_COLORS[index % CURVE_COLORS.length]!,
@@ -447,40 +353,19 @@ function currentRollsOfEntry(
       ? 'slot4MainStat' : mainMatch[1] === '5' ? 'slot5MainStat' : 'slot6MainStat'
     return currentMainStats?.[key] === mainMatch[2] ? 1 : 0
   }
-  if (entry.group === '2件套' || !currentCounts) return 0
+  // 只有副词条能按同一面板字段折算。假设的主属性和套装没有实际装备记录。
+  if (entry.group !== AFFIX_PRESET_DEFAULT_GROUP || !currentCounts) return 0
   const field = panelFieldOfTarget(entry.target) ?? statKeyOfTarget(entry.target)
   if (!field || !Object.hasOwn(currentCounts, field)) return 0
   const statKey = field as keyof AffixCounts
   const count = Number(currentCounts[statKey] ?? 0)
   if (!Number.isFinite(count) || count <= 0) return 0
   const base = AFFIX_VALUE_PER_COUNT[statKey]
-  if (!Number.isFinite(base) || base <= 0 || !Number.isFinite(entry.perRoll) || entry.perRoll <= 0) return count
-  return count * (base / entry.perRoll)
-}
-
-/**
- * 当前已投入词条移除 `removedRolls` 档后的总伤差。
- *
- * - 传 1（或不足一档时的零头）→ 「当前这一档」的单独收益；
- * - 传当前全部档数 → 「该词条当前总收益」。
- */
-function currentEntryDamageDelta(
-  entry: AffixLibraryEntry,
-  removedRolls: number,
-  ctx: OptimalEvalContext,
-  baseCounts: AffixCounts,
-  basePanelDeltas: AffixDeltaMap | undefined,
-  valuePerCount: AffixValuePerCount,
-  baseExtraGains: ExtraBuffGain[] | undefined,
-  baselineDamage: number,
-): number {
-  if (isGainTarget(entry.target)) return 0
-  const field = panelFieldOfTarget(entry.target) ?? statKeyOfTarget(entry.target)
-  if (!field) return 0
-  const withoutDeltas: AffixDeltaMap = { ...(basePanelDeltas ?? {}) }
-  withoutDeltas[field] = (withoutDeltas[field] ?? 0) - removedRolls * entry.perRoll
-  const evaluated = evaluateAffixCounts(ctx, baseCounts, withoutDeltas, valuePerCount, baseExtraGains)
-  return baselineDamage - metricOf(evaluated)
+  if (!Number.isFinite(base) || base <= 0 || !Number.isFinite(entry.perRoll) || entry.perRoll <= 0) return 0
+  const rolls = count * base / entry.perRoll
+  // 浮点除法的尾差不能把整数档拆出一个额外的曲线末点。
+  const nearest = Math.round(rolls)
+  return Math.abs(rolls - nearest) <= Number.EPSILON * rolls * 2 ? nearest : rolls
 }
 
 function addCurrentMainStatRemoval(
@@ -505,14 +390,10 @@ function addCurrentMainStatRemoval(
 
 function currentTotalAffixBenefit(
   input: AffixBenefitInput,
-  ctx: OptimalEvalContext,
-  baseCounts: AffixCounts,
-  basePanelDeltas: AffixDeltaMap | undefined,
-  valuePerCount: AffixValuePerCount,
-  baseExtraGains: ExtraBuffGain[] | undefined,
   baselineDamage: number,
+  damage: (deltas: AffixDeltaMap) => number,
 ): AffixBenefitCurrentTotal {
-  const removal: Record<string, number> = { ...(basePanelDeltas ?? {}) }
+  const removal: Record<string, number> = { ...(input.basePanelDeltas ?? {}) }
   let rolls = 0
   const counts = input.currentCounts
   if (counts) {
@@ -530,53 +411,7 @@ function currentTotalAffixBenefit(
   if (rolls <= 0 && mainStatCount <= 0) {
     return { rolls: 0, mainStatCount: 0, damageDelta: 0, percentDelta: 0 }
   }
-  const evaluated = evaluateAffixCounts(
-    ctx,
-    baseCounts,
-    removal as AffixDeltaMap,
-    valuePerCount,
-    baseExtraGains,
-  )
-  const damageDelta = baselineDamage - metricOf(evaluated)
-  return {
-    rolls,
-    mainStatCount,
-    damageDelta,
-    percentDelta: baselineDamage > 0 ? (damageDelta / baselineDamage) * 100 : 0,
-  }
-}
-
-function bumpEntryCounts(
-  counts: AffixCounts,
-  _entry: AffixLibraryEntry,
-  _step: number,
-): AffixCounts {
-  return counts
-}
-
-function bumpEntryDeltas(
-  deltas: AffixDeltaMap | undefined,
-  entry: AffixLibraryEntry,
-  step: number,
-): AffixDeltaMap | undefined {
-  if (isGainTarget(entry.target)) return deltas
-  const field = panelFieldOfTarget(entry.target) ?? statKeyOfTarget(entry.target)
-  if (!field) return deltas
-  const next: AffixDeltaMap = { ...deltas }
-  next[field] = (next[field] ?? 0) + step * entry.perRoll
-  return next
-}
-
-function bumpEntryExtraGains(
-  gains: ExtraBuffGain[] | undefined,
-  entry: AffixLibraryEntry,
-  step: number,
-): ExtraBuffGain[] | undefined {
-  const id = `${AFFIX_GAIN_SOURCE_ID_PREFIX}${entry.id}`
-  const others = (gains ?? []).filter((gain) => gain.id !== id)
-  const added = extraGainFromLibraryEntry(entry, step)
-  if (!added) return others.length ? others : gains
-  return [...others, added]
+  return { rolls, mainStatCount, ...compareDamage(damage(removal), baselineDamage, 'after') }
 }
 
 /** 把「条目档数表」换算成求解器可直接使用的 (counts, panelDeltas, extraGains, valuePerCount) */

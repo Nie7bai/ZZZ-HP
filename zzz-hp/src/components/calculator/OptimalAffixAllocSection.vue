@@ -2828,7 +2828,7 @@ const affixAllocCurveData = computed(() => affixBenefitSeries.value)
 const affixCurrentCurveMaxRolls = computed(() => {
   let max = 1
   for (const row of affixBenefitTable.value?.rows ?? []) {
-    if (row.currentRolls > 0) max = Math.max(max, Math.ceil(row.currentRolls))
+    if (row.currentRolls > 0) max = Math.max(max, row.currentRolls)
   }
   return max
 })
@@ -3684,7 +3684,9 @@ defineExpose({
                   :groups="affixAllocCurveGroups"
                   title="收益曲线"
                   :hint="affixBenefitMode === 'current'
-                    ? '每类词条从 0 档加到当前档的收益曲线（相对该类词条 0 档）'
+                    ? (affixAllocCurveMode === 'cumulative'
+                        ? '每类词条从 0 档加到当前档，累计提升相对该词条 0 档'
+                        : '每类词条相对前一点计算边际收益，末段按实际剩余档数计算')
                     : '在当前面板上继续追加该词条的逐档收益'"
                 />
                 <p v-if="!affixAllocCurveData.length" class="hint">

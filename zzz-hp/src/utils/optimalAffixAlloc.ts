@@ -457,7 +457,9 @@ export interface BenefitCurveSeries {
   key: string
   label: string
   color: string
-  /** index 0 unused; values[n] = cumulative % after adding n rolls */
+  /** 当前投入折算后的末点横坐标，可能不足整数档。其他点按数组下标取档位。 */
+  endRoll?: number
+  /** [0] 为基线，后续为各点的累计收益率 */
   cumulativePercent: number[]
   /** values[n] = marginal % of the n-th roll */
   marginalPercent: number[]
