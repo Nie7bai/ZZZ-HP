@@ -60,6 +60,69 @@ test('运行时只升级零位小数列，保留更高精度列', async t => {
   assert.deepEqual(altered, ['boss'])
 })
 
+test('两表按原 ID 回填并回读后一起提交，重跑不再写入', async () => {
+  let committed = {
+    boss: new Map([[1, 477], [2, 953], [3, 477], [4, 476]]),
+    boss_info: new Map([[1, 953], [2, 477], [3, 476.2], [4, 1588.25]]),
+  }
+  let pending
+  const readsAtCommit = []
+  let readBack = []
+  let writes = 0
+  const connection = {
+    async beginTransaction() {
+      pending = structuredClone(committed)
+      readBack = []
+    },
+    async commit() {
+      committed = pending
+      pending = undefined
+      readsAtCommit.push(readBack.sort())
+    },
+    async rollback() { pending = undefined },
+    async query(sql, args) {
+      if (sql.includes('GROUP BY defense')) {
+        const rows = pending[sql.match(/FROM `(\w+)`/)[1]]
+        return [args.map(defense => ({
+          defense, count: [...rows.values()].filter(value => value === defense).length,
+        }))]
+      }
+      const rows = pending[args[0]]
+      if (sql.includes('FOR UPDATE')) {
+        const [, from] = args
+        return [[...rows].filter(([, defense]) => defense === from).map(([id]) => ({ id }))]
+      }
+      if (sql.startsWith('UPDATE')) {
+        const [, to, ids] = args
+        writes++
+        for (const id of ids) rows.set(id, to)
+        return [{ affectedRows: ids.length }]
+      }
+      if (sql.startsWith('SELECT id, defense')) {
+        const [table, ids] = args
+        return [ids.map(id => {
+          readBack.push(table + ':' + id)
+          return { id, defense: String(rows.get(id)) }
+        })]
+      }
+      throw new Error('未预期查询 ' + sql)
+    },
+  }
+  const first = await applyBackfill(connection)
+  assert.equal(first.committed, true, first.error)
+  assert.deepEqual(first.updated, { boss: 3, boss_info: 2 })
+  assert.deepEqual(readsAtCommit, [['boss:1', 'boss:2', 'boss:3', 'boss_info:1', 'boss_info:2']])
+  assert.deepEqual(committed, {
+    boss: new Map([[1, 476.2], [2, 952.8], [3, 476.2], [4, 476]]),
+    boss_info: new Map([[1, 952.8], [2, 476.2], [3, 476.2], [4, 1588.25]]),
+  })
+  const firstWrites = writes
+  const repeat = await applyBackfill(connection)
+  assert.equal(repeat.committed, true, repeat.error)
+  assert.deepEqual(repeat.updated, { boss: 0, boss_info: 0 })
+  assert.equal(writes, firstWrites)
+})
+
 test('旧值消失但指定行仍为 476 时回滚，不能用其他行的正确值抵消', async () => {
   const transactions = []
   const connection = {
