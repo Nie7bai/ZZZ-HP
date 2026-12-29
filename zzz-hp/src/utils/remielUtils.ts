@@ -73,24 +73,37 @@ export function resolveAgentResistanceElementByAgentId(
   return isLuminousElement(element) ? null : element
 }
 
+/** 事件已经定位到槽位，流明等效属性从当前强度槽（直伤为出手槽）向后查。 */
+export function resolveEventResistanceElements(
+  teamSlots: Array<{ agentId: string }>,
+  agents: Array<{ id: string; element: string }>,
+  ownerSlotIndex: number,
+  powerSlotIndex: number | null,
+  eventElement: string | undefined,
+) {
+  if (!eventElement) {
+    return {
+      mainAgentResistanceElement: resolveAgentResistanceElement(teamSlots, agents, ownerSlotIndex),
+      triggerAgentResistanceElement: powerSlotIndex == null
+        ? undefined : resolveAgentResistanceElement(teamSlots, agents, powerSlotIndex),
+    }
+  }
+  const element = isLuminousElement(eventElement)
+    ? resolveLuminousEquivalentElement(teamSlots, agents, powerSlotIndex ?? ownerSlotIndex) ?? null
+    : eventElement
+  return { mainAgentResistanceElement: element, triggerAgentResistanceElement: element }
+}
+
+/** 无招式的面板试算仅提供角色引用。 */
 export function resolveDamageCalcResistanceElements(
   teamSlots: Array<{ agentId: string }>,
   agents: Array<{ id: string; element: string }>,
   mainSlotIndex: number,
   triggerAgentId?: string | null,
-  eventElement?: string,
 ): {
   mainAgentResistanceElement: string | null
   triggerAgentResistanceElement?: string | null
 } {
-  if (eventElement) {
-    const eventSlotIndex = triggerAgentId
-      ? teamSlots.findIndex(slot => slot.agentId === triggerAgentId) : mainSlotIndex
-    const resistanceElement = isLuminousElement(eventElement)
-      ? resolveLuminousEquivalentElement(teamSlots, agents, eventSlotIndex) ?? null
-      : eventElement
-    return { mainAgentResistanceElement: resistanceElement, triggerAgentResistanceElement: resistanceElement }
-  }
   return {
     mainAgentResistanceElement: resolveAgentResistanceElement(teamSlots, agents, mainSlotIndex),
     triggerAgentResistanceElement: triggerAgentId

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
-import { makePanel, testAgent } from './_effectPipelineHarness.mjs'
+import { fixedEffect, makePanel, testAgent } from './_effectPipelineHarness.mjs'
 import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
 import { collectAllBuffEffects, createEmptyMultiSlotBuffSelection } from '../src/utils/panelBuffCalc.ts'
 import { chooseRecipient } from '../src/utils/singleBuffRecipient.ts'
@@ -114,3 +114,54 @@ assert.equal(dualRuntime.getHitNumbers(changed).total, dualRuntime.getHitNumbers
 assert.equal(dualRuntime.getHitNumbers({ ...readAttack, actorSlots: undefined }).total,
   dualRuntime.getHitNumbers(readAttack).total, '独立事件只有唯一角色引用时仍可定位')
 console.log('影画、未绑定及失效引用、异常双角色与实际贡献一致')
+
+// 两个流明槽共用基础面板。本人耀变按强度槽取受限面板，普通耀变仍按强度提供者取基础。
+const radiance = eventFixture({
+  agents: [testAgent('owner', { element: '流明' }), testAgent('owner', { element: '流明' }), testAgent('support')],
+  panels: { owner: makePanel({ atk: 1000, mastery: 100, radianceMult: 100 }), support: makePanel({ atk: 1000, mastery: 100 }) },
+  damageType: 'radiance', sourceSlot: 2,
+  effects: ['resPen', 'mutationCoeff'].map(stat => fixedEffect(stat, stat, 20, { applyTarget: 'single' })),
+})
+const radianceInput = { slots, teamSlots: radiance.teamSlots, findSkill: () => radiance.skill }
+const selfHits = resolveFlow(radianceInput).hits
+const ordinaryHits = resolveFlow({ ...radianceInput, slots: slots.map(slot => ({
+  flow: slot.flow.map(row => ({ ...row, anomalyPowerAgentId: 'support' })),
+})) }).hits
+for (const [events, self] of [[selfHits, true], [resolveSkillPreviews(radianceInput), true], [ordinaryHits, false]]) {
+  assert.equal(events.length, 2)
+  for (const target of [1, 0]) {
+    const selection = createEmptyMultiSlotBuffSelection()
+    for (const item of radiance.items) chooseRecipient(selection.team, item.effect, radiance.teamSlots, 2, target)
+    const r = createBuffCalculationRuntime(eventRuntimeInput(radiance, {
+      contextInput: { hits: events, slotBuffSelections: selection, mainSlotIndex: 1 - target },
+    }))
+    const damage = events.map(hit => r.getHitNumbers(hit).total)
+    assert.ok(damage[target] > damage[1 - target], '只有指定的流明槽获得增益')
+    for (const [index, hit] of events.entries()) {
+      const detail = r.getHitDetail(hit).evaluation
+      assert.equal(detail.result.remielSelfRadianceActive, self)
+      assert.equal(detail.total, damage[index])
+      assert.equal(detail.mutationFinalPanel.mutationCoeff, index === target ? 20 : 0)
+      const source = self ? 'remielSelfRadianceCalc' : 'mutationZone'
+      const usedSlots = detail.damageInputUsages.filter(usage => usage.inputKey === source).map(usage => usage.slotIndex)
+      assert.deepEqual([...new Set(usedSlots)], [index], '异化和本人耀变追踪都沿用本次事件的流明槽')
+      if (!self) continue
+      const pen = radiance.items.find(item => item.effect.stat === 'resPen').effect
+      assert.equal(!!r.getHitConfiguration(0, hit)[pen.id], index === target)
+      const applied = detail.effectRecords.filter(record => record.effectId === pen.id && record.usedInputs.length)
+      assert.deepEqual([...new Set(applied.map(record => record.beneficiarySlot))], index === target ? [target] : [])
+      assert.equal(detail.result.remielSelfResistanceMultiplier, index === target ? 1.2 : 1)
+    }
+  }
+}
+
+// 流明属性覆写按强度槽找下一位非流明队友。1 号后是火，2 号后是冰。
+const override = eventFixture({
+  agents: [testAgent('owner', { element: '火' }), testAgent('owner', { element: '火' }), testAgent('support', { element: '冰' })],
+  damageType: 'anomalyRelease', effects: [], enemyInput: { elementResistance: { 火: 'normal', 冰: 'res40' } },
+})
+const overrideHits = resolveFlow({ slots, teamSlots: override.teamSlots, findSkill: () => override.skill }).hits
+const overrideRuntime = createBuffCalculationRuntime(eventRuntimeInput(override, { contextInput: { hits: overrideHits } }))
+assert.deepEqual(overrideHits.map(hit => overrideRuntime.getHitDetail({ ...hit, elementOverride: '流明' })
+  .evaluation.result.resistanceMultiplier), [1, 0.6])
+console.log('本人耀变、普通耀变、异化与流明属性覆写按已定位槽位计算')

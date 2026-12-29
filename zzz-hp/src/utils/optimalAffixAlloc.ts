@@ -66,7 +66,9 @@ import { toRaw } from 'vue'
 import {
   computeMutationZone,
   findLuminousAgentInTeam,
+  isLuminousAgent,
   resolveDamageCalcResistanceElements,
+  resolveEventResistanceElements,
 } from '@/utils/remielUtils'
 import {
   REMIEL_SELF_RADIANCE_VIEW_POLICY,
@@ -1252,16 +1254,18 @@ export function resolveContextConfigurationParameters(
 }
 
 
+type LuminousSource = { id: string; slotIndex: number }
+
 function resolveRemielSelfRadianceCalcForOptimal(
   ctx: OptimalEvalContext,
-  anomalyPowerAgentId: string | null | undefined,
+  remiel: LuminousSource | null,
   mainExternal: PanelStats,
   hit: ResolvedHit,
   trace?: ReturnType<typeof createEventTraceCollector> | null,
 ) {
-  const remiel = findLuminousAgentInTeam(ctx.panelContext.teamSlots, ctx.panelContext.agents)
-  const policy = resolvePanelViewPolicyForRadiance(anomalyPowerAgentId, remiel?.id)
-  if (policy.id !== 'remiel-self-radiance' || !remiel || !policy.resolveRadianceCalcInput) {
+  if (!remiel || hit.skill.damageType !== 'radiance') return undefined
+  const policy = resolvePanelViewPolicyForRadiance(hit.anomalyPowerAgentId, remiel.id)
+  if (policy.id !== 'remiel-self-radiance' || !policy.resolveRadianceCalcInput) {
     return undefined
   }
   const external = resolveExternalForAgent(ctx, remiel.id, remiel.slotIndex, mainExternal)
@@ -1327,17 +1331,11 @@ export function optimalHitDependsOnMainAffixPanel(
   hit: ResolvedHit,
   crossSlotConversion?: boolean,
 ): boolean {
-  const mainId = ctx.mainAgentId
-  if (!mainId) return true
+  if (!ctx.mainAgentId) return true
   const { owner, powerProvider, anomalyTrigger } = resolveHitActorSlots(hit, ctx.panelContext.teamSlots)
   const main = ctx.panelContext.mainSlotIndex
   if (owner == null || owner === main || powerProvider === main || anomalyTrigger === main) return true
-  if (crossSlotConversion ?? hasCrossSlotPanelConversion(ctx)) return true
-  const remiel = findLuminousAgentInTeam(ctx.panelContext.teamSlots, ctx.panelContext.agents)
-  if (remiel?.id === mainId) {
-    if (hit.skill.damageType === 'radiance' || hit.anomalySubKind === 'radiance') return true
-  }
-  return false
+  return crossSlotConversion ?? hasCrossSlotPanelConversion(ctx)
 }
 
 function applyEventMultOverrides(
@@ -1350,10 +1348,11 @@ function applyEventMultOverrides(
 function resolveLuminousTeamModifiersForOptimal(
   ctx: OptimalEvalContext,
   mainExternal: PanelStats,
-  includeDetails = true,
-  hit?: ResolvedHit,
+  includeDetails: boolean,
+  hit: ResolvedHit,
+  source: LuminousSource | null,
   /** 追踪工厂（团队异化视图，Spec §2.4 第 1 项）：拿到真实来源面板后再建视图身份 */
-  traceFor?: (external: PanelStats) => ComputeFinalPanelOptions,
+  traceFor?: (external: PanelStats, source: LuminousSource) => ComputeFinalPanelOptions,
 ): {
   mutationZone: number
   radianceResPen: number
@@ -1362,27 +1361,16 @@ function resolveLuminousTeamModifiersForOptimal(
   sources?: OptimalPanelBreakdown['sources']
   remielIsMb?: boolean
 } {
-  const found = findLuminousAgentInTeam(ctx.panelContext.teamSlots, ctx.panelContext.agents)
-  if (!found) return { mutationZone: 1, radianceResPen: 0 }
-  const tSlotIndex = found.slotIndex
-  const producerExternal = resolveExternalForAgent(ctx, found.id, tSlotIndex, mainExternal)
-  const luminousContext: PanelCalcContext = hit
-    ? buildEventPanelContext(ctx, mainExternal, hit, tSlotIndex, includeDetails)
-    : {
-        ...buildPanelContextForSlot(ctx, tSlotIndex, producerExternal, mainExternal),
-        skillContext: {
-          damageKind: 'anomaly',
-          element: found.element, staggerPhase: 'stagger', isFollowUp: false,
-          anomalySubKind: 'radiance',
-        },
-      }
+  if (!source) return { mutationZone: 1, radianceResPen: 0 }
+  const producerExternal = resolveExternalForAgent(ctx, source.id, source.slotIndex, mainExternal)
+  const luminousContext = buildEventPanelContext(ctx, mainExternal, hit, source.slotIndex, includeDetails)
   const breakdown = computeFinalPanel(
     producerExternal,
     luminousContext,
-    traceFor ? traceFor(producerExternal) : includeDetails ? undefined : PANEL_NUMBERS_ONLY,
+    traceFor ? traceFor(producerExternal, source) : includeDetails ? undefined : PANEL_NUMBERS_ONLY,
   )
   const panel = breakdown.finalPanel
-  const agent = ctx.panelContext.agents.find((item) => item.id === found.id)
+  const agent = ctx.panelContext.agents.find((item) => item.id === source.id)
   return {
     mutationZone: computeMutationZone(panel),
     radianceResPen: panel.radianceResPen,
@@ -1573,19 +1561,25 @@ export function evaluateOptimalEventDetail(
     ? mergeIntrinsicMultipliersOverrides(intrinsic, panelOverrides)
     : null
 
+  // 本人耀变取强度槽，普通耀变取已验证的流明触发槽。其他招式的异化仍来自队伍。
+  const luminousSlot = damageType === 'radiance'
+    ? (isLuminousAgent(tAgent) ? providerSlotIndex : trigSlotIndex)
+    : findLuminousAgentInTeam(ctx.panelContext.teamSlots, ctx.panelContext.agents)?.slotIndex
+  const remiel = luminousSlot == null ? null : {
+    id: ctx.panelContext.teamSlots[luminousSlot]!.agentId, slotIndex: luminousSlot,
+  }
   const luminousMods = resolveLuminousTeamModifiersForOptimal(
     ctx,
     mainPanel,
     includeDetails,
     hit,
+    remiel,
     trace
-      ? (external) =>
+      ? (external, source) =>
           (mutationPanelView = trace.view({
             useView: 'mutationPanel',
-            slotIndex:
-              findLuminousAgentInTeam(ctx.panelContext.teamSlots, ctx.panelContext.agents)?.slotIndex ??
-              mainSlotIndex,
-            agentId: findLuminousAgentInTeam(ctx.panelContext.teamSlots, ctx.panelContext.agents)?.id ?? '',
+            slotIndex: source.slotIndex,
+            agentId: source.id,
             policy: 'default',
             element: evtPowerElement,
             external,
@@ -1706,11 +1700,11 @@ export function evaluateOptimalEventDetail(
   const bonusExternalForTips = usesTriggerBonus ? bonusExternalPanel : evtBreakdown.externalPanel
   const bonusBreakdownForTips = usesTriggerBonus ? bonusBreakdown : evtBreakdown
 
-  const ownerResistance = resolveDamageCalcResistanceElements(
+  const ownerResistance = resolveEventResistanceElements(
     ctx.panelContext.teamSlots,
     ctx.panelContext.agents,
     ownerSlotIndex,
-    eventNeedsTrigger ? evtPowerAgentId : null,
+    providerSlotIndex,
     evtPowerElement,
   )
   const triggerAgentDoc = hit.triggerAgentId
@@ -1727,7 +1721,7 @@ export function evaluateOptimalEventDetail(
     return ownerView
   }
 
-  const remielSelfRadianceCalc = resolveRemielSelfRadianceCalcForOptimal(ctx, evtPowerAgentId, mainPanel, hit, trace)
+  const remielSelfRadianceCalc = resolveRemielSelfRadianceCalcForOptimal(ctx, remiel, mainPanel, hit, trace)
   const result = computeDamageResult({
     eventDamageType: damageType,
     eventCritMode: hit.critMode,
@@ -1793,7 +1787,6 @@ export function evaluateOptimalEventDetail(
   const total = perHit * hit.count
   const displayName = `${ownerAgent?.name ? `${ownerAgent.name} · ` : ''}${hit.skill.name}`
 
-  const remiel = findLuminousAgentInTeam(ctx.panelContext.teamSlots, ctx.panelContext.agents)
   const remielName = remiel
     ? ctx.panelContext.agents.find((item) => item.id === remiel.id)?.name
     : undefined
