@@ -1,7 +1,7 @@
 import { damageBonusSources, type DamageBonusSource } from './damageBonusSources'
 import { restoreFifthElement } from './driveDiscBuild'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
-import type { ExtraBuffApplySlot, ExtraBuffGain } from '@/types/extraBuff'
+import type { ExtraBuffGain } from '@/types/extraBuff'
 import type { SkillTalentLevels } from '@/utils/skillTalentLevels'
 import type {
   AgentBuffDoc,
@@ -31,6 +31,7 @@ import {
 } from '@/utils/affixPanelCalc'
 import {
   applyPanelDeltas,
+  mergeAffixGainsForSlot,
   type AffixDeltaMap,
   type AffixPanelDeltaField,
 } from '@/utils/affixLibrary'
@@ -77,9 +78,7 @@ import {
 import { mergeIntrinsicMultipliersOverrides, normalizeIntrinsicMultipliers } from '@/utils/skillIntrinsicMultipliers'
 import { isEffectEnabled } from '@/utils/buffEffect'
 import { hitParticipantSlots, resolveHitActorSlots } from './hitActorSlots'
-import { isBuffEnabledForSlot } from './buffSlotBinding'
 import {
-  collectAllBuffEffects,
   computeFinalPanel,
   hasExternalPanelForSlot,
   externalForElement,
@@ -1312,13 +1311,14 @@ function hasCrossSlotPanelConversion(ctx: OptimalEvalContext): boolean {
   return ctx.panelContext.teamSlots.some((slot, index) => {
     if (index === mainIndex || !slot.agentId) return false
     const selection = resolvePanelBuffSelectionForSlot(ctx.panelContext, index)
-    return collectAllBuffEffects({ ...ctx.panelContext, mainSlotIndex: index, extraGains: ctx.extraGains })
-      .some(item => {
-        const { effect } = item
-        return resolveCollectedEffectSourceSlot(item) === mainIndex &&
-          effect.kind === 'convert' && effect.convert != null &&
-          isBuffEnabledForSlot(item, index, ctx.panelContext.teamSlots, selection)
-      })
+    const { items } = collectEventCandidateEffects({
+      ...ctx.panelContext, mainSlotIndex: index, extraGains: ctx.extraGains, buffSelection: selection,
+    })
+    return items.some(item => {
+      const { effect } = item
+      return resolveCollectedEffectSourceSlot(item) === mainIndex &&
+        effect.kind === 'convert' && effect.convert != null && isEffectEnabled(effect, selection)
+    })
   })
 }
 
@@ -2634,29 +2634,18 @@ function computeExternalForEval(
 /**
  * 库路径 `gain:` 条目的 extraGains：缓存查找之后才并入 ctx 副本。
  * 页级 extraGains 仍在原 ctx 上，走上下文签名。
- *
- * 招式流程选「最优分配 / 当前柱」重算时也要走这里：这些增益不在局外面板上。
  */
 export function withAffixLibraryExtraGains(
   ctx: OptimalEvalContext,
   extraGains?: ExtraBuffGain[],
 ): OptimalEvalContext {
   if (!extraGains?.length) return ctx
-  const applySlot = ctx.panelContext.mainSlotIndex
-  /**
-   * 只重绑**词条生成**的卡片（`extraGainFromLibraryEntry` / `applyAllocatedAffixEffects` 产出，
-   * id 以 `affix-gain:` 开头）：页级手工额外 Buff 的固定目标保持不变（Spec §5.3 第 2 项）。
-   */
-  const tagged = extraGains.map((gain) => {
-    if (!gain.id.startsWith('affix-gain:')) return gain
-    return {
-      ...gain,
-      applySlot: applySlot as ExtraBuffApplySlot,
-      // 评估主角永远是具体槽位（不是全队），目标固定派生为 self
-      effects: gain.effects.map((effect) => ({ ...effect, applyTarget: 'self' as const })),
-    }
-  })
-  return { ...ctx, extraGains: [...(ctx.extraGains ?? []), ...tagged] }
+  const merged = mergeAffixGainsForSlot(ctx.extraGains, extraGains, ctx.panelContext.mainSlotIndex)
+  return {
+    ...ctx,
+    extraGains: merged,
+    panelContext: bindPanelBuffSelections({ ...ctx.panelContext, extraGains: merged }),
+  }
 }
 
 function evaluateAffixCountsUncached(

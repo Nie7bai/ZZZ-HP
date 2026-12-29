@@ -5,6 +5,8 @@ import { calculateFixedDamageComparisonRow } from '../src/utils/fixedDamageCompa
 import { buildAlignedDirectFormulaGroup, buildDirectDamageExpectedProcessItems } from '../src/utils/directDamageDisplay.ts'
 import { buildOptimalEvalContext, clearAffixEvalCache, evaluateAffixCounts, evaluateAffixCountsForSweep } from '../src/utils/optimalAffixAlloc.ts'
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
+import { createEmptyMultiSlotBuffSelection } from '../src/utils/panelBuffCalc.ts'
+import { chooseRecipient } from '../src/utils/singleBuffRecipient.ts'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 import { makePanel, testAgent } from './_effectPipelineHarness.mjs'
 
@@ -35,25 +37,44 @@ function check(name, run) {
   catch (err) { failures++; console.error('FAIL', name, err.message, err.stack.split('\n').find(line => line.includes('test-damage-evaluation'))) }
 }
 
-for (const mode of ['ordinary', 'extra-team', 'extra']) {
+const attackCounts = atkFlat => ({ ...createEmptyAffixCounts(), atkFlat })
+
+function assertAttackOrders(ctx) {
+  const expected = [0, 10].map(n => {
+    clearAffixEvalCache()
+    return evaluateAffixCounts(ctx, attackCounts(n)).grandTotal
+  })
+  for (const evaluate of [evaluateAffixCountsForSweep, evaluateAffixCounts]) {
+    for (const order of [[0, 1], [1, 0]]) {
+      clearAffixEvalCache()
+      for (const i of order) assert.equal(evaluate(ctx, attackCounts(i * 10)).grandTotal, expected[i])
+    }
+  }
+  return expected
+}
+
+for (const mode of ['ordinary', 'extra-team', 'extra', 'single']) {
   check('B1 ' + mode + ' 跨槽转模在正逆序下均与独算相同', () => {
+    const single = mode === 'single'
     const effects = [createEmptyBuffEffect({
-      id: 'cross', stat: 'dmgBonus', kind: 'convert', applyTarget: 'team', enabledDefault: true,
+      id: 'cross', stat: 'dmgBonus', kind: 'convert', applyTarget: single ? 'single' : 'team', enabledDefault: true,
+      singleTeammateOnly: single,
       convert: { from: 'atk', panelSource: 'external', ratioPercent: 10, initialBase: 0, cap: null },
     })]
-    const f = fixture('normal', { prepared, effects, mode, sourceSlot: 1 })
-    const ctx = buildOptimalEvalContext(input(f, 1).contextInput)
-    const counts = atkFlat => ({ ...createEmptyAffixCounts(), atkFlat })
-    const expected = [0, 10].map(n => {
-      clearAffixEvalCache()
-      return evaluateAffixCounts(ctx, counts(n)).grandTotal
-    })
-    assert.ok(expected[1] > expected[0] && expected[0] > 0)
-    for (const evaluate of [evaluateAffixCountsForSweep, evaluateAffixCounts]) {
-      for (const order of [[0, 1], [1, 0]]) {
-        clearAffixEvalCache()
-        for (const i of order) assert.equal(evaluate(ctx, counts(i * 10)).grandTotal, expected[i])
-      }
+    const f = fixture('normal', { prepared, effects, mode: single ? 'ordinary' : mode, sourceSlot: 1 })
+    if (!single) {
+      const expected = assertAttackOrders(buildOptimalEvalContext(input(f, 1).contextInput))
+      assert.ok(expected[1] > expected[0] && expected[0] > 0)
+      return
+    }
+    const slotBuffSelections = createEmptyMultiSlotBuffSelection()
+    for (const recipient of [0, 2, null, 0]) {
+      chooseRecipient(slotBuffSelections.team, f.items[0].effect, f.teamSlots, 1, recipient)
+      const ctx = buildOptimalEvalContext(input(f, 1, { slotBuffSelections }).contextInput)
+      const expected = recipient === 0 ? [4950, 5235] : [1500, 1500]
+      // 改选后的第一次试算也不应命中上个人选的缓存。
+      assert.equal(evaluateAffixCounts(ctx, attackCounts(0)).grandTotal, expected[0])
+      assert.deepEqual(assertAttackOrders(ctx), expected)
     }
   })
 }

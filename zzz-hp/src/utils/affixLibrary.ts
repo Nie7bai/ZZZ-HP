@@ -13,7 +13,7 @@ import { AFFIX_VALUE_PER_COUNT } from '@/utils/affixPanelCalc'
 import { roundCalc } from './calcNumberFormat'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
 import { BUFF_STAT_FIELDS, buffStatFieldLabel } from '@/utils/calculatorUi'
-import type { ExtraBuffGain } from '@/types/extraBuff'
+import type { ExtraBuffGain, ExtraBuffSlotIndex } from '@/types/extraBuff'
 import { createEmptyBuffEffect, formatSkillTargetBracket } from '@/utils/buffEffect'
 import { resolveAffixSkillTargetState } from '@shared/skillTargets.js'
 import type { AffixEffectTemplate } from '@/utils/affixEffectTemplate'
@@ -301,6 +301,23 @@ export function deltaFieldOfTarget(target: AffixLibraryEntryTarget): AffixDeltaF
 
 /** 词条库 `gain:` 合成 extraGain 时的 id 前缀（求解复算 / 缓存指纹都认这个） */
 export const AFFIX_GAIN_SOURCE_ID_PREFIX = 'affix-gain:'
+
+/** 词条生成的增益随试算槽走，页级卡片和临时传入的手工卡片保留原目标。 */
+export function mergeAffixGainsForSlot(
+  current: readonly ExtraBuffGain[] | undefined,
+  additions: readonly ExtraBuffGain[],
+  slotIndex: number,
+): ExtraBuffGain[] {
+  const gains = [...(current ?? [])]
+  for (const gain of additions) {
+    gains.push(gain.id.startsWith(AFFIX_GAIN_SOURCE_ID_PREFIX) ? {
+      ...gain,
+      applySlot: slotIndex as ExtraBuffSlotIndex,
+      effects: gain.effects.map(effect => ({ ...effect, applyTarget: 'self' as const })),
+    } : gain)
+  }
+  return gains
+}
 
 const AFFIX_APPLY_SITUATIONS: ReadonlySet<string> = new Set(['global', 'stagger', 'non_stagger'])
 const AFFIX_BUFF_SCOPES: ReadonlySet<string> = new Set([

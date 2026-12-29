@@ -1,6 +1,6 @@
 import { normalizeAffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import { checkTheoryBudget, solveTheoryLoadout, solveReallocation, checkedSubstatRules, type TheoryMode, type TheoryOptions } from './theoryLoadout'
-import type { ExtraBuffApplySlot } from '@/types/extraBuff'
+import { mergeAffixGainsForSlot } from '@/utils/affixLibrary'
 import {
   solveOptimalAffixAllocationAsync, resolveAffixSearchParams, type AffixOptimizerAsyncOptions,
   type AffixOptimizerProgress, type AffixOptimizerResult,
@@ -68,12 +68,10 @@ export async function optimizeDamageComparisonRow(
   const teammateIndex = originalContext.mainSlotIndex === testSlotIndex ? -1 : originalContext.mainSlotIndex
   const teammateId = originalContext.teamSlots[teammateIndex]?.agentId
   const teammatePanel = teammateId ? prepared.mainExternal : null
-  const fixedTeamGains = teammateId ? prepared.sourceExtraGains.map(gain => gain.id.startsWith('affix-gain:')
-    ? { ...gain, applySlot: teammateIndex as ExtraBuffApplySlot, effects: gain.effects.map(effect => ({ ...effect, applyTarget: 'self' as const })) }
-    : gain) : []
   const context = {
     ...originalContext, isMb, isFengYu, mainSlotIndex: testSlotIndex, driveDiscMainStats: mains,
-    hits: prepared.hits, extraGains: [...(originalContext.extraGains ?? []), ...fixedTeamGains],
+    hits: prepared.hits,
+    extraGains: mergeAffixGainsForSlot(originalContext.extraGains, teammateId ? prepared.sourceExtraGains : [], teammateIndex),
     buffSelection: !originalContext.slotBuffSelections && originalContext.mainSlotIndex === testSlotIndex
       ? originalContext.buffSelection : null,
     activeSlotPanels: {

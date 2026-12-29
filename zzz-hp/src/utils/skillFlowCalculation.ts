@@ -1,13 +1,13 @@
 import { isSkillDamageType } from '@shared/skillDefinition.js'
 import type { DamageEnemyInput } from '@/utils/enemyResistance'
 import type { ResolvedHit } from '@/utils/resolvedHit'
+import { mergeAffixGainsForSlot } from '@/utils/affixLibrary'
 import {
   buildOptimalEvalContext,
   buildGlobalPanelContext,
   resolveEventBuffPreviewInputs,
   resolveConfigurationParameters,
   resolveContextConfigurationParameters,
-  withAffixLibraryExtraGains,
   evaluateOptimalEventDetail,
   type OptimalEvalContext,
   type OptimalEventEvalDetail,
@@ -86,10 +86,12 @@ export function createBuffCalculationRuntime(input: BuffCalculationRuntimeInput)
     ? Object.fromEntries(source.teamSlots.flatMap((slot, slotIndex) => slot.agentId
       ? [[slotIndex, resolveSlotExternalPanel({ ...source, slotIndex })]] : []))
     : undefined
-  const base = buildOptimalEvalContext({ ...source, slotExternalPanels,
+  const context = buildOptimalEvalContext({ ...source, slotExternalPanels,
+    extraGains: input.sourceExtraGains.length
+      ? mergeAffixGainsForSlot(source.extraGains, input.sourceExtraGains, mainSlotIndex)
+      : source.extraGains,
     skillContext: buildGenericPanelSkillContext({ damageKind: input.globalDamageKind, staggerPhase: input.staggerPhase ?? 'stagger' }),
   })
-  const context = withAffixLibraryExtraGains(base, snapshotCalculationInput([...input.sourceExtraGains]))
   const mainPanel = mainExternal ?? context.panelContext.slotExternalPanels![mainSlotIndex]!
   // 令牌与主 C 面板键在运行时内固定：建一次，逐条命中复用（键格式仍由 hitEvalCache 单点维护）
   const token = internHitEvalContext(signature)
