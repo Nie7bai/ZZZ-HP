@@ -192,7 +192,12 @@ export function effectRecipientNote(
   if (!summary) return ''
   const recipients = summary.recipients
   if (summary.state === 'inactive' || !recipients.length) {
-    const candidates = summary.candidates
+    // 同一效果会被多个参与槽和面板视图记录。只有符合目标及来源限制的记录能说明开关状态。
+    const candidates = summary.candidates.filter(item =>
+      item.status !== 'target-mismatch' && item.status !== 'source-excluded')
+    if (!candidates.length && summary.candidates.length) {
+      return summary.candidates.some(item => item.status === 'source-excluded') ? '来源受限' : '受益人不符'
+    }
     if (candidates.length && candidates.every((item) => item.status === 'disabled')) return '已禁用'
     if (candidates.length && candidates.every((item) => item.status === 'not-enabled')) return '未启用'
     if (candidates.some((item) => item.status === 'applied' || item.status === 'zero')) {

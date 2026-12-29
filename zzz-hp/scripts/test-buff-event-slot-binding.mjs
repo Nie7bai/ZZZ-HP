@@ -5,7 +5,7 @@ import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
 import { collectAllBuffEffects, createEmptyMultiSlotBuffSelection } from '../src/utils/panelBuffCalc.ts'
 import { chooseRecipient } from '../src/utils/singleBuffRecipient.ts'
 import { getHitSkipReason, resolveFlow, resolveSkillPreviews } from '../src/utils/resolvedHit.ts'
-import { resolveRowBeneficiarySlots } from '../src/utils/flowBuffTable.ts'
+import { effectRecipientNote, resolveRowBeneficiarySlots } from '../src/utils/flowBuffTable.ts'
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
 
 // 两个槽位使用相同角色和同一张基础面板。只改变 3 号指定的受益槽，隔离事件归属与存档问题。
@@ -127,6 +127,7 @@ const selfHits = resolveFlow(radianceInput).hits
 const ordinaryHits = resolveFlow({ ...radianceInput, slots: slots.map(slot => ({
   flow: slot.flow.map(row => ({ ...row, anomalyPowerAgentId: 'support' })),
 })) }).hits
+const summaryFor = (r, hit, id) => r.getHitBuffPreview(0, hit).effectSummaries[id]
 for (const [events, self] of [[selfHits, true], [resolveSkillPreviews(radianceInput), true], [ordinaryHits, false]]) {
   assert.equal(events.length, 2)
   for (const target of [1, 0]) {
@@ -151,6 +152,11 @@ for (const [events, self] of [[selfHits, true], [resolveSkillPreviews(radianceIn
       const applied = detail.effectRecords.filter(record => record.effectId === pen.id && record.usedInputs.length)
       assert.deepEqual([...new Set(applied.map(record => record.beneficiarySlot))], index === target ? [target] : [])
       assert.equal(detail.result.remielSelfResistanceMultiplier, index === target ? 1.2 : 1)
+      if (index === target) {
+        const disabled = summaryFor(r, { ...hit, buffOverride: { disabledEffectIds: [pen.id] } }, pen.id)
+        assert.ok(disabled.candidates.some(record => record.status === 'source-excluded'))
+        assert.equal(effectRecipientNote(disabled, 0), '已禁用')
+      }
     }
   }
 }
@@ -165,3 +171,31 @@ const overrideRuntime = createBuffCalculationRuntime(eventRuntimeInput(override,
 assert.deepEqual(overrideHits.map(hit => overrideRuntime.getHitDetail({ ...hit, elementOverride: '流明' })
   .evaluation.result.resistanceMultiplier), [1, 0.6])
 console.log('本人耀变、普通耀变、异化与流明属性覆写按已定位槽位计算')
+
+// 逐槽追踪保留未指定的角色，未参与的视图不能掩盖真正的禁用原因。
+const designated = eventFixture({
+  damageType: 'anomalyRelease', agents: ['owner', 'power', 'trigger'].map(id => testAgent(id, { element: '电' })),
+  panels: dual.panels, sourceSlot: 0,
+  effects: [createEmptyBuffEffect({
+    id: 'designated', stat: 'atk', value: 500, applyTarget: 'single', enabledDefault: true, elementFilter: ['电'],
+  })],
+})
+const gift = designated.items[0].effect
+const selected = createEmptyMultiSlotBuffSelection()
+const giftRuntime = () => createBuffCalculationRuntime(eventRuntimeInput(designated, {
+  contextInput: { hits: [readAttack], slotBuffSelections: selected },
+}))
+const disabledHit = { ...readAttack, buffOverride: { disabledEffectIds: [gift.id] } }
+assert.equal(effectRecipientNote(summaryFor(giftRuntime(), disabledHit, gift.id), 0), '受益人不符')
+chooseRecipient(selected.team, gift, designated.teamSlots, 0, 1)
+const enabled = giftRuntime()
+const disabled = summaryFor(enabled, disabledHit, gift.id)
+assert.deepEqual(disabled.candidates.map(record => record.status).sort(), ['disabled', 'target-mismatch', 'target-mismatch'])
+assert.equal(effectRecipientNote(disabled, 0), '已禁用')
+assert.equal(enabled.getHitConfiguration(0, disabledHit)[gift.id].amount, 500)
+assert.ok(enabled.getHitNumbers(readAttack).total > enabled.getHitNumbers(disabledHit).total)
+assert.equal(effectRecipientNote(summaryFor(enabled, { ...readAttack, elementOverride: '冰' }, gift.id), 0), '未命中生效条件')
+selected.team.enabledIds[gift.id] = false
+assert.equal(effectRecipientNote(summaryFor(giftRuntime(), readAttack, gift.id), 0), '未启用')
+
+console.log('异放与本人耀变的增益说明区分未指定、禁用、未启用和条件未命中')
