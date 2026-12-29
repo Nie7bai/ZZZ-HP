@@ -197,7 +197,10 @@ function localSkillListIssue(entry) {
 }
 
 export function legacySchemeStructureIssue(value, version) {
-  return structureIssue(value, teamIdentityAndDiscIssue) || (version === 7 ? '' : localSkillListIssue(value))
+  const issue = structureIssue(value, teamIdentityAndDiscIssue)
+  if (issue) return issue
+  if (version === 7) return 'customSkills' in value ? '混用新旧定义' : ''
+  return localSkillListIssue(value)
 }
 
 export function schemeStructureIssue(value) {

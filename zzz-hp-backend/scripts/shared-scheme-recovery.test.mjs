@@ -133,6 +133,23 @@ test('现行库里损坏的单套流程不参与依赖收集，其他方案仍�
   assert.deepEqual((await readSharedSchemeRecovery(quarantined[0].id)).entries[0].raw, broken)
 })
 
+test('现行库存量方案缺失或损坏自建列表时，独有预设不触发查询，原件可取回', async t => {
+  const { seed } = fakeDb(t, { legacyBad: false })
+  const slots = [{ flow:[{ id:'ref', count:1, skillId:'only-bad', skillSource:'preset' }] }]
+  const missing = { ...good('缺失'), slots }
+  delete missing.customSkills
+  const originals = { missing, malformed:{ ...good('损坏'), slots, customSkills:{} } }
+  for (const [id, entry] of Object.entries(originals)) seed(id, entry, {})
+  assert.deepEqual((await listSharedSchemes()).map(row => row.name), ['旧正常'])
+  const { quarantined } = await listAdminSharedSchemes()
+  assert.deepEqual(quarantined.map(item => item.sourceKey).sort(), ['malformed', 'missing'])
+  for (const item of quarantined) {
+    assert.match(item.reason, /自建招式列表/)
+    assert.deepEqual((await readSharedSchemeRecovery(item.id)).entries[0].raw, originals[item.sourceKey])
+  }
+  assert.ok(!pool.query.mock.calls.some(call => /FROM calculator_skills/.test(call.arguments[0])))
+})
+
 test('存量共用方案复制故障直接上报，不能把健康记录列为隔离或当作旧坏行覆盖', async t => {
   const {seed,trace} = fakeDb(t, {legacyBad:false})
   const entry = good('B')

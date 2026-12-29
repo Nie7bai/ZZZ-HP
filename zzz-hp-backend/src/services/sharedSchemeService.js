@@ -1,7 +1,7 @@
 import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME, inspectLocalScheme, schemePackFormatError, sharedSchemeStructureIssue, legacySchemeStructureIssue } from '../shared/schemeValidation.js'
 import { convertV8SchemePack, upgradedPresetId } from '../shared/schemeV8Conversion.js'
 import { CalculatorInputError } from '../shared/calculatorInputError.js'
-import { convertV7SchemePack } from '../shared/schemeV7Conversion.js'
+import { convertV7SchemePack, v7SkillDirectoryIssue } from '../shared/schemeV7Conversion.js'
 import { readSchemePresets } from './schemePresets.js'
 import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 import crypto from 'node:crypto'
@@ -389,6 +389,7 @@ function upgradeSource(version) {
 function inspectUpgradeSource(row, version) {
   const raw = parseJson(row.payload, null)
   const dependencies = parseJson(row.dependencies, row.dependencies == null ? {} : null)
+  let v7Directory
   let issue
   if (row.format_version !== version || !raw || !dependencies || typeof dependencies !== 'object' || Array.isArray(dependencies)) {
     issue = 'v' + version + ' 原件格式错误'
@@ -396,8 +397,12 @@ function inspectUpgradeSource(row, version) {
     issue = 'v8 依赖列必须为空'
   } else {
     issue = legacySchemeStructureIssue(raw, version)
+    if (!issue && version === 7) {
+      v7Directory = { customSkills: dependencies.customSkills ?? [], skillGroups: dependencies.skillGroups ?? [] }
+      issue = v7SkillDirectoryIssue(v7Directory)
+    }
   }
-  return { row, raw, dependencies, issue }
+  return { row, raw, v7Directory, issue }
 }
 
 async function planUpgrade(db, tables, version, locked) {
@@ -421,15 +426,15 @@ async function planUpgrade(db, tables, version, locked) {
   const sources = originals.map(row => inspectUpgradeSource(row, version))
   const usable = sources.filter(source => !source.issue)
   const entries = usable.map(source => source.raw)
-  const packs = version === 8 ? entries : usable.map(source => source.dependencies)
+  const packs = version === 8 ? entries : usable.map(source => source.v7Directory)
   const presets = await readSchemePresets(db, packs, entries, { lock: locked })
-  for (const { row, raw, dependencies, issue } of sources) {
+  for (const { row, raw, v7Directory, issue } of sources) {
     try {
       if (issue) throw invalid(issue)
       const pack = { type: 'zzz-hp-schemes', version, schemes: { [row.id]: raw } }
       const options = { presetSkills: presets.definitions, sourceVersion:version }
       const v8 = version === 7
-        ? convertV7SchemePack({ ...pack, customSkills: dependencies.customSkills ?? [], skillGroups: dependencies.skillGroups ?? [] }, options)
+        ? convertV7SchemePack({ ...pack, ...v7Directory }, options)
         : { pack, rejected: [], unassigned: [], notices: [] }
       if (v8.rejected.length) throw invalid(v8.rejected[0].reason)
       const converted = await convertV8SchemePack(v8.pack, options)

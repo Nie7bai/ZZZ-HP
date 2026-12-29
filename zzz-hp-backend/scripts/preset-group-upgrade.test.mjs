@@ -334,6 +334,33 @@ test('v8 只引用自建跟随副本也会按正文查询并锁定官方源，�
   assert.equal(item.payload.slots[0].flow[0].skillId,'copy')
 })
 
+test('v7 正文混用自建列表或旧目录损坏时跳过独有预设，预览和确认只升级健康方案', async t => {
+  const db = upgradeFixture(t)
+  const [good] = db.source
+  good.dependencies = JSON.stringify({ customSkills: null })
+  const payload = JSON.parse(good.payload)
+  payload.slots[0].flow.push({ id:'ref', count:1, skillId:'origin', skillSource:'preset' })
+  const damaged = [
+    { ...good, id:'mixed', payload:JSON.stringify({ ...payload, customSkills:[] }) },
+    { ...good, id:'skills', payload:JSON.stringify(payload), dependencies:JSON.stringify({ customSkills:{} }) },
+    { ...good, id:'groups', payload:JSON.stringify(payload), dependencies:JSON.stringify({ skillGroups:{} }) },
+  ]
+  db.source.splice(1, 1, ...damaged)
+  const before = structuredClone(db.source)
+  db.fail = '招式'
+  const { preview, revision } = await readOriginalSharedSchemes(7)
+  assert.equal(preview.imported, 1)
+  assert.deepEqual(preview.rejected.map(row => row.oldId), damaged.map(row => row.id))
+  assert.match(preview.rejected[0].reason, /混用新旧定义/)
+  for (const row of preview.rejected.slice(1)) assert.match(row.reason, /旧招式目录格式错误/)
+  await upgradeSharedSchemes(revision, 7)
+  assert.equal(db.target.live.length, 1)
+  for (const row of damaged) {
+    assert.deepEqual(db.target.recovery.find(item => item.source_key === 'v7/' + row.id).raw, row)
+  }
+  assert.deepEqual(db.source, before)
+})
+
 test('v8 缺少必填招式列表的方案不参与目录查询，旧库原件仍可取回', async t => {
   const db = oldV8Scheme(t)
   const [good] = db.source

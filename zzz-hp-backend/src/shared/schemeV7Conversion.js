@@ -3,6 +3,10 @@ import { inspectLocalScheme, requireUsableFlows, schemeEnvelopeIssue, legacySche
 import { definitionId } from './personalSkill.js'
 import { flowRowPosition } from './skillFlowArchive.js'
 
+export function v7SkillDirectoryIssue({ customSkills, skillGroups }) {
+  return Array.isArray(customSkills) && Array.isArray(skillGroups) ? '' : '旧招式目录格式错误'
+}
+
 /** 共享库只用于识别不可安全升级的引用，不向方案分配定义。
  * @param {any} input
  * @param {{presetSkills?: any[]}} [options]
@@ -10,14 +14,13 @@ import { flowRowPosition } from './skillFlowArchive.js'
 export function convertV7SchemePack(input, { presetSkills = [] } = {}) {
   if (input?.version !== 7) throw new CalculatorInputError('需要版本 7 的方案文件')
   const { customSkills = [], skillGroups = [], ...body } = input
-  const issue = schemeEnvelopeIssue(body)
-  if (issue || !Array.isArray(customSkills) || !Array.isArray(skillGroups)) throw new CalculatorInputError(issue || '旧招式目录格式错误')
+  const issue = schemeEnvelopeIssue(body) || v7SkillDirectoryIssue({ customSkills, skillGroups })
+  if (issue) throw new CalculatorInputError(issue)
   const legacyIds = new Set(customSkills.map(skill => definitionId(skill?.id)).filter(Boolean))
   const notices = []
   const rejected = []
   const schemes = Object.create(null)
   function convertSavedEntry(raw, path) {
-    if ('customSkills' in raw || 'skillGroups' in raw) throw new CalculatorInputError('混用新旧定义')
     const entry = structuredClone(raw)
     entry.customSkills = []
     const flows = Array.isArray(entry.flowVariants?.variants) ? entry.flowVariants.variants : [entry]
