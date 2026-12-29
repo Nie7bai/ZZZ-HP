@@ -189,7 +189,7 @@ export function schemeContentIssue(value) {
   return contentIssue(value, teamSlotStructureIssue)
 }
 
-function localSkillListIssue(entry) {
+function localSkillListStructureIssue(entry) {
   if (!Array.isArray(entry?.customSkills) || hasGroupDirectory(entry) || 'dependencies' in entry) {
     return '缺少本方案自建招式列表或含旧组库'
   }
@@ -198,6 +198,17 @@ function localSkillListIssue(entry) {
     if (issue) return issue
   }
   return ''
+}
+
+function localSkillDefinitionIssue(entry) {
+  try {
+    // 查目录前即可判定本方案的定义错误。与官方同号的检查仍在取得目录后执行。
+    localSkillDefinitions(entry)
+    return ''
+  } catch (error) {
+    if (!(error instanceof CalculatorInputError)) throw error
+    return error.message
+  }
 }
 
 function legacyPanelIssue(entry) {
@@ -218,7 +229,7 @@ export function legacySchemeStructureIssue(value, version) {
   const issue = structureIssue(value, teamIdentityAndDiscIssue)
   if (issue) return issue
   if (version === 7) return 'customSkills' in value || 'dependencies' in value ? '混用新旧定义' : ''
-  return localSkillListIssue(value) || legacyPanelIssue(value)
+  return localSkillDefinitionIssue(value) || legacyPanelIssue(value)
 }
 
 export function schemeStructureIssue(value) {
@@ -227,7 +238,7 @@ export function schemeStructureIssue(value) {
 
 /** 共用库读取和发布在收集招式依赖前必须拿到完整的方案正文。 */
 export function sharedSchemeStructureIssue(value) {
-  return schemeStructureIssue(value) || localSkillListIssue(value)
+  return schemeStructureIssue(value) || localSkillDefinitionIssue(value)
 }
 
 /** 发布整包拒收新损坏的流程。存量读取和升级仍可保留同一方案内的健康套。 */
@@ -329,7 +340,7 @@ function normalizeSchemeSkill(raw) {
 
 /** 只解析一份正文。调用者负责整包路径及目录冲突。 */
 export function localSkillDefinitions(entry, presetSkills = []) {
-  const issue = localSkillListIssue(entry)
+  const issue = localSkillListStructureIssue(entry)
   if (issue) throw new CalculatorInputError(issue)
   const ids = new Set(presetSkills.map(s => s.id))
   return entry.customSkills.map(raw => {

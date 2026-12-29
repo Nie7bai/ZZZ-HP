@@ -425,6 +425,28 @@ test('v8 缺少必填招式列表的方案不参与目录查询，旧库原件�
   assert.deepEqual(db.target.recovery.find(row=>row.source_key === 'v8/bad').raw, bad)
 })
 
+test('v8 坏方案独有的固定倍率错误不查目录，目录不可用时仍可确认并读回健康方案', async t => {
+  const db = oldV8Scheme(t)
+  const [good] = db.source
+  good.enabled = 1
+  const payload = JSON.parse(good.payload)
+  payload.customSkills = [{ id:'lookup', source:'custom', damageType:'normal', multiplierMode:'fixed', baseMult:{} }]
+  const bad = { ...good, id:'bad-fixed', payload:JSON.stringify(payload) }
+  db.source.push(bad)
+  const before = structuredClone(db.source)
+  db.fail = '招式'
+  const { preview, revision } = await readOriginalSharedSchemes(8)
+  assert.equal(preview.imported, 1)
+  assert.ok(revision)
+  assert.deepEqual(preview.rejected.map(row => row.oldId), [bad.id])
+  assert.match(preview.rejected[0].reason, /lookup.*固定倍率/)
+  assert.deepEqual(db.target, { live:[], recovery:[], backup:[] })
+  await upgradeSharedSchemes(revision, 8)
+  assert.deepEqual((await listSharedSchemes()).map(row => row.payload.customSkills), [[]])
+  assert.deepEqual(db.target.recovery.find(row => row.source_key === 'v8/' + bad.id).raw, bad)
+  assert.deepEqual(db.source, before)
+})
+
 test('旧共用库里同编号的自建招式有一份倍率损坏，只留档出错的方案并标明招式', async t => {
   const db = oldV8Scheme(t, true)
   const [good] = db.source

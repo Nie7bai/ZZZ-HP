@@ -62,6 +62,7 @@ await test('管理页先校验全包，损坏方案定位到路径且不请求�
       [{ customSkills:{} }, /坏方案.*自建招式列表/],
       [{ customSkills:[null] }, /坏方案.*第 1 条自建招式编号无效/],
       [{ customSkills:[{ id:'own', source:'custom', skillTypes:{} }] }, /坏方案.*own.*skillTypes/],
+      [{ customSkills:[{ ...own, baseMult:{} }] }, /坏方案.*own.*固定倍率/],
       [{ slots:undefined, flowVariants:{ variants:{} } }, /坏方案.*流程列表结构无效/],
       [{ slots:undefined, flowVariants:{ variants:[{ id:'a', kind:'editable', slots:[null] }] } }, /坏方案.*流程结构无效/],
       [{ slots:undefined, flowVariants:{ activeId:'typo', variants } }, /坏方案.*当前流程编号无效/],

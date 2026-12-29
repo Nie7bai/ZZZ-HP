@@ -213,6 +213,7 @@ for (const mode of ['merge', 'replace']) {
       [{ customSkills:{} }, /自建招式列表/],
       [{ customSkills:[null] }, /第 1 条自建招式编号无效/],
       [{ customSkills:[{ id:'own', source:'custom', skillTypes:{} }] }, /own.*skillTypes/],
+      [{ customSkills:[{ id:'own', source:'custom', damageType:'normal', multiplierMode:'fixed', baseMult:{} }] }, /own.*固定倍率/],
       [{ slots:undefined, flowVariants:{ variants:{} } }, /流程列表结构无效/],
       [{ slots:undefined, flowVariants:{ variants:[{ id:'a', kind:'editable', slots:[null] }] } }, /流程结构无效/],
       [{ slots:undefined, flowVariants:{ activeId:'typo', variants } }, /当前流程编号无效/],
@@ -241,6 +242,25 @@ for (const mode of ['merge', 'replace']) {
     assert.deepEqual(calls, [])
   })
 }
+
+test('发布预检沿用招式定义规则，保留合法的数字字符串、零倍率、事件和成长模式', () => {
+  const base = { source:'custom', damageType:'normal', multiplierMode:'fixed' }
+  const customSkills = [
+    { ...base, id:'fixed', baseMult:'123.5' },
+    { ...base, id:'zero', baseMult:0, multiplierCorrectionPercent:100 },
+    { ...base, id:'event', multiplierMode:'event', baseMult:0 },
+    { ...base, id:'growth', multiplierMode:'growth', multiplierTalentLevelKey:'basic',
+      damagePercentage:10000, damagePercentageGrowth:500 },
+  ]
+  const input = packWith({ a:{ name:'合法倍率', slots:[], customSkills } })
+  const before = structuredClone(input)
+  const { rows } = buildSharedSchemeRows(input)
+  assert.deepEqual(input, before)
+  const skills = rows[0].payload.customSkills
+  assert.deepEqual(skills.map(skill => skill.multiplierMode), ['fixed','fixed','event','growth'])
+  assert.deepEqual(skills.slice(0, 3).map(skill => skill.baseMult), [123.5,0,0])
+  assert.equal(skills[3].damagePercentageGrowth, 500)
+})
 
 test('共用方案：整份替换第二条写入失败时，在同一连接回滚后释放连接', async (t) => {
   const { calls, problem } = spyOnImportTransaction(t, { failOnInsert: 2 })

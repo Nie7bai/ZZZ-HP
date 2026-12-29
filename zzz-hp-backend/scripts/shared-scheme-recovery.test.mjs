@@ -150,6 +150,18 @@ test('现行库存量方案缺失或损坏自建列表时，独有预设不触�
   assert.ok(!pool.query.mock.calls.some(call => /FROM calculator_skills/.test(call.arguments[0])))
 })
 
+test('现行库的固定倍率损坏时不查该方案独有的招式，管理端可取回原件', async t => {
+  const { seed } = fakeDb(t, { legacyBad: false })
+  const broken = { ...good('坏倍率'), customSkills:[{ ...bSkill, baseMult:{} }] }
+  seed('bad-fixed', broken, {})
+  assert.deepEqual((await listSharedSchemes()).map(row => row.name), ['旧正常'])
+  const { quarantined } = await listAdminSharedSchemes()
+  assert.equal(quarantined.length, 1)
+  assert.match(quarantined[0].reason, /skill-b.*固定倍率/)
+  assert.deepEqual((await readSharedSchemeRecovery(quarantined[0].id)).entries[0].raw, broken)
+  assert.ok(!pool.query.mock.calls.some(call => /FROM calculator_skills/.test(call.arguments[0])))
+})
+
 test('存量共用方案复制故障直接上报，不能把健康记录列为隔离或当作旧坏行覆盖', async t => {
   const {seed,trace} = fakeDb(t, {legacyBad:false})
   const entry = good('B')
