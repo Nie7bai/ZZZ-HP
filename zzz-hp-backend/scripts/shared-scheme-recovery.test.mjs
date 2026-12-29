@@ -133,6 +133,27 @@ test('现行库里损坏的单套流程不参与依赖收集，其他方案仍�
   assert.deepEqual((await readSharedSchemeRecovery(quarantined[0].id)).entries[0].raw, broken)
 })
 
+test('存量共用方案复制故障直接上报，不能把健康记录列为隔离或当作旧坏行覆盖', async t => {
+  const {seed,trace} = fakeDb(t, {legacyBad:false})
+  const entry = good('B')
+  seed(sharedSchemeId('',entry.name),entry,{})
+  const clone = globalThis.structuredClone
+  const fault = new Error('临时复制失败')
+  const mock = t.mock.method(globalThis,'structuredClone',(value,options) => {
+    if (value?.name === 'B' && value.id === entry.id) throw fault
+    return clone(value,options)
+  })
+  await assert.rejects(listSharedSchemes(), error => error === fault)
+  await assert.rejects(listAdminSharedSchemes(), error => error === fault)
+  await assert.rejects(importSharedSchemes(pack({other:{ ...entry, id:'new' }})), error => error === fault)
+  assert.ok(trace.includes('rollback'))
+  mock.mock.restore()
+  const {schemes,quarantined} = await listAdminSharedSchemes()
+  assert.equal(schemes.length,2)
+  assert.deepEqual(quarantined,[])
+  assert.deepEqual((await listSharedSchemes()).find(row=>row.name === 'B').payload.id,entry.id)
+})
+
 for (const field of ['skillId', 'skillSource']) {
   test('存量方案的 ' + field + ' 无法转成字符串时保留原件，健康方案仍可读', async t => {
     const { seed } = fakeDb(t, { legacyBad: false })

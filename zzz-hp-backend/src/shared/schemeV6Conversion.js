@@ -1,5 +1,6 @@
 import { isSchemeRecord as record, nonempty as identifier, schemeEnvelopeIssue, teamIdentityAndDiscIssue, chooseAvailableUpgradeFlow } from './schemeValidation.js'
 import { bindEventOwner, inspectFlowReferences, normalizeFlowVariantArchive, resolveSkillReference } from './skillFlowArchive.js'
+import { CalculatorInputError } from './calculatorInputError.js'
 
 const participants = ['anomalyPowerAgentId', 'triggerAgentId']
 const oldPreparationKeys = new Set(['id', 'skillId', 'skillSource', 'alias', 'unboundReason',
@@ -142,7 +143,7 @@ export function convertV6SchemePack(pack, options = {}) {
   next.schemes = Object.fromEntries(Object.entries(pack.schemes).map(([key, entry]) => {
     try { return [key, convertV6Entry(entry, options)] }
     catch (error) {
-      if (error.constructor !== Error) throw error
+      if (error?.constructor !== Error && !(error instanceof CalculatorInputError)) throw error
       throw new Error('方案 ' + key + ' ' + error.message, { cause: error })
     }
   }))

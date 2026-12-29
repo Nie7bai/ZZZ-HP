@@ -1,3 +1,4 @@
+import { CalculatorInputError } from './calculatorInputError.js'
 import { normalizePersonalSkill } from './personalSkill.js'
 import { SkillMultiplierValidationError } from './skillDefinition.js'
 import { containsRetiredSkillData } from './skillTargets.js'
@@ -265,36 +266,36 @@ export function collectRecoveryDependencies(pack, raw) {
 
 function normalizeSchemeSkill(raw, index) {
   const id = definitionId(raw?.id)
-  if (!id) throw new Error('第 ' + (index + 1) + ' 条自建招式编号无效')
+  if (!id) throw new CalculatorInputError('第 ' + (index + 1) + ' 条自建招式编号无效')
   if (!isSchemeRecord(raw) || raw.source !== 'custom' || raw.ownerGroupId || containsRetiredSkillData(raw)) {
-    throw new Error('自建招式定义无效 ' + id)
+    throw new CalculatorInputError('自建招式定义无效 ' + id)
   }
   // 兼容旧值的字符串和数值转换只适用于标量，不能把对象转换成招式内容。
   const label = '自建招式「' + id + '」'
   const isObject = value => value != null && typeof value === 'object'
   for (const key of ['name', 'agentId', 'damageType', 'element', 'settlementMult']) {
-    if (isObject(raw[key])) throw new Error(label + '字段 ' + key + ' 格式无效')
+    if (isObject(raw[key])) throw new CalculatorInputError(label + '字段 ' + key + ' 格式无效')
   }
   if (raw.skillTypes != null && (!Array.isArray(raw.skillTypes) || raw.skillTypes.some(isObject))) {
-    throw new Error(label + '招式类型 skillTypes 格式无效')
+    throw new CalculatorInputError(label + '招式类型 skillTypes 格式无效')
   }
   try {
     return normalizePersonalSkill(raw, null, true)
   } catch (error) {
     // 仅将已知定义错误归入本方案，运行故障仍由整包调用方处理。
     if (!(error instanceof SkillMultiplierValidationError)) throw error
-    throw new Error(label + error.message, { cause: error })
+    throw new CalculatorInputError(label + error.message, { cause: error })
   }
 }
 
 /** 只解析一份正文。调用者负责整包路径及目录冲突。 */
 export function localSkillDefinitions(entry, presetSkills = []) {
   const issue = localSkillListIssue(entry)
-  if (issue) throw new Error(issue)
+  if (issue) throw new CalculatorInputError(issue)
   const ids = new Set(presetSkills.map(s => s.id))
   return entry.customSkills.map((raw, index) => {
     const skill = normalizeSchemeSkill(raw, index)
-    if (ids.has(skill.id)) throw new Error('招式编号重复或与官方冲突 ' + skill.id)
+    if (ids.has(skill.id)) throw new CalculatorInputError('招式编号重复或与官方冲突 ' + skill.id)
     ids.add(skill.id)
     return skill
   })
@@ -307,15 +308,15 @@ export function chooseAvailableUpgradeFlow(entry, archive, chooseFlow, notices) 
   if (!options.length) return
   const name = entry.name || entry.id || '草稿'
   const selected = chooseFlow({ name, options })
-  if (!options.some(option => option.id === selected)) throw new Error('尚未选择可用流程')
+  if (!options.some(option => option.id === selected)) throw new CalculatorInputError('尚未选择可用流程')
   archive.activeId = selected
   notices.push(name + ' 已选择流程 ' + selected)
 }
 
 export function requireUsableFlows(report, entry) {
-  if (report.blockingReason) throw new Error(report.blockingReason)
+  if (report.blockingReason) throw new CalculatorInputError(report.blockingReason)
   for (const [index, row] of report.reports.entries()) {
-    if (row.reason && entry.flowVariants?.variants[index]?.kind !== 'isolated') throw new Error(row.reason)
+    if (row.reason && entry.flowVariants?.variants[index]?.kind !== 'isolated') throw new CalculatorInputError(row.reason)
   }
 }
 
@@ -332,7 +333,7 @@ export function inspectLocalScheme(entry, presetSkills, options = {}) {
       if (!value || typeof value !== 'object') return
       for (const [key, child] of Object.entries(value)) {
         if (privateKeys.has(key) || (key === 'customSkills' && value !== report.entry)) {
-          throw new Error('共用方案不能包含历史原文或私人备份 ' + key)
+          throw new CalculatorInputError('共用方案不能包含历史原文或私人备份 ' + key)
         }
         checkPublicFields(child)
       }

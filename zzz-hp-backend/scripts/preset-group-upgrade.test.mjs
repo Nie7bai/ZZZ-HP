@@ -433,6 +433,36 @@ test('v8 增益待补证据损坏只隔离本条，查询、加锁和回读只�
   assert.deepEqual(db.target.recovery.find(r => r.source_key === 'v8/brokenSkill').raw,invalid)
 })
 
+for (const version of [7,8]) {
+  test('v' + version + ' 第二条健康方案复制故障阻止预览确认，原库可取回，事务回滚后可重试', async t => {
+    const db = version === 8 ? oldV8Scheme(t) : upgradeFixture(t)
+    const [first] = db.source
+    const payload = { ...JSON.parse(first.payload), name:'复制故障' }
+    db.source[1] = { ...first, id:'second', payload:JSON.stringify(payload) }
+    const original = structuredClone(db.source)
+    const {preview,revision} = await readOriginalSharedSchemes(version)
+    assert.equal(preview.imported,2)
+    const clone = globalThis.structuredClone
+    const fault = version === 7 ? new DOMException('模拟复制失败','OperationError') : new Error('模拟复制失败')
+    const mock = t.mock.method(globalThis,'structuredClone',(value,options) => {
+      if (value?.name === '复制故障') throw fault
+      return clone(value,options)
+    })
+    const failed = await readOriginalSharedSchemes(version)
+    assert.equal(failed.revision,'')
+    assert.match(failed.preview.conflict,/预检失败/)
+    assert.deepEqual(failed.preview.rejected,[])
+    assert.deepEqual(failed.tables['calculator_shared_scheme_v' + version],original)
+    await assert.rejects(upgradeSharedSchemes(revision,version), error => error === fault)
+    assert.equal(db.rollback,1)
+    assert.deepEqual(db.target,{live:[],recovery:[],backup:[]})
+    assert.deepEqual(db.source,original)
+    mock.mock.restore()
+    await upgradeSharedSchemes(revision,version)
+    assert.equal(db.target.live.length,2)
+  })
+}
+
 test('编号转换环境故障时整批停止，原件可取回，恢复后可重试', async t => {
   const db = oldV8Scheme(t)
   db.source.push({ ...db.source[0], id:'scheme0' })

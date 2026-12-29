@@ -1,3 +1,4 @@
+import { CalculatorInputError } from '../shared/calculatorInputError.js'
 import { findRetiredSkillField, normalizeNewBuffSkillTarget } from '../shared/skillTargets.js'
 
 export const LEGACY_SKILL_CONDITION_CODE = 'LEGACY_SKILL_CONDITION'
@@ -20,7 +21,7 @@ const BUFF_BLOCK_FIELDS = new Set([
 ])
 
 function legacySkillConditionError(label, detail) {
-  return Object.assign(new Error(`${label}：${detail}，请先完成离线迁移。`), {
+  return Object.assign(new CalculatorInputError(`${label}：${detail}，请先完成离线迁移。`), {
     code: LEGACY_SKILL_CONDITION_CODE,
   })
 }
@@ -32,7 +33,7 @@ export function assertEffectSkillConditions(effect, label = '增益效果') {
 
   if (effect.skillTargets == null) return
   if (!Array.isArray(effect.skillTargets)) {
-    throw new Error(`${label}：skillTargets 必须是数组`)
+    throw new CalculatorInputError(`${label}：skillTargets 必须是数组`)
   }
   for (const target of effect.skillTargets) {
     if (target && typeof target === 'object' &&
@@ -40,7 +41,7 @@ export function assertEffectSkillConditions(effect, label = '增益效果') {
       throw legacySkillConditionError(label, 'skillTargets 仍含旧招式目标')
     }
     if (!normalizeNewBuffSkillTarget(target)) {
-      throw new Error(`${label}：skillTargets 含不支持的招式目标 ${JSON.stringify(target)}`)
+      throw new CalculatorInputError(`${label}：skillTargets 含不支持的招式目标 ${JSON.stringify(target)}`)
     }
   }
 }
@@ -54,19 +55,20 @@ function decodeBuffField(field, value, label, isEffect) {
   if (typeof value === 'string') {
     try {
       parsed = value.trim() ? JSON.parse(value) : null
-    } catch {
-      throw new Error(`${label}：${field} 需要有效的 JSON`)
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error
+      throw new CalculatorInputError(`${label}：${field} 需要有效的 JSON`)
     }
   }
   if (parsed == null) return parsed
   const isArray = Array.isArray(parsed)
-  if (requiresArray && !isArray) throw new Error(`${label}：${field} 须为 JSON 数组`)
+  if (requiresArray && !isArray) throw new CalculatorInputError(`${label}：${field} 须为 JSON 数组`)
   if (requiresObject && (isArray || typeof parsed !== 'object')) {
-    throw new Error(`${label}：${field} 须为 JSON 对象`)
+    throw new CalculatorInputError(`${label}：${field} 须为 JSON 对象`)
   }
-  if (typeof parsed !== 'object') throw new Error(`${label}：${field} 须为 JSON 对象或数组`)
+  if (typeof parsed !== 'object') throw new CalculatorInputError(`${label}：${field} 须为 JSON 对象或数组`)
   if (isArray && parsed.some((item) => item != null && typeof item !== 'object')) {
-    throw new Error(`${label}：${field} 须直接包含结构化条目`)
+    throw new CalculatorInputError(`${label}：${field} 须直接包含结构化条目`)
   }
   return parsed
 }

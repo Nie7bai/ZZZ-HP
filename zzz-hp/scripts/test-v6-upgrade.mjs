@@ -220,6 +220,8 @@ const checks = {
     assert.deepEqual(JSON.parse(kept.variants[0].rawJson),lost)
     assert.match(picked.notices.join(' '),/已选择流程.*ok/)
     await assert.rejects(()=>upgradeFile(input,presets,()=>{throw new DOMException('停止','AbortError')}),{name:'AbortError'})
+    const fault = new Error('模拟选择器故障')
+    await assert.rejects(()=>upgradeFile(input,presets,()=>{throw fault}), error=>error===fault)
     await assert.rejects(()=>upgradeFile(input,presets,()=>'lost'),/尚未选择可用流程/)
     await assert.rejects(()=>upgradeFile(input,presets),/没有可用方案/)
     assert.deepEqual(input,original)

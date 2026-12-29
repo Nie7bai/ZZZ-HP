@@ -1,3 +1,4 @@
+import { CalculatorInputError } from './calculatorInputError.js'
 import { inspectLocalScheme, requireUsableFlows, schemeEnvelopeIssue, legacySchemeStructureIssue } from './schemeValidation.js'
 import { definitionId } from './personalSkill.js'
 import { flowRowPosition } from './skillFlowArchive.js'
@@ -7,16 +8,16 @@ import { flowRowPosition } from './skillFlowArchive.js'
  * @param {{presetSkills?: any[]}} [options]
  */
 export function convertV7SchemePack(input, { presetSkills = [] } = {}) {
-  if (input?.version !== 7) throw new Error('需要版本 7 的方案文件')
+  if (input?.version !== 7) throw new CalculatorInputError('需要版本 7 的方案文件')
   const { customSkills = [], skillGroups = [], ...body } = input
   const issue = schemeEnvelopeIssue(body)
-  if (issue || !Array.isArray(customSkills) || !Array.isArray(skillGroups)) throw new Error(issue || '旧招式目录格式错误')
+  if (issue || !Array.isArray(customSkills) || !Array.isArray(skillGroups)) throw new CalculatorInputError(issue || '旧招式目录格式错误')
   const legacyIds = new Set(customSkills.map(skill => definitionId(skill?.id)).filter(Boolean))
   const notices = []
   const rejected = []
   const schemes = Object.create(null)
   function convertSavedEntry(raw, path) {
-    if ('customSkills' in raw || 'skillGroups' in raw) throw new Error('混用新旧定义')
+    if ('customSkills' in raw || 'skillGroups' in raw) throw new CalculatorInputError('混用新旧定义')
     const entry = structuredClone(raw)
     entry.customSkills = []
     const flows = Array.isArray(entry.flowVariants?.variants) ? entry.flowVariants.variants : [entry]
@@ -28,7 +29,7 @@ export function convertV7SchemePack(input, { presetSkills = [] } = {}) {
           if (row?.skillSource === 'custom') {
             const id = definitionId(row.skillId) || '（编号无效）'
             const flowLabel = flows.length > 1 ? '流程 ' + (flowIndex + 1) + ' ' : ''
-            throw new Error(flowLabel + flowRowPosition(slotIndex, rowIndex) + ' 出招依赖旧自建招式 ' + id + '，请自行重建')
+            throw new CalculatorInputError(flowLabel + flowRowPosition(slotIndex, rowIndex) + ' 出招依赖旧自建招式 ' + id + '，请自行重建')
           }
         }
       }
@@ -41,10 +42,11 @@ export function convertV7SchemePack(input, { presetSkills = [] } = {}) {
   for (const [key, entry] of Object.entries(body.schemes)) {
     try {
       const error = legacySchemeStructureIssue(entry, 7)
-      if (error) throw new Error(error)
+      if (error) throw new CalculatorInputError(error)
       schemes[key] = convertSavedEntry(entry, key)
     } catch (error) {
-      const reason = String(error)
+      if (!(error instanceof CalculatorInputError)) throw error
+      const reason = error.message
       rejected.push({ key, reason, entry })
       notices.push(key + ' 保留原件待处理 ' + reason)
     }

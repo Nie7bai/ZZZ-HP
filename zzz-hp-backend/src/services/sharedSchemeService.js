@@ -1,5 +1,6 @@
 import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME, inspectLocalScheme, schemePackFormatError, sharedSchemeStructureIssue, legacySchemeStructureIssue } from '../shared/schemeValidation.js'
-import { convertV8SchemePack, PresetIdConversionError, upgradedPresetId } from '../shared/schemeV8Conversion.js'
+import { convertV8SchemePack, upgradedPresetId } from '../shared/schemeV8Conversion.js'
+import { CalculatorInputError } from '../shared/calculatorInputError.js'
 import { convertV7SchemePack } from '../shared/schemeV7Conversion.js'
 import { readSchemePresets } from './schemePresets.js'
 import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
@@ -58,7 +59,7 @@ let ensured = false
 let recoveryTableReady = false
 
 function invalid(message) {
-  return Object.assign(new Error(message), { code: 'INVALID_SHARED_SCHEME' })
+  return Object.assign(new CalculatorInputError(message), { code: 'INVALID_SHARED_SCHEME' })
 }
 
 function readString(value, maxLength = 0) {
@@ -71,7 +72,8 @@ function parseJson(value, fallback) {
   if (typeof value === 'object') return value
   try {
     return JSON.parse(String(value))
-  } catch {
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
     return fallback
   }
 }
@@ -148,6 +150,7 @@ function projectCheckedSharedPayload(entry, presets) {
     return { payload, dependencies: {}, notices: report.notices,
       reason: report.reason ? readString('部分流程已隔离：' + report.reason, 500) : '' }
   } catch (error) {
+    if (!(error instanceof CalculatorInputError)) throw error
     return { reason: readString(error.message, 500) || '方案或依赖校验失败' }
   }
 }
@@ -432,7 +435,7 @@ async function planUpgrade(db, tables, version, locked) {
       const converted = await convertV8SchemePack(v8.pack, options)
       if (converted.rejected.length) throw invalid(converted.rejected[0].reason)
       const result = projectSharedSchemeRows(checkSharedSchemePack(converted.pack), presets)
-      if (result.rows.length !== 1) throw invalid('转换结果数量不符')
+      if (result.rows.length !== 1) throw new Error('转换结果数量不符')
       const { payload } = result.rows[0]
       // 名称与目录可以被管理员修改。新身份由旧记录编号决定。
       const id = await upgradedPresetId(row.id, version)
@@ -447,7 +450,7 @@ async function planUpgrade(db, tables, version, locked) {
       assignments.push(assignment)
       rows.push({ ...row, id, payload })
     } catch (error) {
-      if (error instanceof PresetIdConversionError) throw error
+      if (!(error instanceof CalculatorInputError)) throw error
       const reason = readString(error.message, 500) || '无法无损升级'
       const record = archivedScheme(prefix + row.id, row, {}, reason)
       archive.push(record)

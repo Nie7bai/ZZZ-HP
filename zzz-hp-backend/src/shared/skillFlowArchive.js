@@ -1,3 +1,4 @@
+import { CalculatorInputError } from './calculatorInputError.js'
 import { isSkillCloneSource, inheritSkillDefinition, isSkillDamageType, resolveSkillDamageFormula } from './skillDefinition.js'
 import { definitionId, skillReferenceId } from './personalSkill.js'
 import { containsRetiredSkillData, normalizeNewBuffSkillTarget } from './skillTargets.js'
@@ -433,22 +434,22 @@ function misplacedTarget(value) {
 
 export function reviewGainTargets(panel, directory, notices, options = {}) {
   if (panel?.extraGains === undefined) return panel
-  if (!Array.isArray(panel.extraGains)) throw new Error('额外增益列表无效')
+  if (!Array.isArray(panel.extraGains)) throw new CalculatorInputError('额外增益列表无效')
   const extraGains = panel.extraGains.map((gain, gi) => {
     if (misplacedTarget(gain) || gain?.effectTemplate !== undefined || misplacedTarget(gain?.conditions)) {
-      throw new Error('额外增益 ' + (gi + 1) + ' 招式限制必须写在效果内')
+      throw new CalculatorInputError('额外增益 ' + (gi + 1) + ' 招式限制必须写在效果内')
     }
     // 平铺旧条目保留到面板统一提示跳过，不把损坏的目标转换为全局。
     if (record(gain) && gain.effects === undefined && typeof gain.stat === 'string') return gain
-    if (!record(gain) || !Array.isArray(gain.effects)) throw new Error('额外增益格式错误 ' + (gi + 1))
-    if (gain.name != null && typeof gain.name === 'object') throw new Error('额外增益 ' + (gi + 1) + ' 名称格式无效')
+    if (!record(gain) || !Array.isArray(gain.effects)) throw new CalculatorInputError('额外增益格式错误 ' + (gi + 1))
+    if (gain.name != null && typeof gain.name === 'object') throw new CalculatorInputError('额外增益 ' + (gi + 1) + ' 名称格式无效')
     const gainLabel = '额外增益 ' + (gain.name || gi + 1)
     const effects = gain.effects.map((effect, ei) => {
       if (effect?.id != null && typeof effect.id === 'object') {
-        throw new Error(gainLabel + ' 效果 ' + (ei + 1) + ' 编号格式无效')
+        throw new CalculatorInputError(gainLabel + ' 效果 ' + (ei + 1) + ' 编号格式无效')
       }
       const where = gainLabel + ' 效果 ' + (effect?.id || ei + 1)
-      const fail = reason => { throw new Error(where + ' ' + reason) }
+      const fail = reason => { throw new CalculatorInputError(where + ' ' + reason) }
       if (!record(effect)) fail('格式错误')
       const template = effect.effectTemplate
       if (template !== undefined && !record(template)) fail('模板格式错误')
