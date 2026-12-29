@@ -427,6 +427,7 @@ async function start() {
   ranRows.value = pending
   running.value = true
   teamNames.value = new Map(props.roles.map(role => [role.slot, role.name]))
+  scope.value = scope.value.filter(slotIndex => teamNames.value.has(slotIndex))
   weaponNames.value = new Map(props.wengines.map(item => [item.id, item.name]))
   changeBasis.value = { key, flowIds, slot: contextSlot }
   for (const row of pending) {

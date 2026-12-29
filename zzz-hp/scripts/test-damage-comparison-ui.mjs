@@ -61,7 +61,7 @@ async function select(index, value) {
   await view.settle()
 }
 
-async function run(flowId, count, bonus = 0) {
+async function calculateRefinements() {
   assert.ok(!view.one('.primary').disabled)
   view.one('.primary').click()
   await view.settle()
@@ -69,6 +69,11 @@ async function run(flowId, count, bonus = 0) {
     await new Promise(resolve => setTimeout(resolve, 10))
     await view.settle()
   }
+  assert.equal(view.all('.result-numbers').length, 5, view.text())
+}
+
+async function run(flowId, count, bonus = 0) {
+  await calculateRefinements()
   const expected = Array.from({ length: 5 }, (_, i) => {
     const slots = teamSlots.map((slot, index) => index === 0 ? { ...slot, wengineRefine: i + 1 } : slot)
     const { hits } = resolveFlow({ slots: makeSlots(count), teamSlots: slots, findSkill: () => f.skill })
@@ -114,6 +119,56 @@ async function checkFlowChange(flowId, count) {
   assert.equal(view.one('[role="status"].notice'), null)
   if (view.state.arcade) assert.equal(status().textContent.trim(), '本次试算已完成 5 / 5 项')
   else assert.equal(status(), null)
+}
+
+async function checkReportScope() {
+  const partner = { ...role, slot: 1, id: teamSlots[1].agentId, name: '未出手的队友', wengineId: 'none' }
+  const solo = structuredClone(inputs)
+  solo.context.teamSlots[1].agentId = ''
+  const { capture, fingerprint } = view.state
+  const withPartner = { roles: [role, partner], capture, fingerprint }
+  const withoutPartner = {
+    roles: [role], fingerprint: ids => 'solo:' + fingerprint(ids),
+    capture: ids => { changes.push([...ids]); return solo },
+  }
+  const buttons = () => view.all('[aria-label="报告查看范围"] button[aria-pressed]')
+  const selected = () => buttons().filter(button => button.getAttribute('aria-pressed') === 'true').map(button => button.textContent)
+  async function toggle(name) {
+    buttons().find(button => button.textContent === name).click()
+    await view.settle()
+  }
+
+  await view.setProps(withPartner)
+  await run('b', 2)
+  await toggle(partner.name)
+  await calculateRefinements()
+  assert.deepEqual(selected(), [partner.name], '在队但没有出手的槽位仍可单独查看')
+  const totals = () => view.all('.result-numbers strong').map(node => node.textContent)
+  assert.deepEqual(totals(), Array(5).fill('0'))
+  const captures = changes.length
+  await view.setProps(withoutPartner)
+  assert.equal(changes.length, captures)
+  assert.match(view.text(), /条件已改变/)
+  assert.deepEqual(selected(), [partner.name], '过期报告保留原队员和查看范围')
+  assert.deepEqual(totals(), Array(5).fill('0'))
+  await run('b', 2)
+  assert.deepEqual(selected(), ['全队'], '唯一选中的槽位离队，重算后恢复全队')
+  assert.deepEqual(buttons().map(button => button.textContent), ['全队', role.name])
+
+  await view.setProps(withPartner)
+  await run('b', 2)
+  assert.deepEqual(selected(), ['全队'], '队友回归不恢复旧筛选')
+  await toggle(role.name)
+  await toggle(partner.name)
+  await view.setProps(withoutPartner)
+  assert.deepEqual(selected(), [role.name, partner.name])
+  await run('b', 2)
+  assert.deepEqual(selected(), [role.name], '只保留仍在新报告里的槽位')
+  await toggle(role.name)
+  assert.deepEqual(selected(), ['全队'], '取消剩余选择后没有隐藏的筛选项')
+  await view.setProps({ roles: [role], capture, fingerprint })
+  await run('b', 2)
+  console.log('PASS 报告重算时保留有效查看范围，移除离队槽位，原报告不变')
 }
 
 try {
@@ -184,6 +239,7 @@ try {
   assert.equal(view.all('select').length, 3, 'one common flow, no per-row flow or baseline selector')
   await run('a', 1)
   await checkFlowChange('b', 2)
+  await checkReportScope()
   await view.setProps({ arcade: true })
   await checkFlowChange('a', 1)
   // 1E 重算完成后自动显示报告，回到配置再继续测试经典版选择器的焦点恢复。
