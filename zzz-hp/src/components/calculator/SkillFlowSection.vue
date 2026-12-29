@@ -56,6 +56,7 @@ import {
   summarizeFlowHit,
   type ResolvedHit,
 } from '@/utils/resolvedHit'
+import { resolveHitActorSlots } from '@/utils/hitActorSlots'
 import { AGENT_ELEMENTS } from '@/utils/calculatorUi'
 import { isLuminousAgent } from '@/utils/remielUtils'
 import {
@@ -1023,7 +1024,7 @@ function dualAgentHintForAgents(
 }
 
 const previewsBySkillId = computed(() => new Map(props.previewHits
-  ?.filter(hit => hit.ownerAgentId === currentAgentId.value)
+  ?.filter(hit => resolveHitActorSlots(hit, props.teamSlots).owner === activeSlotIndex.value)
   .map(hit => [hit.skill.id, hit])))
 
 function previewHint(skill: Skill) {

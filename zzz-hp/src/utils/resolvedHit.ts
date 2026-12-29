@@ -39,6 +39,7 @@ import {
   type SkillTalentLevels,
 } from '@/utils/skillTalentLevels'
 import { isSkillDamageType, resolveSkillMultiplierSettings } from '@shared/skillDefinition.js'
+import { resolveHitActorSlots, type HitActorSlots } from './hitActorSlots'
 
 export function newLocalId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
@@ -92,6 +93,8 @@ export interface ResolvedHit {
   skill: Skill
   /** 流程归属角色；直伤取其面板。异常类只用于伤害归属，减防/无视取 triggerAgentId */
   ownerAgentId: string
+  /** 流程和准备预览在解析时绑定，独立构造的事件可按唯一角色引用解析。 */
+  actorSlots?: HitActorSlots
   /** 异常强度提供者，留空则本条不计算 */
   anomalyPowerAgentId: string | null
   /** 异常类触发者，留空则本条不计算 */
@@ -231,17 +234,29 @@ export function resolvePreparedSkill(prepared: PreparedSkill, findSkill: Resolve
 function resolveOne(
   entry: FlowEntry,
   skill: Skill,
-  ownerAgentId: string,
+  ownerSlotIndex: number,
   options: ResolveFlowOptions,
 ): ResolvedHit {
   const { damageKind, anomalySubKind } = mapEventKindToCalc(skill.damageType)
+  const owner = options.teamSlots[ownerSlotIndex]!
+  const ownerAgentId = owner.agentId
+  const participants = eventParticipants(entry, damageKind === 'anomaly' ? ownerAgentId : null)
+  // 缺省角色随这次出手。显式填写的角色引用须能在当前队伍中唯一定位。
+  const inheritedSlot = (id: string | null | undefined) =>
+    typeof id === 'string' && id.trim() ? null : ownerSlotIndex
+  const actorSlots = resolveHitActorSlots({
+    damageKind, ownerAgentId, ...participants,
+    actorSlots: {
+      owner: ownerSlotIndex,
+      powerProvider: inheritedSlot(entry.anomalyPowerAgentId),
+      anomalyTrigger: inheritedSlot(entry.triggerAgentId),
+    },
+  }, options.teamSlots)
   const levels = options.skillTalentLevelsByAgent?.[ownerAgentId]
-  const ownerRank =
-    options.teamSlots.find((slot) => slot.agentId === ownerAgentId)?.rank ?? 0
   const { baseMult: effectiveBaseMult, talentLevel } = resolveEffectiveBaseMult(
     skill,
     levels,
-    ownerRank,
+    owner.rank ?? 0,
   )
   const directSubKind = resolveDirectSubKind(skill)
   return {
@@ -250,7 +265,8 @@ function resolveOne(
     buffOverride: entry.buffOverrides,
     skill,
     ownerAgentId,
-    ...eventParticipants(entry, damageKind === 'anomaly' ? ownerAgentId : null),
+    actorSlots,
+    ...participants,
     count: resolveFlowEntryCount(entry),
     staggerPhase: resolveFlowStaggerPhase(entry),
     critMode: resolveFlowHitCritMode(),
@@ -302,7 +318,7 @@ export function resolveFlow(options: ResolveFlowOptions): ResolveFlowResult {
       else if (ref.id) missing.add(ref.id)
       continue
     }
-    hits.push(resolveOne(ref.row, ref.skill, options.teamSlots[ref.slotIndex]!.agentId!, options))
+    hits.push(resolveOne(ref.row, ref.skill, ref.slotIndex, options))
   }
   return {
     hits, missingSkillIds: [...missing], invalidSkillTypes,
@@ -340,7 +356,7 @@ export function resolveSkillPreviews(options: Omit<ResolveFlowOptions, 'slots'> 
         resolveOne(
           previewFlowEntry(prepared.id, ownerAgentId, skill),
           skill,
-          ownerAgentId,
+          index,
           options,
         ),
       )
@@ -459,8 +475,10 @@ export interface HitParticipationContext {
 export function getHitSkipReason(
   hit: ResolvedHit,
   ctx: HitParticipationContext,
+  slots = resolveHitActorSlots(hit, ctx.teamSlots),
 ): string | null {
   if (hit.count <= 0) return '次数为 0'
+  if (slots.owner == null) return '出手角色不在当前队伍或无法确定出手槽位'
   if (hit.damageKind !== 'anomaly') return null
 
   const ownerAgent = ctx.agents.find((item) => item.id === hit.ownerAgentId)
@@ -478,11 +496,12 @@ export function getHitSkipReason(
   if (!hit.anomalyPowerAgentId) return '未选异常强度提供者'
   if (!hit.triggerAgentId) return '未选异常类触发者'
 
-  const teamAgentIds = new Set(ctx.teamSlots.map((slot) => slot.agentId).filter(Boolean))
-  if (!teamAgentIds.has(hit.anomalyPowerAgentId)) {
+  if (slots.powerProvider == null) {
+    if (ctx.teamSlots.some(slot => slot.agentId === hit.anomalyPowerAgentId)) return '异常强度提供者对应多个槽位，无法确定'
     return '异常强度提供者不在当前队伍（换人后不会自动改成新角色）'
   }
-  if (!teamAgentIds.has(hit.triggerAgentId)) {
+  if (slots.anomalyTrigger == null) {
+    if (ctx.teamSlots.some(slot => slot.agentId === hit.triggerAgentId)) return '异常类触发者对应多个槽位，无法确定'
     return '异常类触发者不在当前队伍（换人后不会自动改成新角色）'
   }
 

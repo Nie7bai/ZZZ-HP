@@ -74,7 +74,7 @@ import {
 } from '@/utils/panelViewPolicy'
 import { mergeIntrinsicMultipliersOverrides, normalizeIntrinsicMultipliers } from '@/utils/skillIntrinsicMultipliers'
 import { isEffectEnabled } from '@/utils/buffEffect'
-import { resolveRowBeneficiarySlots } from '@/utils/flowBuffTable'
+import { hitParticipantSlots, resolveHitActorSlots } from './hitActorSlots'
 import { isBuffEnabledForSlot } from './buffSlotBinding'
 import {
   collectAllBuffEffects,
@@ -1201,7 +1201,7 @@ export function resolveContextConfigurationParameters(
 ) {
   const { teamSlots } = query
   const slots = hit
-    ? resolveRowBeneficiarySlots({ hits: [hit], teamSlots }).get(hit.id) ?? []
+    ? hitParticipantSlots(hit, teamSlots)
     : teamSlots.map((_, index) => index)
   const configurationBySlot: Record<number, Record<string, ResolvedEffectParameters>> = {}
   const candidatesByEffect = new Map<string, { slot: number; enabled: boolean; params: ResolvedEffectParameters }[]>()
@@ -1329,9 +1329,9 @@ export function optimalHitDependsOnMainAffixPanel(
 ): boolean {
   const mainId = ctx.mainAgentId
   if (!mainId) return true
-  if (hit.ownerAgentId === mainId) return true
-  if (hit.anomalyPowerAgentId === mainId) return true
-  if (hit.triggerAgentId === mainId) return true
+  const { owner, powerProvider, anomalyTrigger } = resolveHitActorSlots(hit, ctx.panelContext.teamSlots)
+  const main = ctx.panelContext.mainSlotIndex
+  if (owner == null || owner === main || powerProvider === main || anomalyTrigger === main) return true
   if (crossSlotConversion ?? hasCrossSlotPanelConversion(ctx)) return true
   const remiel = findLuminousAgentInTeam(ctx.panelContext.teamSlots, ctx.panelContext.agents)
   if (remiel?.id === mainId) {
@@ -1411,35 +1411,27 @@ export function evaluateOptimalEventDetail(
   const mainPanel = resolveMainExternalPanel(ctx, mainExternal)
   const includeDetails = options?.includeDetails !== false
   const panelOpts = includeDetails ? undefined : PANEL_NUMBERS_ONLY
+  const actors = resolveHitActorSlots(hit, ctx.panelContext.teamSlots)
   const skipReason = getHitSkipReason(hit, {
     teamSlots: ctx.panelContext.teamSlots,
     agents: ctx.panelContext.agents,
-  })
-  if (skipReason) return null
+  }, actors)
+  const { owner: ownerSlotIndex, powerProvider: providerSlotIndex, anomalyTrigger: trigSlotIndex } = actors
+  if (skipReason || ownerSlotIndex == null) return null
 
   const damageType = hit.skill.damageType
   const anomalySubKind = mapEventKindToCalc(damageType).anomalySubKind
   const eventNeedsTrigger = skillNeedsDualAgents(damageType)
   const mainSlotIndex = ctx.panelContext.mainSlotIndex
   const ownerAgentId = hit.ownerAgentId
-  const ownerSlotIndexRaw = ctx.panelContext.teamSlots.findIndex(
-    (slot) => slot.agentId === ownerAgentId,
-  )
-  const ownerSlotIndex = ownerSlotIndexRaw >= 0 ? ownerSlotIndexRaw : mainSlotIndex
-
   const evtPowerAgentId = hit.anomalyPowerAgentId
-  if (eventNeedsTrigger && !evtPowerAgentId) return null
+  if (eventNeedsTrigger && (!evtPowerAgentId || providerSlotIndex == null || trigSlotIndex == null)) return null
 
   if (options?.requirePanel) {
     // 出手的角色没面板 → 这一条不出伤害
     if (!hasExternalPanelForSlot(ownerSlotIndex, ctx.panelContext)) return null
     // 异常类还要强度提供者的面板（它身上的精通/异常增伤才配得出来）
-    if (eventNeedsTrigger && evtPowerAgentId) {
-      const providerSlotIndex = ctx.panelContext.teamSlots.findIndex(
-        (slot) => slot.agentId === evtPowerAgentId,
-      )
-      if (!hasExternalPanelForSlot(providerSlotIndex, ctx.panelContext)) return null
-    }
+    if (eventNeedsTrigger && providerSlotIndex != null && !hasExternalPanelForSlot(providerSlotIndex, ctx.panelContext)) return null
   }
 
   const ownerAgent = ctx.panelContext.agents.find((item) => item.id === ownerAgentId)
@@ -1501,9 +1493,7 @@ export function evaluateOptimalEventDetail(
   let radianceSelfView: ReturnType<NonNullable<typeof trace>['view']> | undefined
 
   /** 异常强度提供者是否不是主 C（扫掠敏感度等元数据用） */
-  const usesNonMainProducer = Boolean(
-    eventNeedsTrigger && evtPowerAgentId && evtPowerAgentId !== ctx.mainAgentId,
-  )
+  const usesNonMainProducer = eventNeedsTrigger && providerSlotIndex !== mainSlotIndex
   const mainlyProducerDriven =
     usesNonMainProducer &&
     (damageType === 'disorder' ||
@@ -1511,13 +1501,8 @@ export function evaluateOptimalEventDetail(
       damageType === 'attributeAnomaly' ||
       damageType === 'additionalDamage')
 
-  if (eventNeedsTrigger && evtPowerAgentId) {
-    const tSlotIndex = ctx.panelContext.teamSlots.findIndex(
-      (slot) => slot.agentId === evtPowerAgentId,
-    )
-    if (tSlotIndex < 0) return null
-
-    if (evtPowerAgentId === ownerAgentId) {
+  if (eventNeedsTrigger && evtPowerAgentId && providerSlotIndex != null) {
+    if (providerSlotIndex === ownerSlotIndex) {
       // 提供者 = 持有者：复用已算好的持有者面板，并显式填入 producer* 供过程明细展示
       evtTriggerFinalPanel = evtFinalPanel
       evtTriggerPierce = evtPierce
@@ -1525,10 +1510,10 @@ export function evaluateOptimalEventDetail(
       producerBreakdown = evtBreakdown
       producerView = ownerView
     } else {
-      const tExternal = resolveExternalForAgent(ctx, evtPowerAgentId, tSlotIndex, mainPanel)
+      const tExternal = resolveExternalForAgent(ctx, evtPowerAgentId, providerSlotIndex, mainPanel)
       producerView = trace?.view({
         useView: 'powerProviderPanel',
-        slotIndex: tSlotIndex,
+        slotIndex: providerSlotIndex,
         agentId: evtPowerAgentId,
         policy: 'default',
         element: evtPowerElement,
@@ -1536,7 +1521,7 @@ export function evaluateOptimalEventDetail(
       })
       producerBreakdown = computeFinalPanel(
         tExternal,
-        buildEventPanelContext(ctx, mainPanel, hit, tSlotIndex, includeDetails),
+        buildEventPanelContext(ctx, mainPanel, hit, providerSlotIndex, includeDetails),
         producerView?.options ?? panelOpts,
       )
       producerExternalPanel = producerBreakdown.externalPanel
@@ -1614,12 +1599,8 @@ export function evaluateOptimalEventDetail(
   let bonusBreakdown: OptimalPanelBreakdown = evtBreakdown
   let triggerView: ReturnType<NonNullable<typeof trace>['view']> | undefined = ownerView
   if (eventNeedsTrigger) {
-    if (!hit.triggerAgentId) return null
-    if (hit.triggerAgentId !== ownerAgentId) {
-      const trigSlotIndex = ctx.panelContext.teamSlots.findIndex(
-        (slot) => slot.agentId === hit.triggerAgentId,
-      )
-      if (trigSlotIndex < 0) return null
+    if (!hit.triggerAgentId || trigSlotIndex == null) return null
+    if (trigSlotIndex !== ownerSlotIndex) {
       const trigExternal = resolveExternalForAgent(
         ctx,
         hit.triggerAgentId,
@@ -1657,15 +1638,13 @@ export function evaluateOptimalEventDetail(
     const needReleaseMult = hit.multOverrides?.anomalyReleaseMult == null
     const needReleaseFactor = hit.multOverrides?.anomalyReleaseMultFactor == null
     if (needReleaseMult || needReleaseFactor) {
-      const triggerId = hit.triggerAgentId ?? ownerAgentId
-      const trigSlotIndex = ctx.panelContext.teamSlots.findIndex(
-        (slot) => slot.agentId === triggerId,
-      )
+      const triggerId = hit.triggerAgentId
+      if (!triggerId || trigSlotIndex == null) return null
       const trigExternal =
-        triggerId === ownerAgentId
+        trigSlotIndex === ownerSlotIndex
           ? ownerExternal
           : resolveExternalForAgent(ctx, triggerId, trigSlotIndex, mainPanel)
-      const trigPanelCtx = triggerId === ownerAgentId
+      const trigPanelCtx = trigSlotIndex === ownerSlotIndex
         ? evtPanelCtx : buildEventPanelContext(ctx, mainPanel, hit, trigSlotIndex, includeDetails)
       // 异放倍率视图：走同一套倍率合并规则，只是带上追踪（Spec §2.4 第 3 项）
       const releaseView = trace?.view({

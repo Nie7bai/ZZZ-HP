@@ -16,7 +16,7 @@
 import type { RecipientSelection } from '@/utils/singleBuffRecipient'
 import { buffRecipientSlots, isBuffEnabledForSlot } from './buffSlotBinding'
 import type { FlowBuffOverride, FlowEntry } from '@/types/damageCalcHistory'
-import type { ResolvedHit } from '@/utils/resolvedHit'
+import { hitParticipantSlots, type HitActors } from './hitActorSlots'
 import { formatBuffEffectResultText } from '@/utils/buffEffect'
 import {
   getBuffEffectStacks,
@@ -426,23 +426,13 @@ export function flowBuffOverrideExceptionCount(
  * 那个是**条目**的属性；判灰取两者交集。此前只在页面里算，2026-09-24 下沉到 utils（页面与 utils 共用、可单测）。
  */
 export function resolveRowBeneficiarySlots(input: {
-  hits: readonly Pick<ResolvedHit, 'id' | 'damageKind' | 'ownerAgentId' | 'anomalyPowerAgentId' | 'triggerAgentId'>[]
+  hits: readonly (HitActors & { id: string })[]
   teamSlots: readonly { agentId?: string | null }[]
 }): Map<string, number[]> {
-  const indexOfAgent = (agentId?: string | null) =>
-    agentId ? input.teamSlots.findIndex((slot) => slot.agentId === agentId) : -1
   const map = new Map<string, number[]>()
   for (const hit of input.hits) {
-    const owner = indexOfAgent(hit.ownerAgentId)
-    if (owner < 0) continue
-    const slots = new Set<number>([owner])
-    if (hit.damageKind === 'anomaly') {
-      for (const agentId of [hit.anomalyPowerAgentId, hit.triggerAgentId]) {
-        const index = indexOfAgent(agentId)
-        if (index >= 0) slots.add(index)
-      }
-    }
-    map.set(hit.id, [...slots])
+    const slots = hitParticipantSlots(hit, input.teamSlots)
+    if (slots.length) map.set(hit.id, slots)
   }
   return map
 }

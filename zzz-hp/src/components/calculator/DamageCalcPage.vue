@@ -188,6 +188,7 @@ import {
   resolveSkillPreviews,
   buildGenericPanelSkillContext,
 } from '@/utils/resolvedHit'
+import { resolveHitActorSlots } from '@/utils/hitActorSlots'
 import { createBuffCalculationRuntime, evaluateFlowHitMaps, type BuffCalculationRuntimeInput, type SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import FixedDamageComparison from '@/components/calculator/FixedDamageComparison.vue'
 import { captureComparisonSkills, type FixedDamageComparisonInputs } from '@/utils/fixedDamageComparison'
@@ -1239,7 +1240,7 @@ function currentFlowProblem() {
   return referenceProblem.value
 }
 const previewResults = computed(() => evaluateFlowHitMaps(flowCalculationRuntime.value,
-  previewHits.value.filter(hit => hit.ownerAgentId === activeSlotData.value.agentId)))
+  previewHits.value.filter(hit => resolveHitActorSlots(hit, teamSlots).owner === activeSlot.value)))
 const optimizerFlows = computed(() => comparisonFlows.value.map(flow => ({
   id: flow.id, name: flow.name, current: flow.id === flowArchive.value.activeId,
   resolve() {
@@ -1361,7 +1362,7 @@ const buffEffectsByMainSlot = computed(() =>
 /** 编辑中槽位的流程涉及哪些角色：持有者 + 强度提供者 + 触发者 */
 const flowInvolvedSlotIndexes = computed(() => {
   const byRow = resolveRowBeneficiarySlots({
-    hits: hits.value.filter(hit => hit.ownerAgentId === teamSlots[activeSlot.value]?.agentId),
+    hits: hits.value.filter(hit => resolveHitActorSlots(hit, teamSlots).owner === activeSlot.value),
     teamSlots,
   })
   return new Set([activeSlot.value, ...Array.from(byRow.values()).flat()])
