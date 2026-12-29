@@ -207,6 +207,7 @@ test('隔离时分配的编号不能顶替原选择，当前套缺失依赖仍�
 for (const mode of ['merge', 'replace']) {
   test('管理员' + mode + '发布先定位坏方案，返回 400 且不接触数据库', async t => {
     const { calls } = spyOnImportTransaction(t)
+    const broken = { id:'new', name:'新坏套', kind:'editable', slots:[null] }
     const cases = [
       [{ slots:[null] }, /招式流程格式无效/],
       [{ customSkills:undefined }, /自建招式列表/],
@@ -220,6 +221,10 @@ for (const mode of ['merge', 'replace']) {
       [{ slots:undefined, flowVariants:{ variants } }, /当前流程编号无效/],
       [{ slots:undefined, flowVariants:{ activeId:{ toString:'bad' }, variants } }, /当前流程编号无效/],
       [{ slots:undefined, flowVariants:{ activeId:'bad', variants } }, /当前流程.*损坏套.*已隔离.*原错误/],
+      [{ slots:undefined, flowVariants:{ activeId:'bad', variants:[broken, ...variants] } }, /当前流程.*损坏套.*已隔离.*原错误/],
+      [{ slots:undefined, flowVariants:{ activeId:'bad', variants:[...variants, broken] } }, /当前流程.*损坏套.*已隔离.*原错误/],
+      [{ slots:undefined, flowVariants:{ variants:[...variants, broken] } }, /当前流程编号无效/],
+      [{ slots:undefined, flowVariants:{ activeId:'ok', variants:[...variants, broken] } }, /新坏套.*流程结构无效/],
     ]
     for (const [patch, reason] of cases) {
       for (const key of ['s:/甲', 's:/乙']) {

@@ -67,6 +67,9 @@ await test('管理页先校验全包，损坏方案定位到路径且不请求�
       [{ slots:undefined, flowVariants:{ variants:[{ id:'a', kind:'editable', slots:[null] }] } }, /坏方案.*流程结构无效/],
       [{ slots:undefined, flowVariants:{ activeId:'typo', variants } }, /坏方案.*当前流程编号无效/],
       [{ slots:undefined, flowVariants:{ activeId:'old', variants } }, /坏方案.*当前流程.*旧套.*已隔离/],
+      [{ slots:undefined, flowVariants:{ activeId:'old', variants:[
+        { id:'broken', name:'损坏备用', kind:'editable', slots:[null] }, ...variants,
+      ] } }, /坏方案.*当前流程.*旧套.*已隔离/],
     ]) {
       const input = packet([scheme('健康'), scheme('坏方案')])
       Object.assign(input.schemes['s:/坏方案'], patch)
