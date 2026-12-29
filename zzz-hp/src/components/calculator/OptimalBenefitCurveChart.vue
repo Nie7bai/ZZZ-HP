@@ -146,6 +146,38 @@ function visiblePointsX(s: BenefitCurveSeries) {
   return pointsX.value.filter((n) => n <= last)
 }
 
+/** 某个点实际持有的档数（当前词条曲线可能为非整数，新增词条曲线未提供时按整数索引） */
+function pointRollAt(s: BenefitCurveSeries, n: number) {
+  return s.pointRolls?.[n] ?? n
+}
+
+function formatRollAmount(value: number) {
+  if (!Number.isFinite(value)) return '—'
+  if (Number.isInteger(value)) return String(value)
+  return value.toFixed(2).replace(/\.?0+$/, '')
+}
+
+/**
+ * 横轴刻度只显示整数档位：某个槽位上所有曲线都只有非整数实际档数时，
+ * 不在轴上显示该槽位数字（实际档数只在悬浮标签里显示，避免多个非整数刻度挤在一起）。
+ */
+function axisTickLabel(n: number) {
+  const rolls = props.series
+    .filter((s) => n <= seriesLastIndex(s))
+    .map((s) => pointRollAt(s, n))
+  if (rolls.length && rolls.every((value) => !Number.isInteger(value))) return null
+  return String(n)
+}
+
+const xTicks = computed(() => {
+  const ticks: { n: number; label: string }[] = []
+  for (const n of pointsX.value) {
+    const label = axisTickLabel(n)
+    if (label != null) ticks.push({ n, label })
+  }
+  return ticks
+})
+
 const maxY = computed(() => {
   let max = 0
   const { from, to } = viewRange.value
@@ -215,7 +247,7 @@ const tipStyle = computed(() => {
 const hoverTipRows = computed(() => {
   if (hoverN.value == null) return []
   const n = hoverN.value
-  return [...props.series]
+  const rows = [...props.series]
     .filter((s) => n <= seriesLastIndex(s))
     .map((s) => {
       const cumulative = s.cumulativePercent[n] ?? 0
@@ -227,12 +259,24 @@ const hoverTipRows = computed(() => {
         key: s.key,
         label: s.label,
         color: s.color,
+        rolls: pointRollAt(s, n),
         value: primary,
         marginal,
         capped,
       }
     })
+  const uniformRolls = rows.length > 0 && rows.every((row) => row.rolls === rows[0]!.rolls)
+  return rows
+    .map((row) => ({ ...row, showRolls: !uniformRolls && row.rolls !== n }))
     .sort((a, b) => b.value - a.value)
+})
+
+const hoverTipHeaderRoll = computed(() => {
+  if (hoverN.value == null) return ''
+  const rows = hoverTipRows.value
+  if (!rows.length) return formatRollAmount(hoverN.value)
+  const distinct = [...new Set(rows.map((row) => row.rolls))]
+  return distinct.map(formatRollAmount).join(' / ')
 })
 
 function formatTipPrimary(row: { value: number; marginal: number; capped: boolean }) {
@@ -288,14 +332,14 @@ function formatTipPrimary(row: { value: number; marginal: number; capped: boolea
       </text>
 
       <text
-        v-for="n in pointsX"
-        :key="`x-${n}`"
-        :x="xPos(n)"
+        v-for="tick in xTicks"
+        :key="`x-${tick.n}`"
+        :x="xPos(tick.n)"
         :y="height - 10"
         class="axis-label"
         text-anchor="middle"
       >
-        {{ n }}
+        {{ tick.label }}
       </text>
 
       <path
@@ -343,10 +387,10 @@ function formatTipPrimary(row: { value: number; marginal: number; capped: boolea
     </svg>
     <div v-if="hasSelection" class="select-rect" :style="selectRectStyle" />
     <div v-if="hoverN != null && !selectMode" class="line-tip" :style="tipStyle">
-      <p class="line-tip__label">{{ tipLabel }} {{ hoverN }} 词条</p>
+      <p class="line-tip__label">{{ tipLabel }} {{ hoverTipHeaderRoll }} 词条</p>
       <p v-for="row in hoverTipRows" :key="row.key" class="line-tip__row">
         <i :style="{ background: row.color }" />
-        {{ row.label }}：<strong>{{ formatTipPrimary(row) }}</strong>
+        {{ row.label }}<template v-if="row.showRolls">（{{ formatRollAmount(row.rolls) }} 档）</template>：<strong>{{ formatTipPrimary(row) }}</strong>
       </p>
     </div>
     </div>

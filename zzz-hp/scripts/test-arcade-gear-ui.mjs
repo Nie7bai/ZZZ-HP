@@ -47,7 +47,7 @@ const props = {
   selectedBangbooId: 'none',
   bangbooRefine: 1,
   activeSlotPanels: fixture.panels,
-  slotPanels: { [owner]: { active: 'imported', importedPanel: fixture.panels[owner],
+  slotPanels: { [owner]: { active: 'affixDerived', affixDerivedPanel: fixture.panels[owner],
     affixDriveDiscMainStats: createDefaultAffixDriveDiscMainStats() } },
   extraGains: fixture.extraGains,
   enemyInput: fixture.context.enemyInput,
@@ -148,6 +148,23 @@ try {
   assert.ok((view.one('.curve-toolbar .hint')?.textContent || '').includes('每类词条'))
   assert.ok(!hasStepButton('当前词条单独收益'))
   assert.ok(!hasCurveMaxOption('20'))
+  // 面板导入：当前词条收益入口禁用并给出提示（自动退回新增词条收益）
+  await view.setProps({
+    slotPanels: {
+      [owner]: {
+        active: 'imported',
+        importedPanel: fixture.panels[owner],
+        affixDerivedPanel: fixture.panels[owner],
+        affixDriveDiscMainStats: createDefaultAffixDriveDiscMainStats(),
+      },
+    },
+  })
+  await view.settle()
+  const blockedCurrentButton = view.all('.benefit-mode-switch button')
+    .find((el) => el.textContent.includes('当前词条收益'))
+  assert.equal(blockedCurrentButton?.disabled, true)
+  assert.equal(blockedCurrentButton?.getAttribute('aria-pressed'), 'false')
+  assert.match(view.one('.benefit-current-blocked-hint')?.textContent || '', /面板导入.*暂不支持.*当前词条收益/)
   await click('.benefit-mode-switch button', '新增词条收益')
   await click('.benefit-mode-switch button', '收益表')
   await waitFor(() => view.one('.benefit-table'))

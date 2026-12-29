@@ -2275,6 +2275,21 @@ if (savedFlowUi) {
   }
 }
 
+/** 当前词条收益只在使用「词条导入」时允许；面板导入暂不支持，界面禁用并给出提示。 */
+const affixCurrentBenefitSourceKind = computed(() => resolveActivePanelSourceKind(
+  mainSlot.value.agentId ? props.slotPanels?.[mainSlot.value.agentId] : undefined,
+))
+const affixCurrentBenefitAllowed = computed(() => affixCurrentBenefitSourceKind.value === 'affixDerived')
+const affixCurrentBenefitBlockedHint = computed(() => {
+  if (affixCurrentBenefitAllowed.value) return ''
+  return affixCurrentBenefitSourceKind.value === 'imported'
+    ? '当前使用「面板导入」，暂不支持「当前词条收益」；请切换到「词条导入」或使用「新增词条收益」。'
+    : '当前没有可用的「词条导入」记录，暂不支持「当前词条收益」；请先完成词条导入或使用「新增词条收益」。'
+})
+watch(affixCurrentBenefitAllowed, (allowed) => {
+  if (!allowed && affixBenefitMode.value === 'current') affixBenefitMode.value = 'new'
+}, { immediate: true })
+
 /** 汇集当前可持久化的 UI 状态并落盘（每次变更后调用） */
 function persistFlowAnalysisUi() {
   saveFlowAnalysisUi({
@@ -3569,7 +3584,7 @@ defineExpose({
               <h3><i><ArcadeIcon name="stat" :size="19" /></i>词条收益</h3>
               <InfoTip label="词条收益说明" :items="[
                 analysisTabs[0].hint,
-                '当前词条收益按词条导入的当前档数，可切换「当前词条单独收益」（每条最后一档的单独收益）与「当前词条总收益」（该词条当前全部档数的合计）；表格上方另列全部当前词条的合计总收益。',
+                '当前词条收益按词条导入的当前档数，可切换「当前词条单独收益」（每条最后一档的单独收益）与「当前词条总收益」（该词条当前全部档数的合计）；表格上方另列全部当前词条的合计总收益。收益率以移除该词条（或该档）后的总伤为分母，与新增词条收益同口径。非整数档数时最后一档按实际零头档计算（如 2.5 档取 2→2.5）；曲线横轴只显示整数刻度，实际档数在悬浮标签中显示。当前词条收益仅在使用「词条导入」时可用；面板导入时该入口暂时禁用并给出提示。',
                 '收益曲线按分组查看：新增词条收益显示在当前面板上继续追加档数的逐档曲线；当前词条收益显示每类词条从 0 档加到当前档的曲线（相对该类词条 0 档）。',
                 '同效果条目合并显示，不影响计算。筛选后，权重以当前可见的最高正收益为 1.000。',
                 '拖动表头分隔线调整列宽，双击恢复单列宽度。',
@@ -3590,6 +3605,8 @@ defineExpose({
                   <button
                     type="button"
                     :aria-pressed="affixBenefitMode === 'current'"
+                    :disabled="!affixCurrentBenefitAllowed"
+                    :title="affixCurrentBenefitAllowed ? undefined : affixCurrentBenefitBlockedHint"
                     @click="affixBenefitMode = 'current'"
                   >
                     当前词条收益
@@ -3648,6 +3665,9 @@ defineExpose({
                 <span v-if="!workspace" class="ctl-spacer" />
                 <button v-if="!workspace" type="button" class="ghost-btn" @click="runAffixBenefitOnly">重新计算收益</button>
               </div>
+              <p v-if="!affixCurrentBenefitAllowed" class="hint benefit-current-blocked-hint" role="status">
+                {{ affixCurrentBenefitBlockedHint }}
+              </p>
             </div>
             <AffixBenefitTable
               v-if="affixBenefitView === 'table'"

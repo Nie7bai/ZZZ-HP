@@ -1,4 +1,10 @@
 import pool from '../config/db.js'
+import {
+  DEFENSE_COLUMN_COMMENT,
+  DEFENSE_COLUMN_DECIMAL,
+  defenseColumnNeedsUpgrade,
+  normalizeDefenseColumnInfo,
+} from '../shared/bossDefenseColumn.js'
 
 let staggerSchemaEnsured = false
 
@@ -95,7 +101,7 @@ let defenseSchemaEnsured = false
  * boss / boss_info：防御改为一位小数。
  *
  * 2026-12-01 需求方口径：敌方防御的精确值是 476.2 / 952.8，`INT UNSIGNED` 会把它们截回 476 / 953。
- * 老库启动时自动升级；已经是 DECIMAL 的库不动。
+ * 老库启动时自动升级；只有至少一位小数的 DECIMAL 列不动（不能只看 `decimal`，小数位为 0 的旧列仍要升级）。
  */
 export async function ensureBossDefenseSchema() {
   if (defenseSchemaEnsured) return
@@ -103,17 +109,17 @@ export async function ensureBossDefenseSchema() {
   for (const table of ['boss', 'boss_info']) {
     if (!(await columnExists(table, 'defense'))) continue
     const [rows] = await pool.query(
-      `SELECT DATA_TYPE AS dataType
+      `SELECT DATA_TYPE AS dataType, NUMERIC_PRECISION AS numericPrecision, NUMERIC_SCALE AS numericScale
        FROM information_schema.COLUMNS
        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'defense'`,
       [table],
     )
-    const dataType = String(rows[0]?.dataType ?? '').toLowerCase()
-    if (dataType === 'decimal') continue
+    const column = normalizeDefenseColumnInfo(rows[0])
+    if (!defenseColumnNeedsUpgrade(column)) continue
     await pool.query(
       `ALTER TABLE \`${table}\`
-       MODIFY COLUMN defense DECIMAL(8,1) NOT NULL DEFAULT 0
-       COMMENT '防御力（一位小数：476.2 / 952.8 / 1588）'`,
+       MODIFY COLUMN defense ${DEFENSE_COLUMN_DECIMAL} NOT NULL DEFAULT 0
+       COMMENT '${DEFENSE_COLUMN_COMMENT}'`,
     )
   }
 

@@ -51,15 +51,15 @@ export interface AffixBenefitRow {
   weight: number
   /** 当前已投入档数（按当前词条数与主属性回填） */
   currentRolls: number
-  /** 当前已投入的最后一档（第 N 档）单独带来的总伤增量（相对移除这一档） */
+  /** 当前已投入的最后一档（第 N 档，非整数档取实际零头）单独带来的总伤增量（相对移除这一档） */
   currentDamageDelta: number
-  /** 当前这一档的单独收益率（%） */
+  /** 当前这一档的单独收益率（%，分母为移除这一档后的总伤） */
   currentPercentDelta: number
   /** 当前这一档的整表相对权重 */
   currentWeight: number
   /** 当前已投入的全部档数合计带来的总伤增量（相对移除这些词条） */
   currentTotalDamageDelta: number
-  /** 当前已投入全部档数的合计收益率（%） */
+  /** 当前已投入全部档数的合计收益率（%，分母为移除该词条后的总伤） */
   currentTotalPercentDelta: number
   /** 当前已投入全部档数的整表相对权重 */
   currentTotalWeight: number
@@ -79,6 +79,8 @@ export interface AffixBenefitSeries {
   cumulativePercent: number[]
   /** 逐档边际收益率（%） */
   marginalPercent: number[]
+  /** 每个点实际持有的档数（同 cumulativePercent 索引）；未提供时按整数索引显示 */
+  pointRolls?: number[]
   /** 该档是否已因上限不可再加（曲线图用）。**预留字段：当前全 `false`** */
   cappedAt: boolean[]
 }
@@ -90,7 +92,7 @@ export interface AffixBenefitCurrentTotal {
   mainStatCount: number
   /** 当前全部词条合计带来的总伤增量（相对移除全部当前词条与主属性） */
   damageDelta: number
-  /** 当前全部词条合计的收益率（%） */
+  /** 当前全部词条合计的收益率（%，分母为移除全部当前词条与主属性后的总伤） */
   percentDelta: number
 }
 
@@ -206,14 +208,20 @@ export function computeAffixBenefitTable(input: AffixBenefitInput): AffixBenefit
     const damageDelta = metricOf(evaluated) - baselineDamage
     const percentDelta = baselineDamage > 0 ? (damageDelta / baselineDamage) * 100 : 0
     const currentRolls = currentRollsOfEntry(entry, input.currentCounts, input.currentMainStats)
-    const currentDamageDelta = currentRolls > 0
-      ? currentEntryDamageDelta(entry, Math.min(1, currentRolls), ctx, baseCounts, basePanelDeltas, valuePerCount, baseExtraGains, baselineDamage)
+    const currentRemoval = currentRolls > 0
+      ? currentEntryRemoval(entry, lastCurrentRollStep(currentRolls), ctx, baseCounts, basePanelDeltas, valuePerCount, baseExtraGains, baselineDamage)
+      : { damageDelta: 0, damageAfterRemoval: baselineDamage }
+    const currentTotalRemoval = currentRolls > 0
+      ? currentEntryRemoval(entry, currentRolls, ctx, baseCounts, basePanelDeltas, valuePerCount, baseExtraGains, baselineDamage)
+      : { damageDelta: 0, damageAfterRemoval: baselineDamage }
+    const currentDamageDelta = currentRemoval.damageDelta
+    const currentTotalDamageDelta = currentTotalRemoval.damageDelta
+    const currentPercentDelta = currentRemoval.damageAfterRemoval > 0
+      ? (currentDamageDelta / currentRemoval.damageAfterRemoval) * 100
       : 0
-    const currentTotalDamageDelta = currentRolls > 0
-      ? currentEntryDamageDelta(entry, currentRolls, ctx, baseCounts, basePanelDeltas, valuePerCount, baseExtraGains, baselineDamage)
+    const currentTotalPercentDelta = currentTotalRemoval.damageAfterRemoval > 0
+      ? (currentTotalDamageDelta / currentTotalRemoval.damageAfterRemoval) * 100
       : 0
-    const currentPercentDelta = baselineDamage > 0 ? (currentDamageDelta / baselineDamage) * 100 : 0
-    const currentTotalPercentDelta = baselineDamage > 0 ? (currentTotalDamageDelta / baselineDamage) * 100 : 0
     rows.push({
       entryId: entry.id,
       label: entry.label,
@@ -315,11 +323,14 @@ export function computeCurrentAffixBenefitSeriesForTable(
     const zeroDamage = damageWithHeld(0)
     const cumulativePercent: number[] = [0]
     const marginalPercent: number[] = [0]
+    const pointRolls: number[] = [0]
     let prevDamage = zeroDamage
     for (let n = 1; n <= steps; n += 1) {
-      const damage = damageWithHeld(n >= total ? total : n)
+      const held = n >= total ? total : n
+      const damage = damageWithHeld(held)
       cumulativePercent.push(zeroDamage > 0 ? ((damage - zeroDamage) / zeroDamage) * 100 : 0)
       marginalPercent.push(prevDamage > 0 ? ((damage - prevDamage) / prevDamage) * 100 : 0)
+      pointRolls.push(held)
       prevDamage = damage
     }
     raw.push({
@@ -329,6 +340,7 @@ export function computeCurrentAffixBenefitSeriesForTable(
       color: '',
       cumulativePercent,
       marginalPercent,
+      pointRolls,
       cappedAt: cumulativePercent.map(() => false),
     })
   }
@@ -458,13 +470,33 @@ function currentRollsOfEntry(
   return count * (base / entry.perRoll)
 }
 
+interface CurrentEntryRemoval {
+  /** 移除这些档数带来的总伤增量（当前总伤 − 移除后总伤） */
+  damageDelta: number
+  /** 移除这些档数后的总伤，作为当前词条收益率的统一分母 */
+  damageAfterRemoval: number
+}
+
 /**
- * 当前已投入词条移除 `removedRolls` 档后的总伤差。
+ * 当前已投入词条「最后一档」应移除的档数。
  *
- * - 传 1（或不足一档时的零头）→ 「当前这一档」的单独收益；
+ * 整数档取 1；非整数档取小数零头（如 2.5 档取 0.5），与当前词条曲线最后一段
+ * （floor(total) → total）保持同一档位区间；不足一档时取全部当前档数。
+ */
+function lastCurrentRollStep(total: number): number {
+  if (!Number.isFinite(total) || total <= 0) return 0
+  const fraction = total - Math.floor(total)
+  return fraction > 1e-9 ? fraction : Math.min(1, total)
+}
+
+/**
+ * 当前已投入词条移除 `removedRolls` 档后的总伤差与移除后总伤。
+ *
+ * 收益率分母统一用移除后总伤，与新增词条收益「增量 ÷ 基准（不含该档）」同口径。
+ * - 传最后一档档数（整数 1 / 非整数零头）→ 「当前这一档」的单独收益；
  * - 传当前全部档数 → 「该词条当前总收益」。
  */
-function currentEntryDamageDelta(
+function currentEntryRemoval(
   entry: AffixLibraryEntry,
   removedRolls: number,
   ctx: OptimalEvalContext,
@@ -473,14 +505,21 @@ function currentEntryDamageDelta(
   valuePerCount: AffixValuePerCount,
   baseExtraGains: ExtraBuffGain[] | undefined,
   baselineDamage: number,
-): number {
-  if (isGainTarget(entry.target)) return 0
+): CurrentEntryRemoval {
+  if (isGainTarget(entry.target)) {
+    return { damageDelta: 0, damageAfterRemoval: baselineDamage }
+  }
   const field = panelFieldOfTarget(entry.target) ?? statKeyOfTarget(entry.target)
-  if (!field) return 0
+  if (!field) return { damageDelta: 0, damageAfterRemoval: baselineDamage }
   const withoutDeltas: AffixDeltaMap = { ...(basePanelDeltas ?? {}) }
   withoutDeltas[field] = (withoutDeltas[field] ?? 0) - removedRolls * entry.perRoll
-  const evaluated = evaluateAffixCounts(ctx, baseCounts, withoutDeltas, valuePerCount, baseExtraGains)
-  return baselineDamage - metricOf(evaluated)
+  const damageAfterRemoval = metricOf(
+    evaluateAffixCounts(ctx, baseCounts, withoutDeltas, valuePerCount, baseExtraGains),
+  )
+  return {
+    damageDelta: baselineDamage - damageAfterRemoval,
+    damageAfterRemoval,
+  }
 }
 
 function addCurrentMainStatRemoval(
@@ -537,12 +576,13 @@ function currentTotalAffixBenefit(
     valuePerCount,
     baseExtraGains,
   )
-  const damageDelta = baselineDamage - metricOf(evaluated)
+  const damageAfterRemoval = metricOf(evaluated)
+  const damageDelta = baselineDamage - damageAfterRemoval
   return {
     rolls,
     mainStatCount,
     damageDelta,
-    percentDelta: baselineDamage > 0 ? (damageDelta / baselineDamage) * 100 : 0,
+    percentDelta: damageAfterRemoval > 0 ? (damageDelta / damageAfterRemoval) * 100 : 0,
   }
 }
 
