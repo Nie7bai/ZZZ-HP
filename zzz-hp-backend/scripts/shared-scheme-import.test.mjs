@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import pool from '../src/config/db.js'
+import { importSharedSchemesHandler } from '../src/controllers/sharedSchemeController.js'
 import {
   buildSharedSchemeRows,
   importSharedSchemes,
@@ -76,6 +77,11 @@ test('共用方案：同目录同名条目 id 不冲突', () => {
 test('共用方案：非方案库导出包直接拒绝', () => {
   assert.throws(() => buildSharedSchemeRows({ type: 'other',version:9, schemes: {} }), /不兼容/)
   assert.throws(() => buildSharedSchemeRows({ type: 'zzz-hp-schemes',version:9, schemes: {} }), /没有方案/)
+  const invalid = { toString: '错误字段' }
+  assert.throws(() => buildSharedSchemeRows({ ...packWith({}), version:invalid }),
+    { code:'INVALID_SHARED_SCHEME', message:/版本.*不兼容/ })
+  assert.throws(() => buildSharedSchemeRows(packWith({ 's:/甲':{name:'甲',order:invalid} })),
+    { code:'INVALID_SHARED_SCHEME', message:/甲.*排序/ })
 })
 
 test('共用方案：sharedSchemeId 对目录/名称稳定', () => {
@@ -164,6 +170,28 @@ const twoSchemes = () => packWith({
   's:/甲': { name: '甲', slots: [] },
   's:/乙': { name: '乙', slots: [] },
 })
+
+for (const mode of ['merge', 'replace']) {
+  test('管理员' + mode + '发布先定位坏方案，返回 400 且不接触数据库', async t => {
+    const { calls } = spyOnImportTransaction(t)
+    for (const key of ['s:/甲', 's:/乙']) {
+      const input = twoSchemes()
+      input.schemes[key].slots = [null]
+      const file = { buffer: Buffer.from(JSON.stringify(input)) }
+      const res = {
+        status(code) { this.statusCode = code; return this },
+        json(body) { return body },
+      }
+      const result = await importSharedSchemesHandler({ file, body: { mode } }, res)
+      assert.equal(res.statusCode, 400)
+      assert.equal(result.code, 400)
+      assert.ok(result.message.includes(key), result.message)
+      assert.match(result.message, /招式流程格式无效/)
+    }
+    assert.equal(pool.query.mock.callCount(), 0)
+    assert.deepEqual(calls, [])
+  })
+}
 
 test('共用方案：整份替换第二条写入失败时，在同一连接回滚后释放连接', async (t) => {
   const { calls, problem } = spyOnImportTransaction(t, { failOnInsert: 2 })

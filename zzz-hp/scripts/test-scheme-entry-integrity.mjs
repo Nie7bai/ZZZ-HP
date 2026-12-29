@@ -6,6 +6,7 @@ import test from 'node:test'
 import { IDBFactory } from 'fake-indexeddb'
 import { REPO_ROOT } from './_paths.mjs'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
+import { importSharedSchemesFile } from '../src/api/sharedSchemes.ts'
 import { importDamageCalcHistoryIntoStorage, useSharedSchemeIntoStorage } from '../src/utils/damageCalcHistory.ts'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 const own = { id: 'own', name: '自用', agentId: 'yixuan', source: 'custom', damageType: 'normal',
@@ -46,6 +47,16 @@ await test('依赖表格式异常、版本未知或出现两套方案列表时�
     assert.deepEqual(await storage.readFullSnapshot(), snap)
   }
   storage.close()
+})
+
+await test('管理页先校验全包，损坏方案定位到路径且不请求目录或上传', async t => {
+  const request = t.mock.method(globalThis, 'fetch', async () => { throw new Error('目录不可用') })
+  for (const mode of ['merge', 'replace']) {
+    const input = packet([scheme('健康'), { ...scheme('坏流程'), slots: [null] }])
+    const file = new File([JSON.stringify(input)], 'mixed.json')
+    await assert.rejects(importSharedSchemesFile(file, mode), /坏流程.*招式流程格式无效/)
+  }
+  assert.equal(request.mock.callCount(), 0)
 })
 
 await test('共用方案不能携带另一份依赖定义', async () => {

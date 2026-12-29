@@ -215,6 +215,18 @@ test('旧库无法解析的方案列明拒绝原因并随恢复资料留档，�
   assert.deepEqual(db.target.recovery.find(item => item.id === preview.rejected[0].recoveryId).raw, db.source[1])
 })
 
+test('v7 旧自建招式引用异常时指出方案及原因，不显示内部异常', async t => {
+  const db = upgradeFixture(t)
+  const broken = db.source[1]
+  const entry = JSON.parse(broken.payload)
+  entry.slots[0].flow.push({id:'row',count:1,skillId:{toString:'invalid'},skillSource:'custom'})
+  broken.payload = JSON.stringify(entry)
+  const {preview} = await readOriginalSharedSchemes(7)
+  assert.equal(preview.imported, 1)
+  assert.equal(preview.rejected[0].oldId, broken.id)
+  assert.match(preview.rejected[0].reason, /旧自建招式.*编号.*无效/)
+})
+
 test('空表导入保留原组 ID，多组失败整批回滚', async t => {
   const { importCalculatorBuffSnapshot } = await import('../src/services/calculatorBuffSnapshotService.js')
   const rows = new Map()
@@ -339,6 +351,27 @@ test('损坏单套流程先留档，健康共用方案合并读依赖，确认�
   assert.deepEqual(db.target.recovery.find(r=>r.source_key==='v8/damaged').raw,broken)
   assert.deepEqual(db.source,before)
 })
+
+for (const version of [7, 8]) {
+  test('v' + version + ' 的招式编号损坏时照常升级健康方案并留档原件', async t => {
+    const db = version === 8 ? oldV8Scheme(t) : upgradeFixture(t)
+    db.source.splice(1)
+    const [healthy] = db.source
+    const payload = JSON.parse(healthy.payload)
+    payload.slots[0].flow.push({id:'row-x', count:1, skillSource:'preset', skillId:{toString:'invalid'}})
+    const broken = { ...healthy, id:'bad', payload:JSON.stringify(payload) }
+    db.source.unshift(broken)
+    const before = structuredClone(db.source)
+    const { preview, revision } = await readOriginalSharedSchemes(version)
+    assert.equal(preview.imported, 1, JSON.stringify(preview))
+    assert.deepEqual(preview.rejected.map(r => r.oldId), ['bad'])
+    assert.match(preview.rejected[0].reason, /槽位 1 第 1 行.*row-x.*招式编号或来源非法/)
+    await upgradeSharedSchemes(revision, version)
+    assert.deepEqual(db.source, before)
+    assert.equal(db.target.live.length, 1)
+    assert.deepEqual(db.target.recovery.find(r => r.source_key === 'v'+version+'/bad').raw, broken)
+  })
+}
 
 test('v8 增益待补证据损坏只隔离本条，查询、加锁和回读只使用有效编号', async t => {
   const db = oldV8Scheme(t, true)

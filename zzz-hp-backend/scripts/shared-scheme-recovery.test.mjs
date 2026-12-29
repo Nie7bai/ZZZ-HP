@@ -133,6 +133,29 @@ test('现行库里损坏的单套流程不参与依赖收集，其他方案仍�
   assert.deepEqual((await readSharedSchemeRecovery(quarantined[0].id)).entries[0].raw, broken)
 })
 
+for (const field of ['skillId', 'skillSource']) {
+  test('存量方案的 ' + field + ' 无法转成字符串时保留原件，健康方案仍可读', async t => {
+    const { seed } = fakeDb(t, { legacyBad: false })
+    const row = { id:'bad-row', skillId:'x', skillSource:'preset', count:1, [field]:{toString:'invalid'} }
+    const damaged = { ...good('引用损坏'), slots:[{flow:[row]}] }
+    const mixed = { ...good('多套'), flowVariants:{ activeId:'ok', variants:[
+      {id:'broken', name:'损坏流程', kind:'editable', slots:damaged.slots},
+      {id:'ok', name:'健康流程', kind:'editable', slots:[{flow:[]}]},
+    ] } }
+    seed('single', damaged, {})
+    seed('multiple', mixed, {})
+    assert.deepEqual((await listSharedSchemes()).map(r => r.name), ['旧正常'])
+    const { quarantined } = await listAdminSharedSchemes()
+    assert.deepEqual(quarantined.map(r => r.sourceKey), ['single','multiple'])
+    for (const item of quarantined) {
+      assert.match(item.reason, /槽位 1 第 1 行.*bad-row.*招式编号或来源非法/)
+      assert.doesNotMatch(item.reason, /TypeError|toString|primitive value/)
+      const original = await readSharedSchemeRecovery(item.id)
+      assert.deepEqual(original.entries[0].raw, item.sourceKey === 'single' ? damaged : mixed)
+    }
+  })
+}
+
 test('待补增益引用损坏不进入目录查询，保留可下载的整份原件', async t => {
   const { seed } = fakeDb(t, { legacyBad: false })
   const invalid = { ...good('坏引用'), panelState:{extraGains:[{effects:[{

@@ -49,6 +49,10 @@ function referenceLabel(value) {
   return typeof value === 'string' && value.trim() ? value : Number.isSafeInteger(value) ? String(value) : '编号缺失或无效'
 }
 
+function skillSourceLabel(value) {
+  return value !== null && typeof value === 'object' ? '来源格式无效' : String(value)
+}
+
 /** 流程与历史片段都按原值配对，只用 trim 判断编号是否全为空白。 */
 export function readFlowRowId(value) {
   return typeof value === 'string' && value.trim() ? value : null
@@ -77,7 +81,7 @@ export function invalidFlowOption(slots) {
           + (legacy ? '，旧组 ' + referenceLabel(legacy) : '') + '）')
       }
       if (!skillReferenceId(row.skillId) || !['custom','preset'].includes(row.skillSource)) {
-        issue ??= position + ' 行「' + referenceLabel(row.id) + '」 招式编号或来源非法 ' + String(row.skillId) + ' / ' + String(row.skillSource)
+        issue ??= position + ' 行「' + referenceLabel(row.id) + '」 招式编号或来源非法 ' + referenceLabel(row.skillId) + ' / ' + skillSourceLabel(row.skillSource)
       }
       if (!Number.isSafeInteger(row.count) || row.count < 0) {
         issue ??= position + '（行 ' + referenceLabel(row.id) + '）的次数必须是非负整数'
@@ -291,8 +295,11 @@ export function resolveSkillReference(item, findSkill, agentId = '') {
   if (!item) return missing('不存在')
   if (isLegacyGroupPreparation(item)) return missing('旧组不能直接出招，请自行重建')
   if (!id) return missing('缺少招式编号')
-  if (item.unboundReason != null) return missing('未绑定，请重新选择招式：' + (item.unboundReason || id))
-  if (!['custom','preset'].includes(item.skillSource)) return missing('来源非法 ' + String(item.skillSource))
+  if (item.unboundReason != null) {
+    const reason = typeof item.unboundReason === 'string' && item.unboundReason ? item.unboundReason : id
+    return missing('未绑定，请重新选择招式：' + reason)
+  }
+  if (!['custom','preset'].includes(item.skillSource)) return missing('来源非法 ' + skillSourceLabel(item.skillSource))
   const skill = findSkill(id)
   if (!skill) return missing('缺少可用招式 ' + id)
   if (skill.unavailableReason) return missing(skill.unavailableReason)
@@ -345,7 +352,7 @@ export function inspectFlowReferences(slots, teamSlots, findSkill, label = '') {
       const referenceIssue = eventReferenceIssue(row, ref, owner)
       const participantIssue = referenceIssue ? '' : anomalyParticipantIssue(row, ref, owner, teamSlots)
       const reason = referenceIssue || participantIssue
-      const where = position + ' 行' + (rowIndex + 1) + '「' + referenceLabel(row?.id) + '」 招式 ' + ref.id + '（' + String(row?.skillSource) + '）'
+      const where = position + ' 行' + (rowIndex + 1) + '「' + referenceLabel(row?.id) + '」 招式 ' + ref.id + '（' + skillSourceLabel(row?.skillSource) + '）'
       if (reason) issues.push(where + ' ' + reason)
       required.push({ ...ref, slotIndex, row, rowIndex, where, reason, missingAnomalyParticipant: Boolean(participantIssue) })
     }
@@ -425,13 +432,18 @@ export function reviewGainTargets(panel, directory, notices, options = {}) {
   if (!Array.isArray(panel.extraGains)) throw new Error('额外增益列表无效')
   const extraGains = panel.extraGains.map((gain, gi) => {
     if (misplacedTarget(gain) || gain?.effectTemplate !== undefined || misplacedTarget(gain?.conditions)) {
-      throw new Error('额外增益 ' + gi + ' 招式限制必须写在效果内')
+      throw new Error('额外增益 ' + (gi + 1) + ' 招式限制必须写在效果内')
     }
     // 平铺旧条目保留到面板统一提示跳过，不把损坏的目标转换为全局。
     if (record(gain) && gain.effects === undefined && typeof gain.stat === 'string') return gain
-    if (!record(gain) || !Array.isArray(gain.effects)) throw new Error('额外增益格式错误 ' + gi)
+    if (!record(gain) || !Array.isArray(gain.effects)) throw new Error('额外增益格式错误 ' + (gi + 1))
+    if (gain.name != null && typeof gain.name === 'object') throw new Error('额外增益 ' + (gi + 1) + ' 名称格式无效')
+    const gainLabel = '额外增益 ' + (gain.name || gi + 1)
     const effects = gain.effects.map((effect, ei) => {
-      const where = '额外增益 ' + (gain.name || gi) + ' 效果 ' + (effect?.id || ei)
+      if (effect?.id != null && typeof effect.id === 'object') {
+        throw new Error(gainLabel + ' 效果 ' + (ei + 1) + ' 编号格式无效')
+      }
+      const where = gainLabel + ' 效果 ' + (effect?.id || ei + 1)
       const fail = reason => { throw new Error(where + ' ' + reason) }
       if (!record(effect)) fail('格式错误')
       const template = effect.effectTemplate

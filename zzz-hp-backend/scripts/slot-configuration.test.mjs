@@ -74,6 +74,22 @@ test('v8 只给原槽转移在队记录，重复与混存原件报错留档，�
   assert.match(rejected[0].reason, /A.*1.*3/)
 })
 
+test('v8 损坏的引用说明、增益名称或效果编号只影响对应方案', async () => {
+  const invalid = {toString:'invalid'}
+  const cases = [
+    [{ slots:[{flow:[{id:'x', skillId:'p', skillSource:'preset', count:1, unboundReason:invalid}]}] }, /槽位 1.*未绑定/],
+    [{ panelState:{extraGains:[{name:invalid,effects:[{}]}]} }, /额外增益.*名称/],
+    [{ panelState:{extraGains:[{name:'支援',effects:[{id:invalid}]}]} }, /支援.*效果.*编号/],
+  ]
+  for (const [patch, reason] of cases) {
+    const bad = { ...v8('坏'), ...patch }
+    const {pack,rejected} = await convertV8SchemePack({type:'zzz-hp-schemes',version:8,schemes:{bad,good:v8('好')}})
+    assert.deepEqual(Object.keys(pack.schemes), ['good'])
+    assert.deepEqual(rejected[0].entry, bad)
+    assert.match(rejected[0].reason, reason)
+  }
+})
+
 test('无法计算旧共用编号时升级整体停止，不把环境错误归咎于某条方案', async () => {
   const row = { ...v8('old'), origin:'preset', sharedPresetId:'scheme0' }
   const raw = { type:'zzz-hp-schemes', version:8, schemes:{ good:v8('good'), row } }

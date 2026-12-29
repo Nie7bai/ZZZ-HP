@@ -189,7 +189,7 @@ function archivedScheme(sourceKey, raw, dependencies, reason) {
   return { id, sourceKey, name, reason, raw, dependencies }
 }
 
-/** 只处理可解析的方案包；逐条校验，不把损坏条目交给发布路径。 */
+/** 先核对全部原件，结构错误不得进入依赖查询或写事务。 */
 function checkSharedSchemePack(rawPack) {
   const issue = schemePackFormatError(rawPack)
   if (issue) throw invalid(issue)
@@ -199,7 +199,13 @@ function checkSharedSchemePack(rawPack) {
   if (Buffer.byteLength(JSON.stringify(rawPack), 'utf8') > MAX_PACK_BYTES) {
     throw invalid('方案包过大（上限 8MB）')
   }
-
+  for (const [key, original] of entries) {
+    if (Buffer.byteLength(JSON.stringify(original), 'utf8') > MAX_SCHEME_BYTES) {
+      throw invalid(key + ' 单条方案超出发布大小上限')
+    }
+    const issue = schemeStructureIssue(original)
+    if (issue) throw invalid(key + ' ' + issue)
+  }
   return { entries }
 }
 
@@ -212,11 +218,6 @@ function projectSharedSchemeRows({ entries }, presets = { definitions: [] }) {
   const rows = []
   const quarantined = []
   entries.forEach(([key, original], index) => {
-    if (Buffer.byteLength(JSON.stringify(original), 'utf8') > MAX_SCHEME_BYTES) {
-      throw invalid(key + ' 单条方案超出发布大小上限')
-    }
-    const issue = schemeStructureIssue(original)
-    if (issue) throw invalid(key + ' ' + issue)
     const { payload: entry, dependencies, reason } = projectCheckedSharedPayload(original, presets)
     if (!entry) throw invalid(key + ' ' + reason)
     const name = readString(entry.name, MAX_NAME_LENGTH)
@@ -558,7 +559,8 @@ export async function importSharedSchemes(pack, options = {}) {
   await ensureRecoveryTable()
 
   return runSharedSchemeWrite(async conn => {
-    const presets = await readSchemePresets(conn, Object.values(pack.schemes), pack.schemes, { lock: true })
+    const entries = checked.entries.map(([, entry]) => entry)
+    const presets = await readSchemePresets(conn, entries, entries, { lock: true })
     const { rows, skipped, quarantined } = projectSharedSchemeRows(checked, presets)
     if (mode === 'merge') await matchSharedMergeTargets(conn, rows)
     await protectStoredSchemes(conn, mode === 'merge' ? { mergeTargets: rows } : {})

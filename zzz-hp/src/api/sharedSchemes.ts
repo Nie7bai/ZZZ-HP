@@ -100,11 +100,14 @@ export async function importSharedSchemesFile(
   const pack = JSON.parse(await file.text())
   const issue = schemePackFormatError(pack)
   if (issue) throw new Error(issue)
+  const entries = Object.entries(pack.schemes)
+  for (const [key, entry] of entries) {
+    const error = schemeStructureIssue(entry)
+    if (error) throw new Error(key + ' ' + error)
+  }
   const presets = await fetchPresetSkills()
-  const schemes = Object.fromEntries(Object.entries(pack.schemes).map(([key, entry]) => {
+  const schemes = Object.fromEntries(entries.map(([key, entry]) => {
     try {
-      const error = schemeStructureIssue(entry)
-      if (error) throw new Error(error)
       return [key, inspectLocalScheme(entry, presets, { publish: true }).entry]
     } catch (error) {
       throw new Error(key + ' ' + String(error))

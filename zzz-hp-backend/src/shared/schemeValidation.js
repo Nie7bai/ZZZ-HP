@@ -13,7 +13,8 @@ export function schemeVersionIssue(version, source = '方案文件') {
   if (version === SCHEME_PACK_VERSION) return ''
   if (version === 7 || version === 8) return source + '（版本 ' + version + '）请从方案库「更多」升级副本，原件保留。'
   if (version === 6) return `${source}（版本 6）与新版不兼容。请从方案库「更多」转换 v6 文件副本，原件保留在原位置。`
-  const label = version == null ? '未标版本' : '版本 ' + String(version)
+  const label = version == null ? '未标版本'
+    : typeof version === 'object' ? '版本格式无效' : '版本 ' + String(version)
   return `${source}（${label}）${INCOMPATIBLE_SCHEME}。原件保留在原位置。`
 }
 
@@ -200,6 +201,7 @@ function structureIssue(value, checkTeam) {
   if (issue) return issue
   if (typeof value.id !== 'string' || typeof value.name !== 'string') return '方案编号或名称格式无效'
   if (!Number.isFinite(value.savedAt)) return '方案保存时间无效'
+  if (value.order != null && typeof value.order === 'object') return '方案排序格式无效'
   if (value.folder != null && typeof value.folder !== 'string') return '方案目录格式无效'
   return ''
 }

@@ -18,12 +18,16 @@ export function convertV7SchemePack(input, { presetSkills = [] } = {}) {
     if ('customSkills' in raw || 'skillGroups' in raw) throw new Error('混用新旧定义')
     const entry = structuredClone(raw)
     entry.customSkills = []
-    const flows = entry.flowVariants?.variants ?? [entry]
+    const flows = Array.isArray(entry.flowVariants?.variants) ? entry.flowVariants.variants : [entry]
     for (const flow of flows) {
-      if (flow.kind === 'isolated') continue
-      for (const slot of flow.slots ?? []) {
-        for (const row of slot.flow ?? []) {
-          if (row.skillSource === 'custom') throw new Error('出招依赖旧自建招式 ' + row.skillId + '，请自行重建')
+      if (flow?.kind === 'isolated' || !Array.isArray(flow?.slots)) continue
+      for (const slot of flow.slots) {
+        if (!Array.isArray(slot?.flow)) continue
+        for (const row of slot.flow) {
+          if (row?.skillSource === 'custom') {
+            const id = definitionId(row.skillId) || '（编号无效）'
+            throw new Error('出招依赖旧自建招式 ' + id + '，请自行重建')
+          }
         }
       }
     }
