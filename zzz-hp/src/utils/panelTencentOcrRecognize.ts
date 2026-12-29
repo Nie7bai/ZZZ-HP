@@ -573,12 +573,13 @@ function pickDmgBonusFromLines(lines: string[]): number | undefined {
 }
 
 function detectRankFromLines(lines: string[]): number | null {
-  const agentInfo = lines.findIndex((l) => /AGENT\s*INFO/i.test(l))
-  const lvIdx = lines.findIndex((l) => /^LV\.?\s*\d+/i.test(l))
-  const end = lvIdx > 0 ? lvIdx : Math.min(lines.length, 40)
-  const start = agentInfo >= 0 ? agentInfo : 0
-  for (let i = start; i < end; i++) {
-    if (/^[0-6]$/.test(lines[i]!)) return Number(lines[i])
+  for (const [index, line] of lines.entries()) {
+    const explicit = line.match(/^影画\s*[:：]?\s*([0-6])$/)
+    if (explicit) return Number(explicit[1])
+    if (/^(?:AGENT\s*INFO|影画)\s*[:：]?$/i.test(line)) {
+      const badge = lines[index + 1] ?? ''
+      if (/^[0-6]$/.test(badge)) return Number(badge)
+    }
   }
   return null
 }

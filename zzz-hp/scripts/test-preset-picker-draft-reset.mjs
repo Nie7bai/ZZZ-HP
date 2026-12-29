@@ -33,6 +33,15 @@ assert.equal(await resolveMindscapeRankVotes(new Map(), async ()=>' 5 '),5)
 assert.equal(await resolveMindscapeRankVotes(new Map([[0,2],[3,1]]),async ()=>assert.fail('已有明确 0 影')),0)
 const explicit = ocr('AGENT INFO\n0\nLV.60\n精1')
 assert.deepEqual([explicit.rank,explicit.wengineRefine],[0,1])
+assert.equal(explicit.driveDiscMainStats, undefined)
+for (const text of ['穿透值\n0', 'LV.60\n穿透值\n0', 'AGENT INFO\n穿透值\n0']) {
+  const parsed = ocr(text)
+  assert.equal(parsed.rank, null)
+  assert.equal(parsed.externalPanel.pen, 0)
+  assert.equal(parsed.driveDiscMainStats, undefined)
+}
+assert.equal(ocr('AGENT INFO\n3\nLV.60').rank, 3)
+assert.equal(ocr('LV.60\n驱动盘\n[6] 能量自动回复 60%').driveDiscMainStats.slot6MainStat,'energyRegen')
 
 for (const arcade of [false, true]) {
   const saved=[]
@@ -41,7 +50,7 @@ for (const arcade of [false, true]) {
       'onUpdate:activePanelSource': (index, kind) => { props.teamSlots[index].panelSources.active = kind },
       onConfirm: slot => saved.push(slot) },
     imports,
-    expose:['selected','draftSkillTalentLevels','draftExternalPanel','draftAffixCounts','entryMode','draftPanelForCalc',
+    expose:['selected','draftSkillTalentLevels','draftExternalPanel','draftAffixCounts','entryMode','draftPanelForCalc','buildDraft',
       'draftRevision','switchActivePanelSource','affixIssue','pickAgent','pickWengine','applyRecognitionToDraft','confirm','confirmError','draftAffixPanel','open'],
   })
   const reopen = async slot => {
@@ -150,6 +159,61 @@ for (const arcade of [false, true]) {
     assert.deepEqual(kept.panelSources.affixDerivedPanel,
       computeExternalPanelFromTeamSlot({...catalogs,slot:kept,overrideAffix:kept.panelSources}))
     assert.deepEqual(kept.panelSources.provenance,original.panelSources.provenance)
+    const summary = structuredClone(kept)
+    summary.panelSources.affixDriveDiscMainStats = {slot4MainStat:'critDmg',slot5MainStat:'',slot6MainStat:'impact'}
+    await reopen(summary)
+    vm.switchActivePanelSource('affixDerived')
+    vm.buildDraft.individual = true
+    vm.switchActivePanelSource('imported')
+    vm.draftExternalPanel.atk = 3000
+    vm.confirm()
+    const retainedSummary = saved.pop()
+    assert.equal(retainedSummary.discBuild,undefined)
+    assert.equal(retainedSummary.panelSources.affixCounts.critRate,8)
+    assert.deepEqual(retainedSummary.panelSources.affixDriveDiscMainStats,summary.panelSources.affixDriveDiscMainStats)
+    assert.equal(retainedSummary.panelSources.importedPanel.atk,3000)
+    const detailed = structuredClone(summary)
+    props.driveDiscs = [{id:'set',name:'测试'}]
+    detailed.discBuild = {individual:true,extraPairs:[],pieces:[{
+      slot:6,id:'piece',rank:'S',level:15,main:'impact',setId:'set',
+      subs:['critRate','critDmg','atkPercent','pen'].map(key=>({key,upgrades:1})),
+    }]}
+    detailed.panelSources.affixCounts = createEmptyAffixCounts()
+    detailed.panelSources.affixDriveDiscMainStats.slot4MainStat = ''
+    await reopen(detailed)
+    vm.switchActivePanelSource('affixDerived')
+    vm.buildDraft.individual = false
+    vm.draftAffixCounts.critRate = 9
+    vm.applyRecognitionToDraft({...explicit,rank:null,externalPanel:{atk:2650},driveDiscMainStats:{slot6MainStat:'energyRegen'}})
+    assert.match(vm.confirmError,/盘件/)
+    assert.equal(vm.entryMode,'affix')
+    assert.equal(vm.draftExternalPanel.atk,2500)
+    vm.switchActivePanelSource('imported')
+    vm.applyRecognitionToDraft({...explicit,rank:null})
+    assert.equal(vm.confirmError,'')
+    vm.confirm()
+    const retainedDiscs = saved.pop()
+    assert.deepEqual(retainedDiscs.discBuild,detailed.discBuild)
+    assert.deepEqual(retainedDiscs.panelSources.affixCounts,detailed.panelSources.affixCounts)
+    assert.equal(retainedDiscs.wengineRefine,1)
+    await reopen(detailed)
+    vm.switchActivePanelSource('affixDerived')
+    vm.buildDraft.pieces = []
+    vm.applyRecognitionToDraft({...explicit,rank:null,externalPanel:{atk:2650}})
+    assert.equal(vm.entryMode,'panel')
+    vm.confirm()
+    const afterScreenshot = saved.pop()
+    assert.deepEqual(afterScreenshot.discBuild,detailed.discBuild)
+    assert.equal(afterScreenshot.panelSources.importedPanel.atk,2650)
+    const autoLevels = structuredClone(summary)
+    delete autoLevels.skillTalentLevels
+    await reopen(autoLevels)
+    vm.applyRecognitionToDraft(ocr('穿透值\n0'))
+    vm.confirm()
+    const recognized = saved.pop()
+    assert.equal(recognized.rank,3)
+    assert.equal(recognized.panelSources.importedPanel.pen,0)
+    assert.equal(recognized.panelSources.affixDriveDiscMainStats.slot6MainStat,'impact')
     // 模拟旧档只换过音擎，词条面板与当前装备不符，确认时应用预览。
     kept.panelSources.affixDerivedPanel.atk=8888
     await reopen(kept)
@@ -178,6 +242,13 @@ for (const arcade of [false, true]) {
     await nextTick()
     vm.confirm()
     assert.equal(saved.length,5)
+    props.open = false
+    await nextTick()
+    props.activeSlot = 0
+    props.open = true
+    await nextTick()
+    assert.equal(vm.open,true)
+    assert.equal(vm.selected.agentId,refreshed.agentId)
   } finally { unmount() }
 }
 console.log('PASS 首次回填、换人再换回、双来源重算、折算、截图冲突、缺失与零、确认重验和过期弹窗')
@@ -195,9 +266,11 @@ for (const outcome of ['resolve','reject','unmount','edit']) {
       fetchPanelOcrStatus:async()=>({configured:true,quota:{remaining:5}}),
       recognizePanelViaTencentOcr:()=>{waiting.resolve();return deferred.promise},
     } },
-    expose:['onUploadPanelImage','onUploadTencentOcrJson','recognizing','recognitionError','recognitionResult'],
+    expose:['onUploadPanelImage','onUploadTencentOcrJson','recognizing','recognitionError','recognitionResult','imagePicker'],
   })
   const {vm}=upload
+  let resets = 0
+  vm.imagePicker = {reset(){resets++}}
   const old=vm.onUploadPanelImage(new File(['a'],'a.png'))
   await waiting.promise
   if (outcome==='unmount') upload.unmount()
@@ -212,6 +285,7 @@ for (const outcome of ['resolve','reject','unmount','edit']) {
   if (outcome==='edit') {
     assert.equal(applied.length,0)
     assert.equal(vm.recognizing,false)
+    assert.equal(resets,1)
     assert.match(vm.recognitionError,/保留当前/)
     const pending = Promise.withResolvers()
     const json = vm.onUploadTencentOcrJson({target:{files:[{text:()=>pending.promise}]}})

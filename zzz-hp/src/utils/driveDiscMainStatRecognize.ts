@@ -295,12 +295,13 @@ export function recognizeDriveDiscMainStatsFromPlainText(
   }
 
   for (const line of lines) {
-    const m = line.match(/\[([456])\]/) || line.match(/([456])\s*号/)
-    if (m) {
+    const marker = line.match(/\[([1-6])\]/) || line.match(/([1-6])\s*号/)
+    if (marker) {
       flush()
-      current = Number(m[1]) as 4 | 5 | 6
+      const slot = Number(marker[1])
+      current = slot === 4 || slot === 5 || slot === 6 ? slot : null
     }
-    if (current) buf.push(line)
+    if (current) buf.push(line.replace(/LV\.?\s*\d+/gi, ''))
   }
   flush()
 
@@ -310,9 +311,10 @@ export function recognizeDriveDiscMainStatsFromPlainText(
   }
 
   // 无槽位标记时：整段驱动盘文本里按选项分值匹配不互相覆盖的唯一高分项（弱兜底）
-  if (!Object.keys(result).length) {
-    const discStart = lines.findIndex((l) => /驱动盘|\[\d\]/.test(l))
-    const discText = (discStart >= 0 ? lines.slice(discStart) : lines).join(' ')
+  if (!chunks.length) {
+    const discStart = lines.findIndex((l) => /驱动盘/.test(l))
+    if (discStart < 0) return result
+    const discText = lines.slice(discStart).join(' ').replace(/LV\.?\s*\d+/gi, '')
     const s4 = pickBestOption(discText, SLOT4, 4)
     const s5 = pickBestOption(discText, SLOT5, 5)
     const s6 = pickBestOption(discText, SLOT6, 6)

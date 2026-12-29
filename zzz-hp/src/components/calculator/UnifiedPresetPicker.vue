@@ -156,34 +156,36 @@ const editedSlot = computed(() => props.teamSlots[props.activeSlot])
 const sourceAtSlot = computed(() => editedSlot.value?.panelSources)
 const entryMode = ref<Extract<PanelCalcMode, 'panel' | 'affix'> | null>(null)
 const buildDraft = ref<DiscBuild>({ individual:false, pieces:[], extraPairs:[] })
-const individual = computed(() => buildDraft.value.individual)
+// 仅词条页编辑盘件和模式，直录的预览、校验与提交均取原槽盘件。
 const discAffixes = computed(() => summarizeDiscAffixes(buildDraft.value.pieces))
-const discInput = computed(() => {
-  const draft = buildDraft.value
+function resolveDiscInput(useAffixDraft: boolean) {
+  const draft = useAffixDraft ? buildDraft.value : editedSlot.value?.discBuild
   const { twoPieceId, fourPieceId } = selected.value
-  if (individual.value) {
+  if (draft?.individual) {
     const sets = discSelection(draft.pieces)
     return {
       twoPieceDriveDiscId: sets.twoPieceDriveDiscId, fourPieceDriveDiscId: sets.fourPieceDriveDiscId,
-      discBuild: { individual: true, pieces: draft.pieces, extraPairs: [] },
+      discBuild: { individual: true, pieces: draft.pieces, extraPairs: [] as string[] },
       affixCounts: createEmptyAffixCounts(), affixDriveDiscMainStats: discInputs(draft.pieces),
     }
   }
   const extraPairs = fourPieceId === 'none'
-    ? draft.extraPairs.filter(id => id && id !== twoPieceId && id !== 'none') : []
+    ? (draft?.extraPairs ?? []).filter(id => id && id !== twoPieceId && id !== 'none') : []
   // 旧方案或识别结果可能只记录了增伤。仅在编辑草稿中补出具体元素，保留手选值。
   const element = draftAffixMains.slot5MainStat === 'dmgBonus'
-    ? draft.element ?? AGENT_ELEMENTS.find(item => item === selectedAgent.value?.element)
+    ? buildDraft.value.element ?? AGENT_ELEMENTS.find(item => item === selectedAgent.value?.element)
     : undefined
   return {
     twoPieceDriveDiscId: twoPieceId, fourPieceDriveDiscId: fourPieceId,
     discBuild: extraPairs.length || element ? { individual: false, pieces: [], extraPairs, element } : undefined,
     // 直录页换装备时，重算依据是已保存的词条，不能取另一页尚未确认的草稿。
-    affixCounts: entryMode.value === 'panel' && !editedSlot.value?.discBuild?.individual
-      ? savedAffixCounts.value : { ...draftAffixCounts },
+    affixCounts: useAffixDraft ? { ...draftAffixCounts } : savedAffixCounts.value,
     affixDriveDiscMainStats: { ...draftAffixMains },
   }
-})
+}
+const discInput = computed(() => resolveDiscInput(entryMode.value === 'affix'))
+const effectiveBuild = computed(() => discInput.value.discBuild)
+const individual = computed(() => effectiveBuild.value?.individual ?? false)
 function validateDiscs(build?: DiscBuild) {
   if (!build) return ''
   const error = discBuildError(build)
@@ -386,7 +388,7 @@ let initialMains = ''
 let applyingRecognition = false
 
 watch(() => props.activeSlot, () => {
-  if (open.value && props.activeSlot !== openedSlot) open.value = false
+  if (open.value && openedSlot >= 0 && props.activeSlot !== openedSlot) open.value = false
 })
 
 watch(open, (isOpen) => {
@@ -668,7 +670,7 @@ const summary = computed(() => {
   for (const id of additionalPairs(discInput.value.discBuild)) {
     discParts.push((props.driveDiscs.find(d=>d.id===id)?.name ?? id) + '（2件）')
   }
-  const discs = discParts.join(' + ') || (individual.value && buildDraft.value.pieces.length ? '散搭' : '未佩戴驱动盘')
+  const discs = discParts.join(' + ') || (individual.value && effectiveBuild.value?.pieces.length ? '散搭' : '未佩戴驱动盘')
   const character = parts.join('  |  ')
   let detail = ''
   if (!selectedAgent.value) {
@@ -678,7 +680,7 @@ const summary = computed(() => {
   } else if (individual.value || entryMode.value === 'affix') {
     if (!props.arcade) {
       detail = individual.value
-        ? '已装备 ' + buildDraft.value.pieces.length + ' / 6'
+        ? '已装备 ' + effectiveBuild.value?.pieces.length + ' / 6'
         : '词条 ' + Object.values(draftAffixCounts).reduce((sum, n) => sum + (Number(n) || 0), 0) + ' 条'
     }
   } else if (!committedDraftPanel.value) {
@@ -695,13 +697,15 @@ function applyRecognitionToDraft(result: PanelScreenshotRecognition) {
   confirmError.value = duplicateSelection(agentId)
   if (confirmError.value) return
   const { twoPieceDriveDiscId: two, fourPieceDriveDiscId: four, driveDiscMainStats: mains } = result
-  const discs = discInput.value
-  const conflicts = individual.value && (
+  const fields = Object.entries(result.externalPanel).filter(([, value]) => Number.isFinite(value))
+  const discs = fields.length ? resolveDiscInput(false) : discInput.value
+  const conflicts = discs.discBuild?.individual && (
     (two && two !== discs.twoPieceDriveDiscId) || (four && four !== discs.fourPieceDriveDiscId) ||
     Object.entries(mains ?? {}).some(([key, value]) =>
       value && value !== discs.affixDriveDiscMainStats[key as keyof AffixDriveDiscMainStats])
   )
-  if (conflicts || (buildDraft.value.extraPairs.length && (four || (two && buildDraft.value.extraPairs.includes(two))))) {
+  const extraPairs = discs.discBuild?.extraPairs
+  if (conflicts || (extraPairs?.length && (four || (two && extraPairs.includes(two))))) {
     confirmError.value = '截图与已有盘件或追加套装冲突，请先核对驱动盘。本次识别未应用。'
     return
   }
@@ -722,14 +726,13 @@ function applyRecognitionToDraft(result: PanelScreenshotRecognition) {
     if (defaults) Object.assign(draftSkillTalentLevels, createDefaultSkillTalentLevels(rank))
     if (result.wengineId) selected.value.wengineId = result.wengineId
     if (result.wengineRefine != null) selected.value.wengineRefine = result.wengineRefine
-    if (!individual.value) {
+    if (!discs.discBuild?.individual) {
       if (two) selected.value.twoPieceId = two
       if (four) selected.value.fourPieceId = four
       if (mains?.slot4MainStat) draftAffixMains.slot4MainStat = mains.slot4MainStat
       if (mains?.slot5MainStat) draftAffixMains.slot5MainStat = mains.slot5MainStat
       if (mains?.slot6MainStat) draftAffixMains.slot6MainStat = mains.slot6MainStat
     }
-    const fields = Object.entries(result.externalPanel).filter(([, value]) => Number.isFinite(value))
     if (fields.length) {
       Object.assign(draftExternalPanel, Object.fromEntries(fields))
       for (const [key] of fields) screenshotFields.value.add(key)
@@ -809,7 +812,7 @@ function confirm() {
   const changedEquipment = choice.agentId !== original.agentId || choice.wengineId !== original.wengineId || discChanged
   const enterPanel = entryMode.value === 'panel'
   const recordPanel = enterPanel && (!!recordedFields.value.size || !existing?.importedPanel)
-  const changedInputMode = !!original.discBuild?.individual !== individual.value
+  const changedInputMode = !enterPanel && !!original.discBuild?.individual !== individual.value
   const recordAffix = !enterPanel && (countsChanged || changedInputMode ||
     !existing?.affixDerivedPanel || (mainsChanged && !individual.value))
   const refreshAffix = !!existing?.affixDerivedPanel && (!enterPanel || changedEquipment || mainsChanged)
@@ -851,9 +854,9 @@ function confirm() {
     sources = { ...sources, affixDerivedPanel: canBuild ? draftAffixPanel.value : undefined }
     if (missing) sources.affixCounts = normalizedDraftCounts.value
   }
-  if (recordAffix || changedInputMode || mainsChanged || (recordPanel && !sources?.affixDriveDiscMainStats)) {
+  if (recordAffix || mainsChanged || (recordPanel && !sources?.affixDriveDiscMainStats)) {
     sources = writeAffixInputsIntoSource(sources, {
-      affixCounts: recordAffix || changedInputMode ? affixCounts : undefined, affixDriveDiscMainStats,
+      affixCounts: recordAffix ? affixCounts : undefined, affixDriveDiscMainStats,
     })
   }
   slot.panelSources = setActivePanelSource(sources, enterPanel ? 'imported' : 'affixDerived')

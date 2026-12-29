@@ -39,6 +39,7 @@ const showRecognition = ref(false)
 const recognitionStatus = ref('')
 const recognitionResult = ref<PanelScreenshotRecognition | null>(null)
 const recognitionError = ref('')
+const imagePicker = ref<InstanceType<typeof AdminImagePicker>>()
 const recognizing = ref(false)
 const ocrConfigured = ref(false)
 const ocrStatusOk = ref(false)
@@ -126,6 +127,7 @@ watch(() => props.draftRevision, () => {
   recognizing.value = false
   recognitionStatus.value = ''
   recognitionError.value = '识别期间已修改配置，保留当前填写内容。如需覆盖，请重新识别。'
+  imagePicker.value?.reset()
 })
 
 function releasePanelImage() {
@@ -331,7 +333,7 @@ async function onUploadTencentOcrJson(event: Event) {
           @change="onUploadTencentOcrJson"
         />
       </label>
-      <AdminImagePicker button-text="选择截图" @change="onUploadPanelImage" />
+      <AdminImagePicker ref="imagePicker" button-text="选择截图" @change="onUploadPanelImage" />
     </div>
     <div v-if="arcade" class="screenshot-tools">
       <button type="button" :disabled="!panelImageUrl" aria-haspopup="dialog" @click="showImagePreview = true">预览图片</button>
