@@ -5,6 +5,7 @@ import { checkCalculatorStorage, readOriginalStores, V7_DATABASE, V8_DATABASE } 
 import { originalForDownload, previewBrowserUpgrade, readUpgradeHistory, upgradeFile } from '../src/utils/calculatorV6Upgrade.ts'
 import { importDamageCalcHistoryIntoStorage, previewSchemeImport, useSharedSchemeIntoStorage, exportDamageCalcHistoryFromStorage } from '../src/utils/damageCalcHistory.ts'
 import { businessContent, resolveDraftWriteMode } from '../src/utils/draftWriteMode.ts'
+import { diagnosticSchemes } from './_diagnosticScheme.mjs'
 import { seedCalculatorStorage } from './_seedCalculatorStorage.mjs'
 
 const current = CALCULATOR_STORAGE_SCHEMA.databaseName
@@ -69,6 +70,9 @@ const file = packet(8, [ancient, conflict])
 const {converted, history} = upgradeFile(file, [])
 const fresh = converted.schemes['s:/甲']
 assert.equal(converted.version, 9)
+assert.deepEqual(diagnosticSchemes(converted),[fresh])
+assert.throws(()=>diagnosticSchemes(packet(9,[fresh,{...fresh,name:'乙',teamSlots:duplicate}])),/乙.*A.*1、3/)
+assert.throws(()=>diagnosticSchemes(packet(9,[ancient])),/旧版角色面板/)
 assert.deepEqual(fresh.teamSlots[0], { ...ancient.teamSlots[0], panelSources: panels, skillTalentLevels: levels })
 assert.equal(JSON.stringify(converted).includes('LEFT'), false)
 assert.deepEqual(JSON.parse(history).original, file)

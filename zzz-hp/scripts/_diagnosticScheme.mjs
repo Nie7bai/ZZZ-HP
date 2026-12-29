@@ -1,8 +1,12 @@
-import { inspectLocalScheme, schemePackFormatError } from '../../zzz-hp-backend/src/shared/schemeValidation.js'
+import { inspectLocalScheme, schemePackFormatError, schemeStructureIssue } from '../../zzz-hp-backend/src/shared/schemeValidation.js'
 
 export function diagnosticSchemes(pack) {
   const issue = schemePackFormatError(pack)
   if (issue) throw new Error(issue)
+  for (const [key, entry] of Object.entries(pack.schemes)) {
+    const error = schemeStructureIssue(entry)
+    if (error) throw new Error(key + ' ' + error)
+  }
   return Object.values(pack.schemes)
 }
 

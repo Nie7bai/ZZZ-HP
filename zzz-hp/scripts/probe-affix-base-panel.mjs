@@ -21,10 +21,11 @@ import {
   resolveAffixLibrary,
   resolveAffixLibraryAll,
 } from '../src/utils/affixLibrary.ts'
-import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
+import { createEmptyAffixCounts, normalizeAffixDriveDiscMainStats } from '../src/types/calculatorPanel.ts'
 import { computeExternalPanelFromTeamSlot } from '../src/utils/affixPanelCalc.ts'
 import { AFFIX_VALUE_PER_COUNT } from '../src/utils/affixPanelCalc.ts'
-import { schemeActivePanels, schemeAffixInputs } from '../src/utils/agentPanelSources.ts'
+import { restoreSlotConfiguration } from '../src/utils/restoreSlotConfiguration.ts'
+import { resolveActivePanelSourceKind, schemeActivePanels } from '../src/utils/agentPanelSources.ts'
 import {
   slotParticipatesInConvertBuff,
   teamHasConvertSupportSlots,
@@ -57,7 +58,10 @@ const schemes = diagnosticSchemes(pack).filter(
 for (const entry of schemes) {
   const { scheme, skillById } = resolveDiagnosticScheme(entry, buffs)
   const activeSlot = Number(scheme.activeSlot ?? 0)
-  const mainSlot = scheme.teamSlots[activeSlot]
+  const teamSlots = structuredClone(scheme.teamSlots)
+  restoreSlotConfiguration(teamSlots, buffs)
+  for (const slot of teamSlots) slot.usesImportedPanel = resolveActivePanelSourceKind(slot.panelSources) === 'imported'
+  const mainSlot = teamSlots[activeSlot]
   const agents = buffs.agents
   const mainAgent = agents.find((a) => a.id === mainSlot?.agentId)
   if (!mainAgent) continue
@@ -67,16 +71,18 @@ for (const entry of schemes) {
   const bp = mainAgent.basePanel
   log(`角色基础面板: hp=${bp.hp} atk=${bp.atk} def=${bp.def} crit=${bp.critRate} critDmg=${bp.critDmg} 锐爆=${bp.sharpenCritDmgBonus ?? 0}`)
 
-  const saved = scheme.anomalySlotPanels?.[mainSlot.agentId]
-  log('')
-  log(`[外部面板/面板导入] anomalySlotPanels[${mainSlot.agentId}]:`)
+  const { importedPanel: saved, affixCounts, affixDriveDiscMainStats } = mainSlot.panelSources ?? {}
+  const driveDiscMainStats = normalizeAffixDriveDiscMainStats(affixDriveDiscMainStats)
+  log(`[激活来源] ${resolveActivePanelSourceKind(mainSlot.panelSources) ?? '无'}`)
+  log(`[外部面板/面板导入] teamSlots[${activeSlot}].panelSources.importedPanel:`)
   log(`   ${saved ? `hp=${saved.hp} atk=${saved.atk} def=${saved.def} crit=${saved.critRate} critDmg=${saved.critDmg} pen=${saved.pen} penRate=${saved.penRate} mastery=${saved.mastery}` : '(无)'}`)
 
-  log(`[槽位词条/词条导入] affixCounts = ${JSON.stringify(mainSlot.affixCounts)}`)
-  log(`[槽位主属性]        affixMains  = ${JSON.stringify(mainSlot.affixDriveDiscMainStats)}`)
+  log(`[槽位词条/词条导入] affixCounts = ${JSON.stringify(affixCounts)}`)
+  log(`[槽位主属性]        affixMains  = ${JSON.stringify(affixDriveDiscMainStats)}`)
 
   const derived = computeExternalPanelFromTeamSlot({
     slot: mainSlot,
+    overrideAffix: { affixCounts, affixDriveDiscMainStats: driveDiscMainStats },
     agents,
     wengines: buffs.wengines,
     driveDiscs: buffs.driveDiscs,
@@ -85,16 +91,16 @@ for (const entry of schemes) {
 
   const flow = resolveFlow({
     slots: scheme.slots,
-    teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId })),
+    teamSlots,
     findSkill: (id) => skillById.get(id) ?? null,
   })
   log(`[流程] 招式数=${flow.hits.length} 缺失=${flow.missingSkillIds.length}`)
 
-  const makeCtx = (anomalySlotPanels) =>
+  const makeCtx = () =>
     buildOptimalEvalContext({
       isMb: mainAgent.profession === '命破',
       isFengYu: mainAgent.profession === '锋御',
-      teamSlots: scheme.teamSlots,
+      teamSlots,
       agents,
       wengines: buffs.wengines,
       bangboo: {
@@ -109,11 +115,7 @@ for (const entry of schemes) {
       bangbooRefine: 1,
       driveDiscs: buffs.driveDiscs,
       mainSlotIndex: activeSlot,
-      driveDiscMainStats: schemeAffixInputs(scheme, mainSlot.agentId).affixDriveDiscMainStats ?? {
-        slot4MainStat: 'critRate',
-        slot5MainStat: 'penRate',
-        slot6MainStat: 'externalDefPercent',
-      },
+      driveDiscMainStats,
       enemyInput: {
         level: 60,
         defense: 953,
@@ -126,12 +128,14 @@ for (const entry of schemes) {
         mainAgent.profession === '命破' ? 'pierce' : mainAgent.profession === '锋御' ? 'def' : 'atk',
       buffSelection: null,
       slotBuffSelections: scheme.multiSlotBuffSelection ?? null,
-      anomalySlotPanels,
-      convertSlotPanels: scheme.convertSlotPanels ?? undefined,
+      activeSlotPanels: schemeActivePanels({ teamSlots }),
+      skillTalentLevelsByAgent: Object.fromEntries(teamSlots.flatMap(slot =>
+        slot.agentId && slot.skillTalentLevels ? [[slot.agentId, slot.skillTalentLevels]] : [],
+      )),
       hits: flow.hits,
     })
 
-  // 复刻组件的 effectiveAnomalySlotPanels：主 C 在转模链里时会不会被剔除（剔除则基准失效）
+  // 只展示转模参与情况，不剔除已确认的主槽面板。
   const producerIds = new Set()
   for (const hit of flow.hits) {
     for (const id of [hit.ownerAgentId, hit.anomalyPowerAgentId, hit.triggerAgentId]) {
@@ -139,7 +143,7 @@ for (const entry of schemes) {
     }
   }
   const convertCtx = {
-    teamSlots: scheme.teamSlots,
+    teamSlots,
     agents,
     wengines: buffs.wengines,
     driveDiscs: buffs.driveDiscs,
@@ -157,7 +161,7 @@ for (const entry of schemes) {
   log('[转模链检测（仅信息展示：组件已不再据此剔除主 C 面板）]')
   log(`   slotParticipatesInConvertBuff=${inConvertChain}  teamHasConvertSupportSlots=${teamHasConvert}  → ${convertModeActive ? '该主 C 在转模链上（旧逻辑会剔除其面板，已移除）' : '不在转模链'}`)
 
-  const ctx = makeCtx(schemeActivePanels(scheme))
+  const ctx = makeCtx()
   const zero = createEmptyAffixCounts()
 
   // 第 5 个参数为 'nobase' 时：模拟改造前的行为（无基准面板，走按槽位配置推导）
@@ -171,17 +175,17 @@ for (const entry of schemes) {
   clearAffixEvalCache()
   const evalZero = evaluateAffixCounts(ctx, zero)
   log('')
-  log('[本次改造后：基准 = 外部面板]')
+  log('[基准为槽位激活面板，固定敌方参数和空邦布，仅用于比较词条增量]')
   log(`   基准面板(crit=${ctx.mainBaseExternalPanel?.critRate ?? 'null'}, def=${ctx.mainBaseExternalPanel?.def ?? '-'})`)
   log(`   零额外词条 → 局内 crit=${evalZero.finalPanel.critRate} critDmg=${evalZero.finalPanel.critDmg} def=${evalZero.finalPanel.def}`)
   log(`   总伤=${evalZero.grandTotal.toFixed(0)}   锐爆加成B=${evalZero.breakdown.combatMods.sharpenCritDmgBonus ?? 0}`)
 
-  // 用户当前配置（槽位里已有的词条）
-  const cur = { ...zero, ...mainSlot.affixCounts }
+  // 额外叠加相同档数的对照组，已存面板本身才是基线。
+  const cur = { ...zero, ...affixCounts }
   clearAffixEvalCache()
   const evalCur = evaluateAffixCounts(ctx, cur)
   log('')
-  log(`[用户当前配置] 词条 ${JSON.stringify(cur)}`)
+  log(`[模拟额外叠加] 词条 ${JSON.stringify(cur)}`)
   log(`   → 局内 crit=${evalCur.finalPanel.critRate} def=${evalCur.finalPanel.def}`)
   log(`   → 总伤=${evalCur.grandTotal.toFixed(0)}`)
 
@@ -209,7 +213,7 @@ for (const entry of schemes) {
   for (const [id, v] of rows) log(`     ${id} × ${v}`)
   log(`   counts=${JSON.stringify(solved.counts)}`)
 
-  // 求解结果下、以及「当前配置 + 求解增量」下的局内面板
+  // 求解结果下、以及「额外叠加原档数 + 求解增量」下的局内面板
   clearAffixEvalCache()
   const evalSolved = evaluateAffixCounts(ctx, solved.counts, solved.panelDeltas)
   log(`   求解结果局内: crit=${evalSolved.finalPanel.critRate} def=${evalSolved.finalPanel.def}`)
@@ -219,7 +223,7 @@ for (const entry of schemes) {
     { ...cur, ...Object.fromEntries(Object.entries(solved.counts).map(([k, v]) => [k, (cur[k] ?? 0) + v])) },
     solved.panelDeltas,
   )
-  log(`   当前配置+求解增量 → 局内 crit=${evalCurPlus.finalPanel.critRate} def=${evalCurPlus.finalPanel.def} 总伤=${evalCurPlus.grandTotal.toFixed(0)}`)
+  log(`   额外叠加原档数+求解增量 → 局内 crit=${evalCurPlus.finalPanel.critRate} def=${evalCurPlus.finalPanel.def} 总伤=${evalCurPlus.grandTotal.toFixed(0)}`)
 
   // 边际：从零词条出发，逐项 +1 档
   log('')
