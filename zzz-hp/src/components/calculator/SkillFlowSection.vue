@@ -127,6 +127,7 @@ const props = defineProps<{
   previewHits?: ResolvedHit[]
   previewResults?: ReturnType<typeof import('@/utils/skillFlowCalculation').evaluateFlowHitMaps>
   hits?: ResolvedHit[]
+  buffConfigurationHits?: ResolvedHit[]
   hitDamages?: Record<string, number>
   hitCalcResults?: Record<string, DamageCalcResult>
   resolveCalculationDetail?: (hitId: string) => SkillFlowCalculationDetail | null
@@ -253,9 +254,10 @@ const flowBuffTableColumns = computed(() =>
   }),
 )
 
+const buffHits = computed(() => props.buffConfigurationHits ?? props.hits ?? [])
 /** 每一行的受益者槽位（持有者 + 强度提供者 + 触发者）；键 = hit.id = 行键 */
 const flowBuffRowBeneficiarySlots = computed(() =>
-  resolveRowBeneficiarySlots({ hits: props.hits ?? [], teamSlots: props.teamSlots }),
+  resolveRowBeneficiarySlots({ hits: buffHits.value, teamSlots: props.teamSlots }),
 )
 
 const enabledBySlot = computed(() =>
@@ -1685,7 +1687,7 @@ onUnmounted(() => window.removeEventListener('keydown', onModalKeydown))
 
 const flowBoard = computed<FlowBuffBoard>(() => {
   const entries = new Map(currentSlot.value.flow.map(entry => [entry.id, entry]))
-  const hits = new Map(props.hits?.map(hit => [hit.id, hit]))
+  const hits = new Map(buffHits.value.map(hit => [hit.id, hit]))
   const items = props.buffEffects ?? []
   return {
     rows: flowBuffTableRows.value, columns: flowBuffTableColumns.value, states: flowBuffTableStates.value,

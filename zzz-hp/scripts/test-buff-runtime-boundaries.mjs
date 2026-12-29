@@ -280,7 +280,8 @@ async function checkRealPageRouting(mode='ordinary') {
   imports['@/api/crisisAssault']={...imports['@/api/crisisAssault'],fetchCrisisAssaultPhases:async()=>[]}
   imports['@/api/defense']={...imports['@/api/defense'],fetchDefenseSeasons:async()=>[]}
   imports['@/api/deduction']={...imports['@/api/deduction'],fetchDeductionPhases:async()=>[]}
-  const mounted=mountVueSetup(url,{imports,plugins:[pinia],expose:['teamSlots','slotPanels','schemeSlots','extraGains','skillFlowPanelSource','skillFlowPanelOptions','skillFlowPageSignature','flowCalculationRuntime','configurationCalculationRuntime','panelCalcMode','hits','buffConvertResolveInputsForSlot','resolveFlowCalculationDetail','referenceProblem','optimizerFlows','captureComparisonInputs','fingerprintComparisonInputs','previewResults','flowArchive','flowPreparation','discCalculationSource']})
+  const mounted=mountVueSetup(url,{imports,plugins:[pinia],expose:['teamSlots','slotPanels','schemeSlots','extraGains','skillFlowPanelSource','skillFlowPanelOptions','skillFlowPageSignature','flowCalculationRuntime','configurationCalculationRuntime','panelCalcMode','hits','buffConfigurationHits','collectedEffectsForFlowTable',
+    'buffConvertResolveInputsForSlot','resolveFlowCalculationDetail','referenceProblem','optimizerFlows','captureComparisonInputs','fingerprintComparisonInputs','previewResults','flowArchive','flowPreparation','discCalculationSource']})
   try{
     await nextTick();await nextTick()
     for(let i=0;i<f.teamSlots.length;i++)Object.assign(mounted.vm.teamSlots[i],f.teamSlots[i])
@@ -364,6 +365,45 @@ async function checkRealPageRouting(mode='ordinary') {
       equal(blocked.problem,vm.referenceProblem)
       deepEqual(blocked.hits,[])
     }
+    const release = { ...f.skill, id: 'release', damageType: 'anomalyRelease' }
+    store.customSkills = [...store.customSkills, release]
+    const row = { ...source, id: 'partial', skillId: release.id, triggerAgentId: 'gone' }
+    for (const [power, trigger, knownSlots] of [['gone', 'owner', [0]], ['power', 'gone', [0, 1]]]) {
+      vm.schemeSlots = [{ prepared: [], flow: [{ ...row, anomalyPowerAgentId: power, triggerAgentId: trigger }, source] }]
+      await nextTick()
+      assert.match(vm.referenceProblem, /partial.*gone/)
+      deepEqual(vm.hits.map(hit => hit.id), [source.id], '不能让失效行覆盖首击或进入结算')
+      equal(vm.resolveFlowCalculationDetail(row.id), null)
+      ok(vm.resolveFlowCalculationDetail(source.id).evaluation.total > 0)
+      assert.throws(() => vm.discCalculationSource(), /partial.*gone/)
+      const preview = vm.buffConvertResolveInputsForSlot(0, null, row.id)
+      equal(preview.contextKind, 'unavailable')
+      equal(preview.effectSummaries, undefined)
+      equal(preview.effectAmounts, undefined)
+      deepEqual(Object.keys(preview.configurationBySlot).map(Number), knownSlots)
+      const hit = vm.buffConfigurationHits.find(hit => hit.id === row.id)
+      equal(vm.flowCalculationRuntime.getHitNumbers(hit), null)
+      deepEqual(preview.configurationParameters, vm.flowCalculationRuntime.getHitConfiguration(0, hit))
+      const sectionUrl = urlFor('SkillFlowSection')
+      const section = mountVueSetup(sectionUrl, { imports: await loadVueSetupImports(sectionUrl), plugins: [pinia],
+        props: { slots: vm.schemeSlots, editedSlotIndex: 0, teamSlots: vm.teamSlots, agents: store.agents, hits: vm.hits,
+          buffConfigurationHits: vm.buffConfigurationHits, buffAnalysisRuntime: vm.flowCalculationRuntime,
+          buffEffects: vm.collectedEffectsForFlowTable }, expose: ['flowBoard', 'flowBuffRowBeneficiarySlots'] })
+      try {
+        deepEqual(section.vm.flowBuffRowBeneficiarySlots.get(row.id), knownSlots)
+        const board = section.vm.flowBoard
+        const effect = board.columns.find(column => preview.configurationParameters[column.key]?.amount === 25)
+        ok(effect, '已知参与者仍可查看配置')
+        const partialRow = board.rows.find(item => item.key === row.id)
+        equal(board.states[row.id + '|' + effect.key], 'on')
+        equal(board.parameters(partialRow, effect.key).amount, 25)
+      } finally { section.unmount() }
+    }
+    vm.schemeSlots = [{ prepared: [], flow: [{ ...row, triggerAgentId: 'owner' }, source] }]
+    await nextTick()
+    equal(vm.referenceProblem, '')
+    equal(vm.buffConvertResolveInputsForSlot(0, null, row.id).contextKind, 'event')
+    ok(vm.resolveFlowCalculationDetail(row.id))
     store.customSkillGroups=[{id:'runtime-group',name:'group',agentId:'owner',source:'custom',members:[{skillId:f.skill.id,count:1,order:0}]}]
     mounted.vm.schemeSlots=[{prepared:[{id:'group-prepared',skillGroupId:'runtime-group',skillSource:'custom'}],flow:[{id:'group-row',preparedId:'group-prepared',ownerAgentId:'owner',count:1,staggerPhase:'stagger',critMode:'expected'}]}]
     await nextTick()

@@ -188,6 +188,8 @@ export interface ResolveFlowOptions {
 /** 招式被删后，引用它的出招会解析失败，此处记下来给 UI 提示 */
 export interface ResolveFlowResult {
   hits: ResolvedHit[]
+  /** 增益配置可读已定位的参与槽。异常角色离队的行不进入正式 hits。 */
+  buffConfigurationHits: ResolvedHit[]
   missingSkillIds: string[]
   invalidSkillTypes: string[]
   referenceProblem?: string
@@ -308,20 +310,23 @@ export function summarizeFlowHit(
 /** 每条有效出招对应一个同号事件，预览和未使用的准备项不计入。 */
 export function resolveFlow(options: ResolveFlowOptions): ResolveFlowResult {
   const hits: ResolvedHit[] = []
+  const buffConfigurationHits: ResolvedHit[] = []
   const missing = new Set<string>()
   const invalidSkillTypes: string[] = []
 
   const inspection = inspectFlowReferences(options.slots, options.teamSlots, options.findSkill)
   for (const ref of inspection.required) {
-    if (ref.reason) {
+    if (ref.reason && !ref.missingAnomalyParticipant) {
       if ('invalidType' in ref && ref.invalidType) invalidSkillTypes.push(ref.where + ' ' + ref.reason)
       else if (ref.id) missing.add(ref.id)
       continue
     }
-    hits.push(resolveOne(ref.row, ref.skill, ref.slotIndex, options))
+    const hit = resolveOne(ref.row, ref.skill, ref.slotIndex, options)
+    buffConfigurationHits.push(hit)
+    if (!ref.reason) hits.push(hit)
   }
   return {
-    hits, missingSkillIds: [...missing], invalidSkillTypes,
+    hits, buffConfigurationHits, missingSkillIds: [...missing], invalidSkillTypes,
     ...(inspection.reason ? { referenceProblem: inspection.reason } : {}),
   }
 }

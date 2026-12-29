@@ -487,6 +487,7 @@ for (const slot of teamSlots) {
   }, { flush: 'sync' })
 }
 const hits = computed(() => resolvedFlow.value.hits)
+const buffConfigurationHits = computed(() => resolvedFlow.value.buffConfigurationHits)
 
 const previewHits = computed(() =>
   resolveSkillPreviews({
@@ -1362,7 +1363,7 @@ const buffEffectsByMainSlot = computed(() =>
 /** 编辑中槽位的流程涉及哪些角色：持有者 + 强度提供者 + 触发者 */
 const flowInvolvedSlotIndexes = computed(() => {
   const byRow = resolveRowBeneficiarySlots({
-    hits: hits.value.filter(hit => resolveHitActorSlots(hit, teamSlots).owner === activeSlot.value),
+    hits: buffConfigurationHits.value.filter(hit => resolveHitActorSlots(hit, teamSlots).owner === activeSlot.value),
     teamSlots,
   })
   return new Set([activeSlot.value, ...Array.from(byRow.values()).flat()])
@@ -1463,7 +1464,7 @@ function flowBuffRecipientNoteFor(
  */
 function buffConvertResolveInputsForSlot(slotIndex: number, rowOverride?: FlowBuffOverride | null, rowKey?: string | null): ConvertResolveInputs {
   if (rowKey) {
-    const hit = hits.value.find(item => item.id === rowKey) ?? null
+    const hit = buffConfigurationHits.value.find(item => item.id === rowKey) ?? null
     return flowCalculationRuntime.value.getHitBuffPreview(slotIndex, hit, rowOverride)
   }
   return configurationCalculationRuntime.value.getConfigurationInputs(slotIndex, 'global')
@@ -3786,6 +3787,7 @@ defineExpose({ scrollToSection, notifyWorkspaceLeave })
       :preview-results="previewResults"
       :preview-hits="previewHits"
       :hits="hits"
+      :buff-configuration-hits="buffConfigurationHits"
       :hit-damages="hitDamages"
       :hit-calc-results="hitCalcResults"
       :resolve-calculation-detail="resolveFlowCalculationDetail"

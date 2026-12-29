@@ -314,12 +314,16 @@ export function eventParticipants(row, owner) {
   return { anomalyPowerAgentId: read('anomalyPowerAgentId'), triggerAgentId: read('triggerAgentId') }
 }
 
-function eventReferenceIssue(row, ref, owner, teamSlots) {
+function eventReferenceIssue(row, ref, owner) {
   if (hasRetiredFlowFields(row)) return '不支持旧出招字段'
   if (!ref) return '不存在'
   if (ref.reason) return ref.reason
   if (!owner) return '缺少角色'
   if (row.ownerAgentId && row.ownerAgentId !== owner) return '出招角色 ' + row.ownerAgentId + ' 与当前槽位不符'
+  return ''
+}
+
+function anomalyParticipantIssue(row, ref, owner, teamSlots) {
   if (row.count === 0 || resolveSkillDamageFormula(ref.skill.damageType).damageKind !== 'anomaly') return ''
   const { anomalyPowerAgentId, triggerAgentId } = eventParticipants(row, owner)
   if (!teamSlots.some(slot => slot?.agentId === anomalyPowerAgentId)) return '异常强度提供者 ' + anomalyPowerAgentId + ' 不在当前队伍'
@@ -338,10 +342,12 @@ export function inspectFlowReferences(slots, teamSlots, findSkill, label = '') {
     const position = (label + ' 槽位 ' + (slotIndex + 1)).trim()
     for (const [rowIndex,row] of array(slot?.flow).entries()) {
       const ref = resolveSkillReference(row, findSkill, owner)
-      const reason = eventReferenceIssue(row, ref, owner, teamSlots)
+      const referenceIssue = eventReferenceIssue(row, ref, owner)
+      const participantIssue = referenceIssue ? '' : anomalyParticipantIssue(row, ref, owner, teamSlots)
+      const reason = referenceIssue || participantIssue
       const where = position + ' 行' + (rowIndex + 1) + '「' + referenceLabel(row?.id) + '」 招式 ' + ref.id + '（' + String(row?.skillSource) + '）'
       if (reason) issues.push(where + ' ' + reason)
-      required.push({ ...ref, slotIndex, row, rowIndex, where, reason })
+      required.push({ ...ref, slotIndex, row, rowIndex, where, reason, missingAnomalyParticipant: Boolean(participantIssue) })
     }
   }
   return { required, issues, reason: issues.join('；') }

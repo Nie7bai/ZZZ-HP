@@ -398,7 +398,7 @@ console.log('\n[七类修复 R2/R5] 页面默认同步与事件来源面板的�
       return shared
     }
     const page = bindVueFunctions(pageUrl, ['buffConvertResolveInputsForSlot', 'flowBuffEffectTextFor'], {
-      hits: ref(hits), agents: ref(agents), buildSkillContextFromHit, resolveEventElement,
+      buffConfigurationHits: ref(hits), agents: ref(agents), buildSkillContextFromHit, resolveEventElement,
       activeSlot: ref(0), collectedEffectsForFlowTable: ref(items), flowBuffTextOptions: ref({ selection: null, slotIndex: 0 }), buildFlowBuffEffectText,
       panelCalcSectionRef: ref(panel),
       flowCalculationRuntime:ref(runtime),configurationCalculationRuntime:ref(runtime),

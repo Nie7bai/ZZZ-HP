@@ -271,7 +271,13 @@ await test('异放指定离队的强度提供者，不能用另一个正常招�
   slot.flow.push({ id: 'release', count: 1, skillId: release.id, skillSource: 'custom', anomalyPowerAgentId: 'out' })
   const args = { ...entry, findSkill: directory.lookup }
   assert.match(inspectSchemeFlows(entry, directory).blockingReason, /release.*提供者.*out/)
-  assert.match(resolveFlow(args).referenceProblem, /release.*提供者.*out/)
+  const partial = resolveFlow(args)
+  assert.match(partial.referenceProblem, /release.*提供者.*out/)
+  assert.deepEqual(partial.hits.map(hit => hit.id), ['strike'])
+  assert.deepEqual(partial.missingSkillIds, [], '离队和缺少招式是两类不同的问题')
+  assert.deepEqual(partial.buffConfigurationHits.map(hit => hit.id), ['strike', 'release'])
+  assert.equal(partial.buffConfigurationHits[0], partial.hits[0])
+  assert.deepEqual(partial.buffConfigurationHits[1].actorSlots, { owner: 0, powerProvider: null, anomalyTrigger: 0 })
   slot.flow[1].anomalyPowerAgentId = skill.agentId
   assert.equal(inspectSchemeFlows(entry, directory).blockingReason, '')
   assert.equal(resolveFlow(args).hits.length, 2)
@@ -279,7 +285,38 @@ await test('异放指定离队的强度提供者，不能用另一个正常招�
   assert.match(resolveFlow(args).referenceProblem, /release.*触发者.*not-in-team/)
   slot.flow[1].count = 0
   assert.equal(inspectSchemeFlows(entry, directory).blockingReason, '')
+  assert.equal(resolveFlow(args).hits.length, 2)
+  for (const broken of [{ ownerAgentId: 'wrong' }, { skillId: 'missing' }, { memberOverrides: [] }]) {
+    const invalid = { ...slot.flow[1], count: 1, ...broken }
+    const result = resolveFlow({ ...args, slots: [{ flow: [invalid] }] })
+    assert.ok(result.referenceProblem)
+    assert.deepEqual(result.buffConfigurationHits, [], '招式或出手引用异常时不借用槽位配置')
+  }
 })
+
+await test('共用方案的离队引用仍阻断写入，重开保留原库', async t => {
+  const incoming = single({ ...skill, damageType: 'anomalyRelease' })
+  incoming.schemes[incoming.currentId].slots[0].flow[0].triggerAgentId = 'gone'
+  assertRejected(await importAndReopen(t, 'shared', incoming), /触发者.*gone/)
+})
+
+for (const mode of ['merge', 'replace']) {
+  await test(mode + ' 离队行只能在编辑时查看增益，导入重开仍隔离坏流程并保留原件', async t => {
+    const release = { ...skill, id: 'release', damageType: 'anomalyRelease' }
+    const variants = [variant('正常套', skill), variant('离队套', release)]
+    const incoming = pack('含离队流程', { flowVariants: { activeId: '正常套', variants } }, [skill, release])
+    const broken = incoming.schemes[incoming.currentId].flowVariants.variants[1]
+    broken.slots[0].flow[0].triggerAgentId = 'gone'
+    const original = structuredClone(broken)
+    const { entry, report, active } = await importAndReopen(t, mode, incoming)
+    assert.deepEqual(report.errors, [])
+    assertStrike(active, skill)
+    const isolated = entry.flowVariants.variants[1]
+    assert.equal(isolated.kind, 'isolated')
+    assert.match(isolated.reason, /触发者.*gone/)
+    assert.deepEqual(JSON.parse(isolated.rawJson), original)
+  })
+}
 
 for (const mode of ['merge', 'replace']) {
   await test(mode + ' 同包的坏出招阻止整包导入，修正后可导入 A/B/C，不借用本机同号招式', async t => {

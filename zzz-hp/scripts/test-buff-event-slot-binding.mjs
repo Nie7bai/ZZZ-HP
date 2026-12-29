@@ -199,3 +199,22 @@ selected.team.enabledIds[gift.id] = false
 assert.equal(effectRecipientNote(summaryFor(giftRuntime(), readAttack, gift.id), 0), '未启用')
 
 console.log('异放与本人耀变的增益说明区分未指定、禁用、未启用和条件未命中')
+
+// 引用失效后仍按这一行已知的参与槽筛选，不能退回全局并展示无关槽位的单人增益。
+for (const [power, trigger, expectedSlots] of [['power', 'gone', [0, 1]], ['gone', 'trigger', [0, 2]]]) {
+  const resolved = resolveFlow({
+    teamSlots: designated.teamSlots, findSkill: () => designated.skill,
+    slots: [{ flow: [{ ...slots[0].flow[0], anomalyPowerAgentId: power, triggerAgentId: trigger }] }],
+  })
+  assert.match(resolved.referenceProblem, /gone/)
+  assert.deepEqual(resolved.hits, [])
+  const [hit] = resolved.buffConfigurationHits
+  assert.deepEqual(resolveRowBeneficiarySlots({ hits: [hit], teamSlots: designated.teamSlots }).get(hit.id), expectedSlots)
+  for (const editor of [0, 1, 2]) {
+    const preview = enabled.getHitBuffPreview(editor, hit)
+    assert.equal(preview.configurationParameters[gift.id]?.amount, power === 'power' ? 500 : undefined)
+    assert.equal(preview.effectAmounts, undefined)
+    assert.equal(enabled.getHitDetail(hit), null)
+  }
+}
+console.log('异常角色离队只保留已定位参与槽的增益参数，切换查看槽不会引入无关增益')
