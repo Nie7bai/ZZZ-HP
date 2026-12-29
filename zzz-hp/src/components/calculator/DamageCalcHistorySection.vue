@@ -2,7 +2,7 @@
 import InfoTip from '@/components/common/InfoTip.vue'
 import SchemeTeamDetails from '@/components/calculator/SchemeTeamDetails.vue'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
-import { chooseV6Flow, upgradeFile, originalForDownload, previewBrowserUpgrade, readUpgradeHistory } from '@/utils/calculatorV6Upgrade'
+import { chooseUpgradeFlow, upgradeFile, originalForDownload, previewBrowserUpgrade, readUpgradeHistory } from '@/utils/calculatorV6Upgrade'
 import { downloadOriginalArchive, downloadArchiveJson } from '@/utils/calculatorStorageMigration'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { AgentBuffDoc, DriveDiscBuffDoc, WengineBuffDoc } from '@/types/calculator'
@@ -117,7 +117,7 @@ function upgradePresets() {
 
 function upgradeBrowser(version: 6 | 7 | 8) {
   return withUpgradeStatus(async () => {
-    const upgrade = await previewBrowserUpgrade({ version, ...upgradePresets(), chooseFlow: chooseV6Flow })
+    const upgrade = await previewBrowserUpgrade({ version, ...upgradePresets(), chooseFlow: chooseUpgradeFlow })
     downloadArchiveJson(upgrade.backup, 'zzz-hp-v' + version + '-originals')
     const action = upgrade.merge
       ? '已有本机数据，将合并方案并保留本机草稿和当前项。'
@@ -142,7 +142,7 @@ function convertOldFile(event: Event) {
   input.value = ''
   if (!file) return
   return withUpgradeStatus(async () => {
-    const { converted, notices, history } = upgradeFile(JSON.parse(await file.text()), upgradePresets().presetSkills, chooseV6Flow)
+    const { converted, notices, history } = upgradeFile(JSON.parse(await file.text()), upgradePresets().presetSkills, chooseUpgradeFlow)
     if (history) downloadArchiveJson(history, 'zzz-hp-scheme-history')
     const json = JSON.stringify(converted, null, 2)
     const preview = await props.previewImport(json, 'replace')

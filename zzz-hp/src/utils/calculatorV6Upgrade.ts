@@ -11,12 +11,12 @@ import { previewSchemeImport, importDamageCalcHistoryIntoStorage } from './damag
 import { schemeStorageKey } from './schemePack'
 import type { SchemeQuarantineRecord } from './schemeQuarantine'
 
-export interface V6FlowChoice {
+export interface UpgradeFlowChoice {
   name: string
   options: { id: string; name: string }[]
 }
 
-export function chooseV6Flow({ name, options }: V6FlowChoice) {
+export function chooseUpgradeFlow({ name, options }: UpgradeFlowChoice) {
   const list = options.map((item, i) => (i + 1) + '. ' + item.name + '（' + item.id + '）')
   const value = window.prompt([name + ' 的原活动流程不可用。请输入要打开的流程序号，取消则停止升级。', ...list].join('\n'))
   const choice = value && /^[1-9]\d*$/.test(value) && options[Number(value) - 1]
@@ -27,7 +27,7 @@ export function chooseV6Flow({ name, options }: V6FlowChoice) {
 type OldPack = DamageCalcHistoryExport & { customSkills?: Skill[]; skillGroups?: SkillGroup[] }
 interface UpgradeOptions {
   version?: UpgradeVersion
-  chooseFlow?: typeof chooseV6Flow
+  chooseFlow?: typeof chooseUpgradeFlow
   storage?: CalculatorStorage
   factory?: IDBFactory
   presetSkills: Skill[]
@@ -89,7 +89,7 @@ function decodeSource({ database, version }: Awaited<ReturnType<typeof readOrigi
   return { pack, quarantine: stores.schemeQuarantine!.values as SchemeQuarantineRecord[] }
 }
 
-export function convertV6File(pack: OldPack, presetSkills: Skill[], chooseFlow?: typeof chooseV6Flow) {
+export function convertV6File(pack: OldPack, presetSkills: Skill[], chooseFlow?: typeof chooseUpgradeFlow) {
   const notices: string[] = []
   if (pack?.version !== 6 || (pack.customSkills !== undefined && !Array.isArray(pack.customSkills))) {
     throw new Error('请提供明确标注版本 6 且依赖完整的方案包')
@@ -109,12 +109,12 @@ export async function originalForDownload(version: UpgradeVersion, storage = get
   return (await readSavedUpgrade(version, storage, factory))?.backup ?? (await readOriginal(factory, version)).backup
 }
 
-function convertSavedSchemes(pack: OldPack, presetSkills: Skill[], chooseFlow?: typeof chooseV6Flow) {
+function convertSavedSchemes(pack: OldPack, presetSkills: Skill[], chooseFlow?: typeof chooseUpgradeFlow) {
   const source = pack?.version === 6 ? convertV6File(pack, presetSkills, chooseFlow) : { converted:pack, notices:[] }
   const v8 = source.converted?.version === 8
     ? { pack: source.converted, notices: [], unassigned: [], skillGroups: [], rejected: [] }
     : convertV7SchemePack(source.converted, { presetSkills })
-  const result = convertV8SchemePack(v8.pack, { presetSkills })
+  const result = convertV8SchemePack(v8.pack, { presetSkills, chooseFlow })
   return {
     pack: result.pack, unassigned: v8.unassigned, skillGroups: v8.skillGroups,
     rejected: [...v8.rejected, ...result.rejected],
@@ -122,7 +122,7 @@ function convertSavedSchemes(pack: OldPack, presetSkills: Skill[], chooseFlow?: 
   }
 }
 
-export function upgradeFile(pack: OldPack, presetSkills: Skill[], chooseFlow?: typeof chooseV6Flow) {
+export function upgradeFile(pack: OldPack, presetSkills: Skill[], chooseFlow?: typeof chooseUpgradeFlow) {
   const result = convertSavedSchemes(pack, presetSkills, chooseFlow)
   const { unassigned, skillGroups, rejected } = result
   if (rejected.length && !Object.keys(result.pack.schemes).length) {

@@ -1,4 +1,4 @@
-import { isSchemeRecord as record, nonempty as identifier, schemeEnvelopeIssue } from './schemeValidation.js'
+import { isSchemeRecord as record, nonempty as identifier, schemeEnvelopeIssue, teamIdentityAndDiscIssue, chooseAvailableUpgradeFlow } from './schemeValidation.js'
 import { bindEventOwner, inspectFlowReferences, normalizeFlowVariantArchive, resolveSkillReference } from './skillFlowArchive.js'
 
 const participants = ['anomalyPowerAgentId', 'triggerAgentId']
@@ -80,6 +80,8 @@ function appendPreparation(list, item, where, notices, directory, owner) {
 export function convertV6Entry(entry, { notices = [], directory, chooseFlow } = {}) {
   if (!record(entry) || entry.preparation !== undefined ||
       (entry.slots !== undefined && entry.flowVariants !== undefined)) throw new Error('v6 方案结构冲突')
+  const issue = teamIdentityAndDiscIssue(entry)
+  if (issue) throw new Error(issue)
   const { slots, flowVariants, ...body } = entry
   if (slots === undefined && flowVariants === undefined) return body
   const single = flowVariants === undefined
@@ -126,15 +128,7 @@ export function convertV6Entry(entry, { notices = [], directory, chooseFlow } = 
       }
     })
   })
-  if (!normalized.activeId && chooseFlow) {
-    const options = normalized.variants.filter(v => v.kind === 'editable').map(({ id, name }) => ({ id, name }))
-    if (options.length) {
-      const selected = chooseFlow({ name: entry.name || entry.id || '草稿', options })
-      if (!options.some(option => option.id === selected)) throw new Error('尚未选择可用流程')
-      normalized.activeId = selected
-      notices.push((entry.name || '草稿') + ' 已选择流程 ' + selected)
-    }
-  }
+  chooseAvailableUpgradeFlow(entry, normalized, chooseFlow, notices)
   return single && normalized.activeId
     ? { ...body, preparation, slots: normalized.variants[0].slots }
     : { ...body, preparation, flowVariants: normalized }

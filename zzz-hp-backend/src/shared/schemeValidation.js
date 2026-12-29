@@ -1,7 +1,7 @@
 import { normalizePersonalSkill } from './personalSkill.js'
 import { containsRetiredSkillData } from './skillTargets.js'
 import { buildSkillDirectory, inspectSchemeFlows, definitionId, groupMemberCount, groupMemberSkillId } from './skillFlowArchive.js'
-import { slotConfigurationIssue } from './slotConfiguration.js'
+import { duplicateAgentIssue, slotConfigurationIssue } from './slotConfiguration.js'
 import { validSlotDiscs, uniqueEquippedDiscs } from './driveDiscRules.js'
 
 export const isSchemeRecord = value => value != null && typeof value === 'object' && !Array.isArray(value)
@@ -159,16 +159,18 @@ export function selectionStructureIssue(value) {
 }
 
 /** 工作区有三个槽位。空数组和短队伍合法，损坏的容器及槽位不能被补成空队。 */
-function legacyTeamIssue({ teamSlots: slots, activeSlot }) {
+export function teamIdentityAndDiscIssue({ teamSlots: slots, activeSlot }) {
   if (activeSlot !== undefined && (!Number.isInteger(activeSlot) || activeSlot < 0 || activeSlot > 2)) return '查看槽位无效'
   if (!Array.isArray(slots) || slots.length > 3 || invalidObjects(Array.from(slots))) return '队伍槽位格式无效'
   if (slots.some(slot => slot.agentId != null && typeof slot.agentId !== 'string')) return '队伍槽位的角色编号格式无效'
+  const duplicate = duplicateAgentIssue(slots)
+  if (duplicate) return duplicate
   if (!slots.every(validSlotDiscs) || !uniqueEquippedDiscs(slots)) return '队伍驱动盘配置无效'
   return ''
 }
 
 export function teamSlotStructureIssue(entry) {
-  return legacyTeamIssue(entry) || slotConfigurationIssue(entry)
+  return teamIdentityAndDiscIssue(entry) || slotConfigurationIssue(entry)
 }
 
 /** 正式写入和外部方案共用正文校验。本机编号及目录由事务分配。 */
@@ -185,7 +187,7 @@ export function schemeContentIssue(value) {
 }
 
 export function legacySchemeStructureIssue(value) {
-  return structureIssue(value, legacyTeamIssue)
+  return structureIssue(value, teamIdentityAndDiscIssue)
 }
 
 export function schemeStructureIssue(value) {
@@ -259,6 +261,18 @@ export function localSkillDefinitions(entry, presetSkills = []) {
     ids.add(skill.id)
     return skill
   })
+}
+
+// 仅用于独立升级的副本。无交互入口时，原活动流程不可用仍须拒收，不能自动挑选。
+export function chooseAvailableUpgradeFlow(entry, archive, chooseFlow, notices) {
+  if (archive.activeId || !chooseFlow) return
+  const options = archive.variants.filter(v => v.kind === 'editable').map(({ id, name }) => ({ id, name }))
+  if (!options.length) return
+  const name = entry.name || entry.id || '草稿'
+  const selected = chooseFlow({ name, options })
+  if (!options.some(option => option.id === selected)) throw new Error('尚未选择可用流程')
+  archive.activeId = selected
+  notices.push(name + ' 已选择流程 ' + selected)
 }
 
 export function requireUsableFlows(report, entry) {

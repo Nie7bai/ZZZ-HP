@@ -70,8 +70,6 @@ function slotIssue(slot) {
 export function slotConfigurationIssue(entry) {
   if ('slotPanels' in entry || 'anomalySlotPanels' in entry ||
       Object.hasOwn(entry.panelState ?? {}, 'skillTalentLevelsByAgent')) return '含旧版角色面板或技能等级表，请转换原件'
-  const duplicate = duplicateAgentIssue(entry.teamSlots)
-  if (duplicate) return duplicate
   for (const [index, slot] of entry.teamSlots.entries()) {
     const issue = slotIssue(slot)
     if (issue) return '槽位 ' + (index + 1) + ' ' + issue

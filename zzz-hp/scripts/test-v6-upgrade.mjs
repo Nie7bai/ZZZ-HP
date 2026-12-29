@@ -191,6 +191,41 @@ const checks = {
       assert.deepEqual(JSON.parse(result.history).unassigned,customSkills)
     }
   },
+  '先检查旧队伍，再决定是否需要选流程或检查招式'() {
+    const teamSlots=[base.teamSlots[0],{},base.teamSlots[0]]
+    const duplicate={...source,teamSlots,slots:undefined,flowVariants:{activeId:'bad',variants}}
+    let calls=0
+    const choose=()=>{calls++;return 'two'}
+    assert.throws(()=>upgradeFile({...pack,schemes:{duplicate}},presets,choose),/duplicate.*alice.*1.*3/)
+    const wrongSkill={id:'r',skillSource:'custom',ownerAgentId:'alice',skillId:'absent',count:1}
+    const v7={...source,teamSlots,slots:[{flow:[wrongSkill]}]}
+    assert.throws(()=>upgradeFile({...pack,version:7,schemes:{duplicate:v7}},presets,choose),/duplicate.*alice.*1.*3/)
+    assert.equal(calls,0)
+  },
+  'v8 原流程失效只让用户选健康流程，完整保留原文和取消语义'() {
+    const lost={id:'lost',name:'缺失',kind:'editable',slots:[{flow:[
+      {id:'r',skillSource:'preset',ownerAgentId:'alice',skillId:'absent',count:1},
+    ]}]}
+    const healthy={id:'ok',name:'可用',kind:'editable',slots:[{flow:[]}]}
+    const old={...source,slots:undefined,customSkills:[],flowVariants:{activeId:'lost',variants:[lost,healthy]}}
+    const input={type:pack.type,version:8,schemes:{old}}
+    const original=structuredClone(input)
+    const picked=upgradeFile(input,presets,request=>{
+      assert.deepEqual(request,{name:'source',options:[{id:'ok',name:'可用'}]})
+      return 'ok'
+    })
+    const kept=picked.converted.schemes.old.flowVariants
+    assert.equal(kept.activeId,'ok')
+    assert.equal(kept.variants[0].kind,'isolated')
+    assert.deepEqual(JSON.parse(kept.variants[0].rawJson),lost)
+    assert.match(picked.notices.join(' '),/已选择流程.*ok/)
+    assert.throws(()=>upgradeFile(input,presets,()=>{throw new DOMException('停止','AbortError')}),{name:'AbortError'})
+    assert.throws(()=>upgradeFile(input,presets,()=>'lost'),/尚未选择可用流程/)
+    assert.throws(()=>upgradeFile(input,presets),/没有可用方案/)
+    assert.deepEqual(input,original)
+    const duplicate={...old,teamSlots:[base.teamSlots[0],{},base.teamSlots[0]]}
+    assert.throws(()=>upgradeFile({...input,schemes:{duplicate}},presets,()=>assert.fail('重复时不选流程')),/alice.*1.*3/)
+  },
   duplicateActive() {
     const twin = { ...variants[1], id: 'one' }
     const entry = { ...source, slots: undefined, flowVariants: { activeId: 'one', variants: [variants[0], twin, variants[2]] } }

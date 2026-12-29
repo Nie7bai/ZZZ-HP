@@ -1,6 +1,6 @@
-import { duplicateAgentIssue } from './slotConfiguration.js'
 import {
   SCHEME_PACK_VERSION, teamSlotStructureIssue, inspectLocalScheme, isSchemeRecord, schemeEnvelopeIssue, legacySchemeStructureIssue,
+  chooseAvailableUpgradeFlow,
 } from './schemeValidation.js'
 
 // 旧发布编号由旧表生成。升级后仍可识别同一来源，是否复用另由方案内容比较决定。
@@ -27,8 +27,6 @@ function mergeLegacyField(sources, key, value) {
 function convertEntry(raw, notices) {
   const issue = legacySchemeStructureIssue(raw)
   if (issue) throw new Error(issue)
-  const duplicate = duplicateAgentIssue(raw.teamSlots)
-  if (duplicate) throw new Error(duplicate)
 
   const entry = structuredClone(raw)
   if (entry.origin === 'preset' && entry.sharedPresetId) {
@@ -64,9 +62,9 @@ function convertEntry(raw, notices) {
 
 /**
  * @param {any} input
- * @param {{presetSkills?: any[]}} [options]
+ * @param {{presetSkills?: any[], chooseFlow?: Function}} [options]
  */
-export function convertV8SchemePack(input, { presetSkills = [] } = {}) {
+export function convertV8SchemePack(input, { presetSkills = [], chooseFlow } = {}) {
   if (input?.version !== 8) throw new Error('需要版本 8 的方案文件')
   const issue = schemeEnvelopeIssue(input)
   if (issue || 'customSkills' in input || 'skillGroups' in input || 'customGroups' in input) {
@@ -80,7 +78,11 @@ export function convertV8SchemePack(input, { presetSkills = [] } = {}) {
       const changes = []
       const entry = convertEntry(raw, changes)
       const report = inspectLocalScheme(entry, presetSkills)
-      if (report.blockingReason) throw new Error(report.blockingReason)
+      if (report.blockingReason) {
+        const archive = report.entry.flowVariants
+        if (!archive || !report.healthy.length || !chooseFlow) throw new Error(report.blockingReason)
+        chooseAvailableUpgradeFlow(entry, archive, chooseFlow, changes)
+      }
       schemes[key] = report.entry
       for (const change of [...changes, ...report.notices]) notices.push(key + ' ' + change)
     } catch (error) {
