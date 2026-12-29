@@ -324,6 +324,24 @@ test('v8 只引用自建跟随副本也会按正文查询并锁定官方源，�
   assert.equal(item.payload.slots[0].flow[0].skillId,'copy')
 })
 
+test('旧共用库里同编号的自建招式有一份倍率损坏，只留档出错的方案并标明招式', async t => {
+  const db = oldV8Scheme(t, true)
+  const [good] = db.source
+  good.enabled = 1
+  const payload = JSON.parse(good.payload)
+  payload.customSkills[0].multiplierMode = 'invalid'
+  const bad = { ...good, id:'bad-mult', payload:JSON.stringify(payload) }
+  db.source.push(bad)
+  const {preview,revision} = await readOriginalSharedSchemes(8)
+  assert.equal(preview.imported, 1)
+  assert.deepEqual(preview.rejected.map(row=>row.oldId), ['bad-mult'])
+  assert.match(preview.rejected[0].reason, /copy.*倍率模式无效/)
+  await upgradeSharedSchemes(revision,8)
+  assert.deepEqual(db.target.recovery.find(row=>row.source_key === 'v8/bad-mult').raw, bad)
+  const current = await listSharedSchemes()
+  assert.deepEqual(current.map(row=>row.payload.customSkills[0].multiplierMode), ['fixed'])
+})
+
 test('损坏单套流程先留档，健康共用方案合并读依赖，确认时重新锁定', async t => {
   const db = oldV8Scheme(t, true)
   const [good] = db.source

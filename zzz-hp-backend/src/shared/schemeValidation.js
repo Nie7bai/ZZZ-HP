@@ -1,4 +1,5 @@
 import { normalizePersonalSkill } from './personalSkill.js'
+import { SkillMultiplierValidationError } from './skillDefinition.js'
 import { containsRetiredSkillData } from './skillTargets.js'
 import { buildSkillDirectory, inspectSchemeFlows, definitionId, groupMemberCount, groupMemberSkillId } from './skillFlowArchive.js'
 import { duplicateAgentIssue, slotConfigurationIssue } from './slotConfiguration.js'
@@ -250,15 +251,36 @@ export function collectRecoveryDependencies(pack, raw) {
   }
 }
 
+function normalizeSchemeSkill(raw, index) {
+  const id = definitionId(raw?.id)
+  if (!id) throw new Error('第 ' + (index + 1) + ' 条自建招式编号无效')
+  if (!isSchemeRecord(raw) || raw.source !== 'custom' || raw.ownerGroupId || containsRetiredSkillData(raw)) {
+    throw new Error('自建招式定义无效 ' + id)
+  }
+  // 兼容旧值的字符串和数值转换只适用于标量，不能把对象转换成招式内容。
+  const label = '自建招式「' + id + '」'
+  const isObject = value => value != null && typeof value === 'object'
+  for (const key of ['name', 'agentId', 'damageType', 'element', 'settlementMult']) {
+    if (isObject(raw[key])) throw new Error(label + '字段 ' + key + ' 格式无效')
+  }
+  if (raw.skillTypes != null && (!Array.isArray(raw.skillTypes) || raw.skillTypes.some(isObject))) {
+    throw new Error(label + '招式类型 skillTypes 格式无效')
+  }
+  try {
+    return normalizePersonalSkill(raw, null, true)
+  } catch (error) {
+    // 仅将已知定义错误归入本方案，运行故障仍由整包调用方处理。
+    if (!(error instanceof SkillMultiplierValidationError)) throw error
+    throw new Error(label + error.message, { cause: error })
+  }
+}
+
 /** 只解析一份正文。调用者负责整包路径及目录冲突。 */
 export function localSkillDefinitions(entry, presetSkills = []) {
   if (!Array.isArray(entry?.customSkills) || hasGroupDirectory(entry) || 'dependencies' in entry) throw new Error('缺少本方案自建招式列表或含旧组库')
   const ids = new Set(presetSkills.map(s => s.id))
-  return entry.customSkills.map(raw => {
-    if (!isSchemeRecord(raw) || raw.source !== 'custom' || raw.ownerGroupId || containsRetiredSkillData(raw)) {
-      throw new Error('自建招式定义无效 ' + String(raw?.id))
-    }
-    const skill = normalizePersonalSkill(raw, null, true)
+  return entry.customSkills.map((raw, index) => {
+    const skill = normalizeSchemeSkill(raw, index)
     if (ids.has(skill.id)) throw new Error('招式编号重复或与官方冲突 ' + skill.id)
     ids.add(skill.id)
     return skill

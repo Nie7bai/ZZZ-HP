@@ -90,6 +90,25 @@ assert.equal(JSON.stringify(converted).includes('LEFT'), false)
 assert.deepEqual(JSON.parse(history).original, file)
 assert.match(JSON.parse(history).rejected[0].reason, /角色 A .*1、3/)
 await assert.rejects(() => upgradeFile(packet(8,[conflict]), []), /没有可用方案.*乙.*1、3/)
+const badMultiplier = { ...ancient, id: 'c', name: '坏倍率', customSkills: [{
+  id: 'bad-skill', name: '损坏', agentId: 'A', source: 'custom', damageType: 'normal', multiplierMode: 'invalid', baseMult: 250,
+}] }
+for (const rows of [[badMultiplier,ancient], [ancient,badMultiplier]]) {
+  const mixed = packet(8, rows)
+  mixed.currentId = 's:/坏倍率'
+  const before = structuredClone(mixed)
+  const result = await upgradeFile(mixed, [])
+  assert.deepEqual(Object.keys(result.converted.schemes), ['s:/甲'])
+  assert.deepEqual(result.converted.schemes['s:/甲'], fresh)
+  assert.equal(result.converted.currentId, null)
+  const archive = JSON.parse(result.history)
+  assert.deepEqual(archive.original, before)
+  assert.deepEqual(archive.rejected[0].entry, before.schemes['s:/坏倍率'])
+  assert.match(archive.rejected[0].reason, /bad-skill.*倍率模式无效/)
+  assert.match(result.notices.join(' '), /坏倍率.*bad-skill.*倍率模式无效/)
+  assert.deepEqual(mixed, before)
+}
+await assert.rejects(upgradeFile(packet(8,[badMultiplier]), []), /没有可用方案.*坏倍率.*bad-skill.*倍率模式无效/)
 for (const source of ['importedPanel','affixDerivedPanel']) {
   const invalid = structuredClone(ancient)
   invalid.slotPanels.A[source] = {hp:2250}
@@ -104,17 +123,34 @@ assert.notEqual(businessContent(changed), businessContent(fresh))
 assert.equal(resolveDraftWriteMode(changed,fresh), 'body-only')
 assert.equal(resolveDraftWriteMode({...fresh, slots:[]}, fresh), 'slots-only')
 
+{
+  const opts = options()
+  const {factory, storage} = opts
+  await oldDB(factory, {rows:[badMultiplier]})
+  await seedCalculatorStorage(storage, {data:{store:{},draft:changed}})
+  const before = await raw(factory)
+  const original = await raw(factory,V8_DATABASE)
+  await assert.rejects(previewBrowserUpgrade(opts), /没有可用方案，原库保留.*bad-skill.*倍率模式无效/)
+  assert.deepEqual(await raw(factory), before)
+  assert.deepEqual(await raw(factory,V8_DATABASE), original)
+  storage.close()
+}
+
 for (const merge of [false, true]) {
   const opts = options()
   const {factory, storage} = opts
-  await oldDB(factory, { rows:[ancient,conflict] })
+  await oldDB(factory, { rows:[ancient,conflict,badMultiplier] })
   const original = await raw(factory,V8_DATABASE)
   if (merge) await seedCalculatorStorage(storage, { data: {store:{},draft:changed} })
   const preview = await previewBrowserUpgrade(opts)
   assert.equal(preview.merge, merge)
   assert.equal(preview.count, 1)
   assert.match(preview.notices.join(' '), /乙.*重复.*1、3/)
-  assert.equal(JSON.parse(preview.history).rejected[0].entry.slotPanels.A.importedPanel.atk, 2500)
+  assert.match(preview.notices.join(' '), /坏倍率.*bad-skill.*倍率模式无效/)
+  const {rejected} = JSON.parse(preview.history)
+  assert.equal(rejected.length, 2)
+  assert.equal(rejected[0].entry.slotPanels.A.importedPanel.atk, 2500)
+  assert.deepEqual(rejected[1].entry.customSkills, badMultiplier.customSkills)
   const before = await raw(factory)
   const add = IDBObjectStore.prototype.add
   try {
@@ -135,6 +171,7 @@ for (const merge of [false, true]) {
   const reopened = createCalculatorStorage({factory})
   assert.equal(await originalForDownload(8,reopened,factory), preview.backup)
   const snapshot = await reopened.readFullSnapshot()
+  assert.deepEqual(Object.values(snapshot.store.schemes).map(row=>row.name), ['甲'])
   const [entry] = Object.values(snapshot.store.schemes)
   assert.deepEqual(entry.teamSlots, fresh.teamSlots)
   assert.equal(snapshot.currentSchemeId, merge ? null : entry.id)

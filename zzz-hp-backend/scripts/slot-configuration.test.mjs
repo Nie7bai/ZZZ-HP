@@ -90,6 +90,33 @@ test('v8 损坏的引用说明、增益名称或效果编号只影响对应方�
   }
 })
 
+test('v8 自建招式损坏按方案拒收并指向招式，原件和其他方案保持可用', async () => {
+  const invalid = {toString:'invalid'}
+  const skill = { id:'bad-skill', name:'测试', agentId:'A', source:'custom', damageType:'normal', multiplierMode:'fixed', baseMult:10 }
+  const cases = [
+    [{multiplierMode:'invalid'}, /bad-skill.*倍率模式无效/],
+    [{baseMult:invalid}, /bad-skill.*固定倍率/],
+    [{id:invalid}, /第 1 条自建招式.*编号/],
+    [{skillTypes:invalid}, /bad-skill.*skillTypes/],
+    [{skillTypes:[invalid]}, /bad-skill.*skillTypes/],
+    ...['name','damageType','element','agentId','settlementMult'].map(field => [
+      {[field]:invalid}, new RegExp('bad-skill.*' + field),
+    ]),
+  ]
+  for (const [patch,reason] of cases) {
+    const bad = { ...v8('坏'), customSkills:[{...skill,...patch}] }
+    const good = { ...v8('好'), customSkills:[skill] }
+    const input = { type:'zzz-hp-schemes',version:8,schemes:{bad,good} }
+    const before = structuredClone(input)
+    const {pack,rejected} = await convertV8SchemePack(input)
+    assert.deepEqual(input, before)
+    assert.deepEqual(Object.keys(pack.schemes), ['good'])
+    assert.equal(pack.schemes.good.customSkills[0].baseMult, 10)
+    assert.deepEqual(rejected[0].entry, bad)
+    assert.match(rejected[0].reason, reason)
+  }
+})
+
 test('无法计算旧共用编号时升级整体停止，不把环境错误归咎于某条方案', async () => {
   const row = { ...v8('old'), origin:'preset', sharedPresetId:'scheme0' }
   const raw = { type:'zzz-hp-schemes', version:8, schemes:{ good:v8('good'), row } }
