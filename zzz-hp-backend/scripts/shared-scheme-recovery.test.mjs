@@ -45,8 +45,10 @@ function fakeDb(t, { failArchive = false, legacyBad = true, namedCollision = fal
   let pending, pendingArchive
   const trace = []
   const lookup = (rows, key) => [...rows.values()].filter((item) => !key || item.id === key)
-  const presetRows = (sql, [ids]) => [(sql.includes('calculator_skills') ? presetSkills : presetGroups)
-    .filter(row => ids.includes(row.id))]
+  const presetRows = (sql, [ids]) => {
+    assert.ok(ids.every(id => typeof id === 'string' && id.trim()), '只允许有效编号进入目录查询')
+    return [(sql.includes('calculator_skills') ? presetSkills : presetGroups).filter(row => ids.includes(row.id))]
+  }
   t.mock.method(pool, 'query', async (sql, params = []) => {
     if (/CREATE TABLE/.test(sql)) { assert.equal(pending, undefined); return [[]] }
     if (sql.includes('information_schema.tables')) return [[{ TABLE_NAME: 'calculator_shared_scheme_v9' }]]
@@ -129,6 +131,19 @@ test('现行库里损坏的单套流程不参与依赖收集，其他方案仍�
   assert.equal(quarantined.length,1)
   assert.match(quarantined[0].reason,/招式流程/)
   assert.deepEqual((await readSharedSchemeRecovery(quarantined[0].id)).entries[0].raw, broken)
+})
+
+test('待补增益引用损坏不进入目录查询，保留可下载的整份原件', async t => {
+  const { seed } = fakeDb(t, { legacyBad: false })
+  const invalid = { ...good('坏引用'), panelState:{extraGains:[{effects:[{
+    skillTargetsPendingReview:true, pendingCustomSkillRefs:[{skillId:[],skillSource:'custom'}],
+  }]}]} }
+  seed('badref', invalid, {})
+  assert.deepEqual((await listSharedSchemes()).map(row => row.name),['旧正常'])
+  const { quarantined } = await listAdminSharedSchemes()
+  assert.equal(quarantined.length,1)
+  assert.match(quarantined[0].reason,/待补证据无效/)
+  assert.deepEqual((await readSharedSchemeRecovery(quarantined[0].id)).entries[0].raw,invalid)
 })
 
 test('整份替换：旧正常区替换，新损坏拒绝且旧损坏可见可导出，公开列表仅返回 A/C', async (t) => {

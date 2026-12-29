@@ -1,5 +1,5 @@
 import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME, inspectLocalScheme, schemePackFormatError, schemeStructureIssue, legacySchemeStructureIssue } from '../shared/schemeValidation.js'
-import { convertV8SchemePack, upgradedPresetId } from '../shared/schemeV8Conversion.js'
+import { convertV8SchemePack, PresetIdConversionError, upgradedPresetId } from '../shared/schemeV8Conversion.js'
 import { convertV7SchemePack } from '../shared/schemeV7Conversion.js'
 import { readSchemePresets } from './schemePresets.js'
 import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
@@ -141,10 +141,8 @@ export function sharedSchemeId(folder, name) {
 }
 
 // 发布和下载共用同一个投影。依赖列仅保留空容器。
-function inspectSharedPayload(entry, presets) {
+function projectCheckedSharedPayload(entry, presets) {
   try {
-    const issue = schemeStructureIssue(entry)
-    if (issue) return { reason: issue }
     const report = inspectLocalScheme(structuredClone(entry), presets.definitions, { publish: true })
     const payload = prepareCurrentSkillTargetDocument(report.entry, '共用方案')
     return { payload, dependencies: {}, notices: report.notices,
@@ -158,17 +156,21 @@ async function inspectStoredSchemes(db, rows) {
   const originals = rows.map(row => {
     const payload = row.payload_json ?? row.payload
     const dependencies = row.dependencies_json ?? row.dependencies
-    return { row, raw: parseJson(payload, payload), originalDependencies: parseJson(dependencies, dependencies) }
+    const raw = parseJson(payload, payload)
+    const originalDependencies = parseJson(dependencies, dependencies)
+    const reason = storedSchemeIssue(row, raw, originalDependencies)
+    return { row, raw, originalDependencies, reason }
   })
-  const entries = originals.filter(s => !schemeStructureIssue(s.raw)).map(s => s.raw)
+  const entries = originals.filter(s => !s.reason).map(s => s.raw)
   const presets = await readSchemePresets(db, entries, entries)
-  return originals.map(original => ({ ...original, ...inspectStoredScheme(original, presets) }))
+  return originals.map(original => original.reason ? original :
+    { ...original, ...projectCheckedSharedPayload(original.raw, presets) })
 }
 
-function inspectStoredScheme({ row, raw, originalDependencies }, presets) {
-  if (row.format_version !== SCHEME_PACK_VERSION) return { reason: row.id + ' ' + INCOMPATIBLE_SCHEME }
-  if (!isDeepStrictEqual(originalDependencies ?? {}, {})) return { reason: '新版依赖列必须为空' }
-  return inspectSharedPayload(raw, presets)
+function storedSchemeIssue(row, raw, originalDependencies) {
+  if (row.format_version !== SCHEME_PACK_VERSION) return row.id + ' ' + INCOMPATIBLE_SCHEME
+  if (!isDeepStrictEqual(originalDependencies ?? {}, {})) return '新版依赖列必须为空'
+  return schemeStructureIssue(raw)
 }
 
 export async function preflightSharedSchemes(db) {
@@ -213,7 +215,9 @@ function projectSharedSchemeRows({ entries }, presets = { definitions: [] }) {
     if (Buffer.byteLength(JSON.stringify(original), 'utf8') > MAX_SCHEME_BYTES) {
       throw invalid(key + ' 单条方案超出发布大小上限')
     }
-    const { payload: entry, dependencies, reason } = inspectSharedPayload(original, presets)
+    const issue = schemeStructureIssue(original)
+    if (issue) throw invalid(key + ' ' + issue)
+    const { payload: entry, dependencies, reason } = projectCheckedSharedPayload(original, presets)
     if (!entry) throw invalid(key + ' ' + reason)
     const name = readString(entry.name, MAX_NAME_LENGTH)
     if (!name) throw invalid(key + ' 方案名为空')
@@ -442,6 +446,7 @@ async function planUpgrade(db, tables, version, locked) {
       assignments.push(assignment)
       rows.push({ ...row, id, payload })
     } catch (error) {
+      if (error instanceof PresetIdConversionError) throw error
       const reason = readString(error.message, 500) || '无法无损升级'
       const record = archivedScheme(prefix + row.id, row, {}, reason)
       archive.push(record)

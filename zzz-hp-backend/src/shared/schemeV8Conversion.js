@@ -3,6 +3,9 @@ import {
   chooseAvailableUpgradeFlow,
 } from './schemeValidation.js'
 
+// 运行环境暂时不能转换编号时，调用方必须停止整批升级，不能把合法原件列为坏记录。
+export class PresetIdConversionError extends DOMException {}
+
 // 旧发布编号由旧表生成。升级后仍可识别同一来源，是否复用另由方案内容比较决定。
 export async function upgradedPresetId(id, sourceVersion) {
   if (typeof id !== 'string' || !id.trim()) throw new Error('旧共用方案编号无效')
@@ -10,9 +13,14 @@ export async function upgradedPresetId(id, sourceVersion) {
   if (/^schv[78]-[a-zA-Z0-9_-]{1,52}$/.test(id)) return prefix + id
   // 服务端只提供 v7、v8 来源。更早的本机副本没有可对应的新发布记录。
   if (sourceVersion !== 7 && sourceVersion !== 8) return id
-  if (!globalThis.crypto?.subtle) throw new DOMException('旧共用方案编号需要在 HTTPS 或本机环境中升级', 'NotSupportedError')
+  if (!globalThis.crypto?.subtle) throw new PresetIdConversionError('旧共用方案编号需要在 HTTPS 或本机环境中升级', 'NotSupportedError')
   const bytes = new TextEncoder().encode('v' + sourceVersion + '/' + id)
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes)
+  let digest
+  try {
+    digest = await globalThis.crypto.subtle.digest('SHA-256', bytes)
+  } catch {
+    throw new PresetIdConversionError('旧共用方案编号转换失败，请稍后重试', 'OperationError')
+  }
   return prefix + Array.from(new Uint8Array(digest, 0, 16), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 

@@ -87,8 +87,10 @@ function upgradeFixture(t, version = 7) {
         if (db.fail === '招式') throw Error('模拟招式查询失败')
         db.skillReads ??= []
         db.skillReads.push({ ids:args[0], locked:sql.includes('FOR UPDATE') })
-        return [args[0].includes('origin') ? [{ id:'origin', name:'源', agent_id:'a', damage_type:'normal',
-          base_mult:250, multiplier_mode:'fixed', multiplier_correction_percent:100, is_polar_disorder:0 }] : []]
+        return [['origin','origin-other'].filter(id => args[0].includes(id)).map(id => ({
+          id, name:'源', agent_id:'a', damage_type:'normal',
+          base_mult:250, multiplier_mode:'fixed', multiplier_correction_percent:100, is_polar_disorder:0,
+        }))]
       }
       if (sql.includes('FROM calculator_shared_scheme_v' + version + '_recovery')) return [db.oldRecovery]
       if (sql.includes('FROM calculator_shared_scheme_v' + version + ' ')) return [source]
@@ -316,7 +318,9 @@ test('损坏单套流程先留档，健康共用方案合并读依赖，确认�
   const broken = { ...good, id:'damaged', payload:JSON.stringify({
     ...JSON.parse(good.payload), slots:[null], customSkills:[{id:'not-required'}],
   }) }
-  db.source.push(broken, { ...good, id:'scheme0', enabled:1 })
+  const other = JSON.parse(good.payload)
+  other.customSkills[0].clonedFromSkillId='origin-other'
+  db.source.push(broken, { ...good, id:'scheme0', enabled:1, payload:JSON.stringify(other) })
   const before = structuredClone(db.source)
   const {preview, revision} = await readOriginalSharedSchemes()
   assert.equal(preview.imported,2,JSON.stringify(preview))
@@ -327,9 +331,50 @@ test('损坏单套流程先留档，健康共用方案合并读依赖，确认�
   assert.ok(!db.skillReads[0].ids.includes('not-required'))
   await upgradeSharedSchemes(revision,8)
   assert.deepEqual(db.skillReads.map(r=>r.locked),[false,true,false])
+  for (const { ids } of db.skillReads) {
+    assert.ok(ids.includes('origin') && ids.includes('origin-other'))
+    assert.ok(!ids.includes('not-required'))
+  }
   assert.deepEqual(db.target.live.map(r=>r.id),['schv9-schv8-0123456789abcdef','schv9-576df98740598ac35564987432ebff0b'])
   assert.deepEqual(db.target.recovery.find(r=>r.source_key==='v8/damaged').raw,broken)
   assert.deepEqual(db.source,before)
+})
+
+test('v8 增益待补证据损坏只隔离本条，查询、加锁和回读只使用有效编号', async t => {
+  const db = oldV8Scheme(t, true)
+  const [good] = db.source
+  const invalid = { ...good, id:'brokenSkill', payload:JSON.stringify({
+    ...JSON.parse(good.payload),
+    panelState:{extraGains:[{effects:[{skillTargetsPendingReview:true, pendingCustomSkillRefs:[{skillId:[],skillSource:'custom'}]}]}]},
+  }) }
+  db.source.push(invalid)
+  const { preview, revision } = await readOriginalSharedSchemes()
+  assert.equal(preview.imported,1)
+  assert.match(preview.rejected[0].reason,/待补证据无效/)
+  await upgradeSharedSchemes(revision,8)
+  assert.ok(db.skillReads.every(read => read.ids.every(id => typeof id === 'string' && id.trim())))
+  assert.deepEqual(db.target.recovery.find(r => r.source_key === 'v8/brokenSkill').raw,invalid)
+})
+
+test('编号转换环境故障时整批停止，原件可取回，恢复后可重试', async t => {
+  const db = oldV8Scheme(t)
+  db.source.push({ ...db.source[0], id:'scheme0' })
+  const first = await readOriginalSharedSchemes()
+  assert.equal(first.preview.imported,2)
+  const digest = t.mock.method(globalThis.crypto.subtle, 'digest', async () => {
+    throw new Error('模拟底层故障')
+  })
+  const failed = await readOriginalSharedSchemes()
+  assert.equal(failed.revision,'')
+  assert.match(failed.preview.conflict,/预检失败/)
+  assert.doesNotMatch(failed.preview.conflict,/模拟底层故障/)
+  assert.deepEqual(failed.tables.calculator_shared_scheme_v8,db.source)
+  await assert.rejects(upgradeSharedSchemes(first.revision,8),{name:'OperationError'})
+  assert.equal(db.rollback,1)
+  assert.deepEqual(db.target,{live:[],recovery:[],backup:[]})
+  digest.mock.restore()
+  await upgradeSharedSchemes(first.revision,8)
+  assert.equal(db.target.live.length,2)
 })
 
 test('管理员改名后，按原名合并不能覆盖现存正文，整批不写入', async t=>{

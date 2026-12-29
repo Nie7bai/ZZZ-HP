@@ -535,7 +535,11 @@ export function collectCatalogSkillIds(schemes) {
         skillIds.add(id)
       }
     }
-    for (const id of gainTargetSkillIds(entry?.panelState?.extraGains, true)) skillIds.add(id)
+    // 待补证据可能来自损坏原件，目录查询只接收编号，原值仍交给 reviewGainTargets 校验。
+    for (const value of gainTargetSkillIds(entry?.panelState?.extraGains, true)) {
+      const id = skillReferenceId(value)
+      if (id) skillIds.add(id)
+    }
   }
   return skillIds
 }
