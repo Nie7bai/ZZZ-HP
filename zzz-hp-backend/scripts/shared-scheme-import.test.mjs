@@ -116,6 +116,11 @@ function spyOnImportTransaction(t, { failOnInsert = 0 } = {}) {
     async beginTransaction() { calls.push('begin') },
     async query(sql, params) {
       if (/^SELECT .* FROM calculator_(skills|skill_groups) WHERE id IN/.test(sql)) return [[]]
+      if (/FROM calculator_shared_scheme_v9 WHERE name IN/.test(sql)) {
+        assert.match(sql,/FOR UPDATE/)
+        assert.deepEqual([...params[0]].sort(),['乙','甲'])
+        return [[]]
+      }
       if (/\bFROM calculator_shared_scheme_v9 FOR UPDATE\s*$/.test(sql)) {
         calls.push('lock old schemes')
         return [[{ id: 'old',format_version:9, name: 'old', payload_json: '{"customSkills":[],"id":"old","name":"old","slots":[],"teamSlots":[],"panelState":{},"savedAt":1}' }]]

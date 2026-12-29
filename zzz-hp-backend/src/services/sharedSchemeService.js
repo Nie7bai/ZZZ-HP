@@ -385,7 +385,8 @@ async function planUpgrade(db, tables, version, locked) {
   for (const row of originals) {
     const raw = parseJson(row.payload, null)
     const dependencies = parseJson(row.dependencies, row.dependencies == null ? {} : null)
-    const presets = await readSchemePresets(db, [dependencies], [raw], { lock: locked })
+    // v8 的跟随副本和源编号在方案正文中，v7 才从独立依赖列读取。
+    const presets = await readSchemePresets(db, [version === 8 ? raw : dependencies], [raw], { lock: locked })
     try {
       if (row.format_version !== version || !raw || !dependencies || typeof dependencies !== 'object' || Array.isArray(dependencies)) {
         throw invalid('v' + version + ' 原件格式错误')
@@ -440,7 +441,17 @@ export async function readOriginalSharedSchemes(requestedVersion) {
   }
   const tables = await readOriginalTables(pool)
   const sourceVersion = requestedVersion ?? (tables[V8_TABLE]?.length ? 8 : 7)
-  const { preview, revision } = await planUpgrade(pool, tables, sourceVersion, false)
+  upgradeSource(sourceVersion)
+  let plan
+  try {
+    plan = await planUpgrade(pool, tables, sourceVersion, false)
+  } catch {
+    // 原表已经完整读出。预检不可用时仍可下载原件，确认入口必须关闭。
+    const conflict = '升级预检失败，可下载原件或切换来源。请检查方案库和招式库后重新预览。'
+    const preview = { imported: 0, recoveryCount: 0, rejected: [], unassigned: [], assignments: [], notices: [], conflict }
+    return { type: 'zzz-hp-scheme-recovery', tables, sourceVersion, revision: '', preview, archived: false, reason: conflict }
+  }
+  const { preview, revision } = plan
   return { type: 'zzz-hp-scheme-recovery', tables, sourceVersion, revision, preview, archived: false,
     reason: '请选择一个来源升级到空库。旧版恢复资料和无法转换的记录只留档，不会发布。' }
 }
@@ -485,6 +496,32 @@ export async function upgradeSharedSchemes(revision, sourceVersion) {
   })
 }
 
+// 对应 planUpgrade 的两类来源编号，旧表标准编号和非标准旧编号的 32 位摘要。
+const upgradedSchemeIdPattern = new RegExp('^schv' + SCHEME_PACK_VERSION + '-(?:schv[78]-|[0-9a-f]{32}$)')
+
+// 升级记录的编号与原版关联，不一定能从目录和名称推导。合并前先锁定同名候选，
+// 只有唯一对应时才更新这行，让原开关和本机共用副本的引用继续有效。
+async function matchSharedMergeTargets(conn, rows) {
+  const names = [...new Set(rows.map(row => row.name))].sort()
+  const [stored] = await conn.query(
+    `SELECT id, folder, name FROM ${TABLE} WHERE name IN (?) ORDER BY id FOR UPDATE`, [names],
+  )
+  const byPath = row => JSON.stringify([normalizeFolder(row.folder), readString(row.name)])
+  const incoming = Map.groupBy(rows, byPath)
+  for (const [path, matches] of Map.groupBy(stored, byPath)) {
+    const candidates = incoming.get(path)
+    if (!candidates) continue
+    const first = candidates[0]
+    // 普通导入允许同一包内的同名项，仍沿用目录、名称和顺序后缀。
+    if (!matches.some(row => upgradedSchemeIdPattern.test(row.id))) continue
+    if (matches.length !== 1 || candidates.length !== 1) {
+      throw invalid(first.folder + '/' + first.name + ' 存在同名方案，无法确定升级记录，请核对后再合并')
+    }
+    first.id = matches[0].id
+  }
+  if (new Set(rows.map(row => row.id)).size !== rows.length) throw invalid('同名合并目标冲突，请核对方案目录和名称')
+}
+
 export async function importSharedSchemes(pack, options = {}) {
   const mode = options.mode === 'replace' ? 'replace' : 'merge'
   const checked = checkSharedSchemePack(pack)
@@ -494,7 +531,7 @@ export async function importSharedSchemes(pack, options = {}) {
   return runSharedSchemeWrite(async conn => {
     const presets = await readSchemePresets(conn, Object.values(pack.schemes), pack.schemes, { lock: true })
     const { rows, skipped, quarantined } = projectSharedSchemeRows(checked, presets)
-    // 合并只锁定本次会覆盖的旧行，替换则检查整库。
+    if (mode === 'merge') await matchSharedMergeTargets(conn, rows)
     const ids = rows.map((row) => row.id).sort()
     await protectStoredSchemes(conn, mode === 'merge' ? ids : null)
     if (mode === 'replace') await conn.query(`DELETE FROM ${TABLE}`)

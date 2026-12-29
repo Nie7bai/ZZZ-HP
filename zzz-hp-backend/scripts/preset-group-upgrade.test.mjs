@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import pool from '../src/config/db.js'
 import { upsertSkillGroup, deleteSkillGroup } from '../src/services/skillGroupService.js'
-import { readOriginalSharedSchemes, upgradeSharedSchemes, listSharedSchemes } from '../src/services/sharedSchemeService.js'
+import { readOriginalSharedSchemes, upgradeSharedSchemes, listSharedSchemes, importSharedSchemes } from '../src/services/sharedSchemeService.js'
 
 const first = { skillId: 'a', count: 1, order: 0, includeInFlow: true }
 const group = { name: '预设', agentId: 'a', members: [first] }
@@ -83,11 +83,23 @@ function upgradeFixture(t, version = 7) {
       return [[]]
     }
     if (sql.startsWith('SELECT')) {
+      if (sql.includes('FROM calculator_skills')) {
+        if (db.fail === '招式') throw Error('模拟招式查询失败')
+        db.skillReads ??= []
+        db.skillReads.push({ ids:args[0], locked:sql.includes('FOR UPDATE') })
+        return [args[0].includes('origin') ? [{ id:'origin', name:'源', agent_id:'a', damage_type:'normal',
+          base_mult:250, multiplier_mode:'fixed', multiplier_correction_percent:100, is_polar_disorder:0 }] : []]
+      }
       if (sql.includes('FROM calculator_shared_scheme_v' + version + '_recovery')) return [db.oldRecovery]
       if (sql.includes('FROM calculator_shared_scheme_v' + version + ' ')) return [source]
       if (sql.includes('FROM calculator_shared_scheme_v9_upgrade_backup')) return [target.backup]
       if (sql.includes('FROM calculator_shared_scheme_v9_recovery')) return [target.recovery]
       if (sql.includes('FROM calculator_shared_scheme_v9')) {
+        if (sql.includes('WHERE name IN')) {
+          assert.match(sql,/FOR UPDATE/)
+          return [target.live.filter(row=>args[0].includes(row.name))]
+        }
+        if (sql.includes('WHERE id IN')) return [target.live.filter(row=>args.includes(row.id))]
         return [target.live.filter(row => !sql.includes('AND enabled = 1') || row.enabled)]
       }
       return [[]]
@@ -103,7 +115,13 @@ function upgradeFixture(t, version = 7) {
     } else {
       if (db.fail === '第二条' && staged.live.length === 1) throw Error('第二条失败')
       const [id, name, folder, description, payload, dependencies, sort_order, enabled, format_version] = args
-      staged.live.push({ id, name, folder, description, payload, dependencies, sort_order, enabled, format_version })
+      const old = staged.live.find(row=>row.id===id)
+      if (sql.includes('ON DUPLICATE KEY UPDATE')) {
+        assert.doesNotMatch(sql.split('ON DUPLICATE KEY UPDATE')[1], /enabled/)
+        const changes = { id, name, folder, description, payload, dependencies, sort_order }
+        if (old) Object.assign(old,changes)
+        else staged.live.push({...changes,enabled:1,format_version:9})
+      } else staged.live.push({ id, name, folder, description, payload, dependencies, sort_order, enabled, format_version })
     }
     return [[]]
   }
@@ -255,4 +273,85 @@ test('v8 共用升级按槽转换、保留开关与排序，重复角色留档�
   const fixed=await readOriginalSharedSchemes()
   assert.equal(fixed.sourceVersion,8)
   assert.deepEqual(fixed.tables.calculator_shared_scheme_v8,original)
+})
+
+function oldV8Scheme(t, follow = false) {
+  const db = upgradeFixture(t, 8)
+  db.source.splice(1)
+  const row = db.source[0]
+  const payload = JSON.parse(row.payload)
+  payload.customSkills = []
+  if (follow) {
+    payload.customSkills.push({ id:'copy', name:'跟随', agentId:'a', source:'custom', damageType:'normal',
+      multiplierMode:'fixed', baseMult:10, creationSource:'clone', clonedFromSkillId:'origin', cloneRelationMode:'follow' })
+    payload.slots[0].flow.push({id:'first',ownerAgentId:'a',skillSource:'custom',skillId:'copy',count:1})
+  }
+  Object.assign(row, { id:'schv8-0123456789abcdef', format_version:8, dependencies:'{}',payload:JSON.stringify(payload) })
+  return db
+}
+
+test('v8 只引用自建跟随副本也会按正文查询并锁定官方源，升级后能读回', async t => {
+  const db = oldV8Scheme(t, true)
+  db.source[0].enabled=1
+  const {preview,revision}=await readOriginalSharedSchemes()
+  assert.equal(preview.imported,1,JSON.stringify(preview.rejected))
+  assert.ok(db.skillReads.some(read=>read.ids.includes('origin')))
+  await upgradeSharedSchemes(revision,8)
+  assert.ok(db.skillReads.some(read=>read.ids.includes('origin')&&read.locked))
+  const [item]=await listSharedSchemes()
+  assert.equal(item.payload.customSkills[0].clonedFromSkillId,'origin')
+  assert.equal(item.payload.slots[0].flow[0].skillId,'copy')
+})
+
+test('升级查招式失败仍可取回原件和切换版本，不得确认或泄露内部错误', async t => {
+  const db=oldV8Scheme(t,true)
+  const first=await readOriginalSharedSchemes()
+  db.fail='招式'
+  const failed=await readOriginalSharedSchemes()
+  assert.equal(failed.revision,'')
+  assert.match(failed.preview.conflict,/预检失败/)
+  assert.doesNotMatch(failed.preview.conflict,/模拟招式查询失败/)
+  assert.deepEqual(failed.tables.calculator_shared_scheme_v8,db.source)
+  assert.equal((await readOriginalSharedSchemes(7)).sourceVersion,7)
+  await assert.rejects(upgradeSharedSchemes(failed.revision,8),/预览/)
+  await assert.rejects(upgradeSharedSchemes(first.revision,8),/模拟招式查询失败/)
+  assert.deepEqual(db.target,{live:[],recovery:[],backup:[]})
+})
+
+test('合并命中同目录同名的升级记录，保留原编号和停用状态，重名冲突整批拒绝',async t=>{
+  const db=oldV8Scheme(t)
+  const {revision}=await readOriginalSharedSchemes()
+  await upgradeSharedSchemes(revision,8)
+  const [upgraded]=db.target.live
+  assert.equal(upgraded.enabled,0)
+  const same={...JSON.parse(upgraded.payload),folder:'旧/',name:upgraded.name,description:'已更新'}
+  const pack={type:'zzz-hp-schemes',version:9,schemes:{same}}
+  await importSharedSchemes(pack,{mode:'merge'})
+  assert.equal(db.target.live.length,1)
+  assert.equal(db.target.live[0].description,'已更新')
+  assert.equal(db.target.live[0].enabled,0)
+  assert.equal(db.target.live[0].id,upgraded.id)
+  assert.deepEqual(await listSharedSchemes(),[])
+  const elsewhere={...same,folder:'/其他'}
+  await importSharedSchemes({...pack,schemes:{elsewhere}})
+  assert.equal(db.target.live.length,2)
+  await assert.rejects(importSharedSchemes({...pack,schemes:{same,duplicate:same}}),/同名/)
+  db.target.live.push({...upgraded,id:'schv9-schv8-another'})
+  const before=structuredClone(db.target)
+  await assert.rejects(importSharedSchemes({...pack,schemes:{elsewhere,same}}),/同名/)
+  assert.deepEqual(db.target,before)
+})
+
+test('旧表非标准编号升级后也能按目录和名称合并且保持停用', async t => {
+  const db=upgradeFixture(t)
+  db.source.splice(1)
+  const {revision}=await readOriginalSharedSchemes(7)
+  await upgradeSharedSchemes(revision,7)
+  const [row]=db.target.live
+  const incoming={...JSON.parse(row.payload),name:row.name,folder:row.folder,description:'新版'}
+  const result=await importSharedSchemes({type:'zzz-hp-schemes',version:9,schemes:{incoming}})
+  assert.deepEqual(result.ids,[row.id])
+  assert.equal(db.target.live.length,1)
+  assert.equal(db.target.live[0].enabled,0)
+  assert.equal(db.target.live[0].description,'新版')
 })
