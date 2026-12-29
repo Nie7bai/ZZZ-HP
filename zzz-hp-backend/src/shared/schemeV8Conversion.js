@@ -37,13 +37,18 @@ function convertEntry(raw, notices) {
   const levels = sourceTable(entry.panelState.skillTalentLevelsByAgent, '技能等级')
   const unmatched = new Set([...Object.keys(panels), ...Object.keys(legacy), ...Object.keys(levels)])
   const legacyKind = entry.panelCalcMode === 'affix' ? 'affixDerived' : 'imported'
-  for (const slot of entry.teamSlots) {
+  for (const [index, slot] of entry.teamSlots.entries()) {
     if ('panelSources' in slot || 'skillTalentLevels' in slot) throw new Error('混用新旧槽位配置')
     const id = slot.agentId
     if (!id) continue
     unmatched.delete(id)
     const sources = Object.hasOwn(panels, id) ? panels[id] : { active: legacyKind }
-    if (Object.hasOwn(legacy, id)) mergeLegacyField(sources, legacyKind + 'Panel', legacy[id])
+    if (Object.hasOwn(legacy, id)) {
+      if (!['panel', 'affix', 'optimal'].includes(entry.panelCalcMode)) {
+        throw new Error('槽位 ' + (index + 1) + ' 旧面板来源无效，请核对原件')
+      }
+      mergeLegacyField(sources, legacyKind + 'Panel', legacy[id])
+    }
     for (const key of ['affixCounts', 'affixDriveDiscMainStats']) {
       mergeLegacyField(sources, key, slot[key])
       delete slot[key]

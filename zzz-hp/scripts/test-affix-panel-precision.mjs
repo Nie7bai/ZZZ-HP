@@ -11,6 +11,7 @@ import {
   restoreAffixPanelPrecision, roundPanelValue,
 } from '../src/utils/affixPanelCalc.ts'
 import { roundCalc } from '../src/utils/calcNumberFormat.ts'
+import { restoreSlotConfiguration } from '../src/utils/restoreSlotConfiguration.ts'
 
 // 挽昼、蜃炎梦火、星之碑 + 呼啸沙龙。复现 36 档重建结果 2873.384 被错误拦截。
 const basePanel = { ...createEmptyAgentBasePanel(), def: 441, critRate: 33.8, critDmg: 50, anomalyControl: 78 }
@@ -56,9 +57,29 @@ assert.deepEqual(restored, computed)
 assert.equal(roundedPanel.def, 2873.38, '只恢复副本，原记录不变')
 const inconsistent = { ...roundedPanel, critDmg: computed.critDmg + 0.0001 }
 assert.equal(restoreAffixPanelPrecision(inputs, inconsistent), inconsistent, '另一项不符时不修正任何字段')
+{
+  const sources = { active:'affixDerived', affixDerivedPanel:inconsistent, ...inputs.overrideAffix }
+  const notices = restoreSlotConfiguration([{ ...slot, panelSources:sources }], inputs)
+  assert.match(notices.join(),/槽位 1.*不一致.*保留原值.*核对/)
+  assert.equal(sources.affixDerivedPanel.critDmg,inconsistent.critDmg)
+}
 assert.equal(restoreAffixPanelPrecision({ ...inputs, wengines: [] }, roundedPanel), roundedPanel)
 assert.equal(restoreAffixPanelPrecision({ ...inputs, driveDiscs: [] }, roundedPanel), roundedPanel)
 assert.equal(restoreAffixPanelPrecision({ ...inputs, overrideAffix: undefined }, roundedPanel), roundedPanel)
+for (const missing of ['none','driveDiscs','wengines','agents','counts']) {
+  const catalog = { ...inputs }
+  const sources = { active:'affixDerived', affixDerivedPanel:roundedPanel, ...inputs.overrideAffix }
+  if (missing === 'counts') sources.affixCounts = {critRate:25}
+  else if (missing !== 'none') catalog[missing] = []
+  const notices = restoreSlotConfiguration([{ ...slot, panelSources:sources }], catalog)
+  if (missing === 'none') {
+    assert.deepEqual(notices,[])
+    assert.equal(sources.affixDerivedPanel.def,computed.def)
+  } else {
+    assert.match(notices.join(),/槽位 1.*沿用原值.*未重算/)
+    assert.equal(sources.affixDerivedPanel.def,roundedPanel.def)
+  }
+}
 const partial = { ...inputs.overrideAffix, affixDriveDiscMainStats: { ...mains, slot5MainStat: '' } }
 assert.equal(restoreAffixPanelPrecision({ ...inputs, overrideAffix: partial }, { ...roundedPanel, dmgBonus: 10 }).def, computed.def)
 assert.equal(restoreAffixPanelPrecision({ ...inputs, overrideAffix: partial }, roundedPanel), roundedPanel, '空位不能补出面板里的增伤')

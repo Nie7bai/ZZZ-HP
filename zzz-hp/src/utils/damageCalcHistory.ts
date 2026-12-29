@@ -27,6 +27,7 @@ import {
   type ExpectedStorageVersions,
 } from '@/utils/calculatorStorage'
 import { schemeQuarantineReason, schemeQuarantineReasonLabel } from '@/utils/schemeQuarantine'
+import { serializeOriginalArchive } from '@/utils/calculatorStorageMigration'
 import { buildSharedSchemePack, type SharedSchemePackInput } from '@/utils/sharedSchemePack'
 import { SCHEME_PACK_VERSION, SCHEME_STORE_VERSION } from '@/types/damageCalcHistory'
 import type { AffixCounts, PanelStats } from '@/types/calculatorPanel'
@@ -722,12 +723,12 @@ export async function exportQuarantinedScheme(
 ): Promise<string | null> {
   const record = await storage.readQuarantineRecord(id)
   if (!record) return null
-  return JSON.stringify({
+  return serializeOriginalArchive({
     type: 'zzz-hp-scheme-recovery',
     version: 1,
     exportedAt: Date.now(),
     entries: [record],
-  }, null, 2)
+  })
 }
 
 export interface SchemeImportPreview {

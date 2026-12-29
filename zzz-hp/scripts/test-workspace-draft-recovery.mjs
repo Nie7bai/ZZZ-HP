@@ -1,3 +1,7 @@
+import { createEmptyExternalPanel, createEmptyAffixCounts, createEmptyAffixDriveDiscMainStats } from '../src/types/calculatorPanel.ts'
+import { computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
+import { testAgent, testSlot } from './_effectPipelineHarness.mjs'
+import { convertV8SchemePack } from '@shared/schemeV8Conversion.js'
 // 走真实页面 setup、方案事务与草稿分区。面板只提供快照并注入一次恢复中断。
 import assert from 'node:assert/strict'
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
@@ -85,7 +89,7 @@ async function verify(label, fault, test, options = {}) {
       'envBuffPhaseId', 'envBuffFrontierId', 'envBuffNodeId', 'comparisonSession',
       'historySectionRef', 'extraGains', 'schemeSlots', 'slotPanels', 'applyUnifiedImport',
       'teamSlots', 'clearSlot', 'envSchemeNotice', 'envBuffFilterHint', 'battleContext', 'restoreCommittedSchemePack',
-      'activeSlot', 'resolveImportPreview', 'configurationCalculationRuntime',
+      'activeSlot', 'resolveImportPreview', 'configurationCalculationRuntime', 'setSlotPanelActiveSource', 'activeSlotPanels', 'flowSwitchNotice',
     ] })
     const vm = page.vm
     vm.panelCalcSectionRef = {
@@ -701,7 +705,7 @@ await verify('R7 旧面板缺少新属性时按页面恢复值比较，改回原
 }, { schemes: ({entry}) => ({A: {
   ...entry,
   panelState: { ...entry.panelState, extraMods: {}, affixCounts: {} },
-  teamSlots: [{agentId:'a',panelSources:{active:'affixDerived',affixDerivedPanel:{atk:2400}}}],
+  teamSlots: [{agentId:'a',panelSources:{active:'affixDerived',affixDerivedPanel: { ...createEmptyExternalPanel(), atk:2400}}}],
 }}) })
 
 for (const [label, change] of Object.entries({
@@ -856,7 +860,7 @@ await verify('N4 重开时已知草稿版本落后，卡片覆盖也核对原版
 await verify('N6 含数字和同值字符串编号的队伍不能替换本机方案', 'healthy', async ({vm, original}) => {
   const { SCHEME_PACK_VERSION } = await import('@shared/schemeValidation.js')
   const row = { ...original.scheme, id:'s:/B', name:'B', activeSlot:1,
-    teamSlots:[{agentId:'1001',panelSources:{active:'imported',importedPanel:{atk:2411}}}, {agentId:1001}] }
+    teamSlots:[{agentId:'1001',panelSources:{active:'imported',importedPanel: { ...createEmptyExternalPanel(), atk:2411}}}, {agentId:1001}] }
   const json = JSON.stringify({ type:'zzz-hp-schemes', version:SCHEME_PACK_VERSION, dirs:{}, exportedAt:1,
     schemes:{[row.id]:row}, loadedSchemeId:row.id })
   const preview = await vm.previewImport(json, 'replace')
@@ -926,6 +930,35 @@ await verify('N10 来源无法应用后只改流程，重开不猜测原方案�
 
 const {defaultAgentBuffDocs} = await import('@/data/calculatorBuffDefaults')
 const pair = defaultAgentBuffDocs.slice(0,2)
+{
+  const agents = [testAgent('a')]
+  const wengines = [{id:'w',name:'新音擎',rarity:'A',baseAtk:500,refinementBuffs:[]}]
+  const slot = testSlot('a')
+  const affix = { affixCounts:{...createEmptyAffixCounts(),atkFlat:8}, affixDriveDiscMainStats:createEmptyAffixDriveDiscMainStats() }
+  const oldPanel = computeExternalPanelFromTeamSlot({slot, agents, wengines, driveDiscs:[], overrideAffix:affix})
+  assert.equal(oldPanel.atk,2468)
+  await verify('v8 直录换音擎后重开，直接切回词条与预览一致，保留原件', '', async ({vm,id}) => {
+    assert.equal(vm.activeSlotPanels.a.atk,2500)
+    assert.match(vm.flowSwitchNotice,/槽位 1.*词条.*重算/)
+    vm.setSlotPanelActiveSource(0,'affixDerived')
+    await nextTick()
+    assert.equal(vm.activeSlotPanels.a.atk,2968)
+    assert.equal(vm.teamSlots[0].panelSources.importedPanel.atk,2500)
+    await vm.persistWorkingDraftNow()
+    storage.close()
+    await vm.restoreWorkingState()
+    assert.equal(vm.activeSlotPanels.a.atk,2968)
+    assert.equal((await storage.readScheme(id)).entry.teamSlots[0].panelSources.affixDerivedPanel.atk,2468)
+  }, {
+    beforeMount(store) { store.agents = agents; store.wengines = wengines },
+    schemes:({entry})=>{
+      const A = { ...entry, id:'A', customSkills:[], teamSlots:[{...slot,wengineId:'w'}],
+        slotPanels:{a:{active:'imported',importedPanel:{...createEmptyExternalPanel(),atk:2500},
+          ...affix,affixDerivedPanel:oldPanel}} }
+      return convertV8SchemePack({type:'zzz-hp-schemes',version:8,schemes:{A}}).pack.schemes
+    },
+  })
+}
 await verify('N11 切换受益角色再切回，不补写未勾选的环境增益', '', async ({vm,seed}) => {
   vm.currentDefenseSeasons = [withRoom]
   assert.ok((await vm.loadHistoryEntry(seed.created[1].entry.id)).ok)
@@ -1147,7 +1180,7 @@ for (const action of ['改影画','移除角色','重新导入面板']) {
     assert.equal(basic(1), 7)
     if (action === '移除角色') vm.clearSlot(0)
     else if (action === '改影画') vm.teamSlots[0].rank = 3
-    else vm.applyUnifiedImport({...vm.captureWorkingDraft().teamSlots[0], rank:3, targetSlot:0, panelSources:{active:'imported', importedPanel:{atk:2400}}, skillTalentLevels:{...createDefaultSkillTalentLevels(3), basic:9}})
+    else vm.applyUnifiedImport({...vm.captureWorkingDraft().teamSlots[0], rank:3, targetSlot:0, panelSources:{active:'imported', importedPanel: { ...createEmptyExternalPanel(), atk:2400}}, skillTalentLevels:{...createDefaultSkillTalentLevels(3), basic:9}})
     await nextTick()
     assert.equal(basic(1), 7)
     if (action !== '移除角色') assert.equal(basic(0), action === '改影画' ? createDefaultSkillTalentLevels(3).basic : 9)
@@ -1476,7 +1509,7 @@ await verify('槽位保留最新配置，离队者到另一槽取该槽的值，
   schemes: ({entry})=>{
     const A = twoAgents(entry,1)
     A.teamSlots.forEach((slot,i)=>{slot.panelSources={
-      active:'imported',importedPanel:{atk:2500},affixCounts:{critRate:i===0?8:4},
+      active:'imported',importedPanel: { ...createEmptyExternalPanel(), atk:2500},affixCounts:{critRate:i===0?8:4},
     }})
     return {A}
   },
@@ -1599,11 +1632,12 @@ for (const target of ['team', 'self']) {
     const current = () => target === 'self' ? selection().bySlot[0] : selection().team
     assert.equal(current()?.enabledIds[id], undefined)
     const teamSlots = vm.teamSlots.map((slot, index) => index === 1 ? { ...slot, agentId: roles[1].id } : slot)
-    const preview = vm.resolveImportPreview({ teamSlots, slotIndex: 1, externalPanel: { atk: 2000 },
+    const importedPanel = { ...createEmptyExternalPanel(), atk: 2000, dmgBonus: 10 }
+    const preview = vm.resolveImportPreview({ teamSlots, slotIndex: 1, externalPanel: importedPanel,
       skillTalentLevels: createDefaultSkillTalentLevels(), driveDiscMainStats: {} })
     assert.deepEqual(selection(), before, '试选队友不能提前修改场地选择')
     vm.activeSlot = 1
-    vm.applyUnifiedImport({ ...teamSlots[1], targetSlot: 1, panelSources: { active:'imported', importedPanel:{ atk: 2000 }, importedConvertBaked:{} },
+    vm.applyUnifiedImport({ ...teamSlots[1], targetSlot: 1, panelSources: { active:'imported', importedPanel, importedConvertBaked:{} },
       skillTalentLevels: createDefaultSkillTalentLevels() })
     await nextTick()
     assert.equal(current().enabledIds[id], true)

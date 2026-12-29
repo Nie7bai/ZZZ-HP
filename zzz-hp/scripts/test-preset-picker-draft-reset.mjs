@@ -20,7 +20,7 @@ const original = {
   skillTalentLevels:{...createDefaultSkillTalentLevels(3),basic:9},
   panelSources: { active:'imported', importedPanel:fillPanelStatsDefaults({atk:2500,critRate:60}),
     importedConvertBaked:{critRate:12}, affixCounts:{...createEmptyAffixCounts(), critRate:8},
-    affixDerivedPanel:{atk:2300}, provenance:{importedAt:10,affixDerivedAt:20} },
+    affixDerivedPanel:fillPanelStatsDefaults({atk:2300}), provenance:{importedAt:10,affixDerivedAt:20} },
 }
 const ocr = text => recognizeFromOcrApiOutput(text, catalogs)
 for (const raw of ['', {}, 'AGENT INFO\nLV.60']) {

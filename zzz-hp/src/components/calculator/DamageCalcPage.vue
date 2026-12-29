@@ -1943,7 +1943,7 @@ async function prepareWorkspaceState<T extends WorkspaceInput>(input: T, generat
   if (disposing) throw new Error('已离开计算页，取消加载')
   const { slots, ...entry } = input
   const team = cloneTeamSlots(entry.teamSlots)
-  restoreSlotConfiguration(team, { agents: agents.value, wengines: wengines.value, driveDiscs: driveDiscs.value })
+  const panelNotices = restoreSlotConfiguration(team, { agents: agents.value, wengines: wengines.value, driveDiscs: driveDiscs.value })
   const selection = cloneDraftAsPlainJson(input.multiSlotBuffSelection ?? createEmptyMultiSlotBuffSelection())
   pruneRecipients(selection.team, team)
   compactEnvironmentSelections(selection)
@@ -1974,7 +1974,7 @@ async function prepareWorkspaceState<T extends WorkspaceInput>(input: T, generat
     multiSlotBuffSelection: selection,
     ...filter,
   }
-  return { entry: prepared, discardedCount, restoredChecks, notice: [inspected.reason, ...inspected.notices].filter(Boolean).join('；') }
+  return { entry: prepared, discardedCount, restoredChecks, notice: [inspected.reason, ...inspected.notices, ...panelNotices].filter(Boolean).join('；') }
 }
 type PreparedWorkspace = Awaited<ReturnType<typeof prepareWorkspaceState>>
 

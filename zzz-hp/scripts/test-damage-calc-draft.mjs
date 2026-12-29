@@ -1,3 +1,4 @@
+import { createEmptyExternalPanel } from '../src/types/calculatorPanel.ts'
 import { fixtureSlot, withFixtureCatalog } from './_seedCalculatorStorage.mjs'
 /**
  * 伤害计算页状态存储：工作草稿的三态落盘 + 恢复兜底（源码守卫）
@@ -80,7 +81,7 @@ console.log('[0] 新版拒收旧转模指定值，保留开关、层数、额外
   const selection = { enabledIds: { e: false }, stacksByEffectId: { s: 3 } }
   const override = { disabledEffectIds: ['d'], stacksByEffectId: { s: 0 } }
   const original = draftBase({
-    teamSlots: [{ agentId:'a', panelSources:{active:'imported', importedPanel:{ atk: 1234 }} }],
+    teamSlots: [{ agentId:'a', panelSources:{active:'imported', importedPanel: { ...createEmptyExternalPanel(), atk: 1234 }} }],
     multiSlotBuffSelection: { team: selection, bySlot: { 0: selection } },
     preparation: [[{ id: 'p', skillId: 'fixture-skill', skillSource: 'preset' }]], slots: [{ flow: [{ id: 'f', count: 1, skillId: 'fixture-skill', skillSource: 'preset',
       buffOverrides: override, editorGroupId: 'g' }, { id: 'g', count: 1, skillId: 'fixture-skill', skillSource: 'preset',

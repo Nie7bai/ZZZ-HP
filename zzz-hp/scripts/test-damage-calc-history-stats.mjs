@@ -1,3 +1,4 @@
+import { createEmptyExternalPanel } from '../src/types/calculatorPanel.ts'
 /**
  * 运行时验证：方案库角色数与事件数统计
  *
@@ -154,7 +155,7 @@ check(
     name: 'impact-panel',
     savedAt: 3,
     teamSlots: [{ agentId: 'alice', panelSources: {
-      active:'imported', importedPanel:{hp:12000, atk:3000, impact:170},
+      active:'imported', importedPanel: { ...createEmptyExternalPanel(), hp:12000, atk:3000, impact:170},
     } }],
     slots: [],
   }))?.teamSlots[0]?.panelSources?.importedPanel?.impact,

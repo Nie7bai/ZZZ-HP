@@ -240,7 +240,9 @@ test('v8 共用升级按槽转换、保留开关与排序，重复角色留档�
     const payload = JSON.parse(row.payload)
     payload.customSkills = []
     payload.teamSlots = [{agentId:'a'}, {}, {agentId:index ? 'b' : 'a'}]
-    payload.slotPanels = { a:{active:'imported',importedPanel:{atk:2500}} }
+    payload.slotPanels = { a:{active:'imported',importedPanel:{
+      atk:2500, hp:10000, def:0, critRate:0, critDmg:0, pen:0, penRate:0, dmgBonus:0, mastery:0,
+    }} }
     payload.panelState.skillTalentLevelsByAgent = { b:{ basic:4 } }
     if (index) row.id = 'schv8-0123456789abcdef'
     row.format_version=8

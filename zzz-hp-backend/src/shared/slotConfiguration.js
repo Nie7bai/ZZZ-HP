@@ -11,6 +11,29 @@ const mainStats = {
 const record = value => value != null && typeof value === 'object' && !Array.isArray(value)
 const nullableStats = new Set(['impact', 'anomalyControl', 'energyRegen'])
 
+// 表单与存档共用录入字段。冲击、异常掌控和能量回复在历史面板中允许未知。
+export const externalPanelFields = /** @type {const} */ ([
+  { key: 'hp', label: '生命值' },
+  { key: 'atk', label: '攻击力' },
+  { key: 'def', label: '防御力' },
+  { key: 'critRate', label: '暴击率%' },
+  { key: 'critDmg', label: '爆伤%' },
+  { key: 'dmgBonus', label: '增伤%' },
+  { key: 'penRate', label: '穿透率%' },
+  { key: 'pen', label: '穿透值' },
+  // 无视防御/减防%：局外面板没有这一项（只有局内面板与增益侧才有），不作为录入项
+  { key: 'mastery', label: '精通' },
+  { key: 'anomalyControl', label: '异常掌控' },
+  { key: 'energyRegen', label: 'SP 能量回复效率%', hint: '（填写示例：120）' },
+  /** 转模来源（青衣 / 莱特）；不填按 0 算，不影响面板是否算「填齐」 */
+  { key: 'impact', label: '冲击力', optional: true },
+])
+const requiredStats = externalPanelFields.filter(field => !nullableStats.has(field.key))
+
+export function missingStoredPanelInputs(panel) {
+  return requiredStats.filter(field => !Number.isFinite(panel[field.key])).map(field => field.label)
+}
+
 /** 输入已按队伍格式检查，选择器传入候选队伍。位置按界面从 1 开始。 */
 export function duplicateAgentIssue(slots) {
   const ids = slots.map(slot => slot.agentId)
@@ -29,6 +52,8 @@ function panelSourcesIssue(sources) {
         Object.entries(panel).some(([stat, value]) => value !== undefined && !Number.isFinite(value) && !(value === null && nullableStats.has(stat)))) {
       return '局外面板数值无效'
     }
+    const missing = missingStoredPanelInputs(panel)
+    if (missing.length) return (key === 'importedPanel' ? '直录' : '词条') + '面板缺少' + missing.join('、')
   }
   const { importedConvertBaked: baked, affixCounts: counts, affixDriveDiscMainStats: mains } = sources
   if (baked !== undefined && (!sources.importedPanel || !record(baked) || !Object.values(baked).every(Number.isFinite))) {

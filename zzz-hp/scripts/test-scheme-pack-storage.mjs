@@ -1,3 +1,4 @@
+import { createEmptyExternalPanel } from '../src/types/calculatorPanel.ts'
 import { seedCalculatorStorage } from './_seedCalculatorStorage.mjs'
 /**
  * 方案包 IndexedDB 数据入口回归（P4C1 / P4C2-A）
@@ -154,8 +155,8 @@ console.log('[1] 覆盖导入：整库替换、清空草稿与当前方案')
         folder: '/新',
         customSkills: [skill('in-skill')],
         panelSources: { active: 'imported',
-          importedPanel: { atk: 2200, impact: null, energyRegen: 0, anomalyControl: null },
-          affixDerivedPanel: { atk: 2300, impact: 141.6, energyRegen: null, anomalyControl: 0 },
+          importedPanel: { ...createEmptyExternalPanel(), atk: 2200, impact: null, energyRegen: 0, anomalyControl: null },
+          affixDerivedPanel: { ...createEmptyExternalPanel(), atk: 2300, impact: 141.6, energyRegen: null, anomalyControl: 0 },
         },
         preparation: [[{ id: 'p1', skillId: 'in-skill', skillSource: 'custom' }]],
       }),

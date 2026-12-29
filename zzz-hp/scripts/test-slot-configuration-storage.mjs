@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
+import { createEmptyExternalPanel } from '../src/types/calculatorPanel.ts'
 import { CALCULATOR_STORAGE_SCHEMA, createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 import { checkCalculatorStorage, readOriginalStores, V7_DATABASE, V8_DATABASE } from '../src/utils/calculatorStorageMigration.ts'
 import { originalForDownload, previewBrowserUpgrade, readUpgradeHistory, upgradeFile } from '../src/utils/calculatorV6Upgrade.ts'
-import { importDamageCalcHistoryIntoStorage, previewSchemeImport, useSharedSchemeIntoStorage, exportDamageCalcHistoryFromStorage } from '../src/utils/damageCalcHistory.ts'
+import { importDamageCalcHistoryIntoStorage, previewSchemeImport, useSharedSchemeIntoStorage, exportDamageCalcHistoryFromStorage, exportQuarantinedScheme } from '../src/utils/damageCalcHistory.ts'
 import { businessContent, resolveDraftWriteMode } from '../src/utils/draftWriteMode.ts'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 import { diagnosticFlowOptions, diagnosticSchemes } from './_diagnosticScheme.mjs'
@@ -11,8 +12,8 @@ import { seedCalculatorStorage } from './_seedCalculatorStorage.mjs'
 
 const current = CALCULATOR_STORAGE_SCHEMA.databaseName
 const panels = {
-  active: 'imported', importedPanel: { atk: 2500, critRate: 60, mutationCoeff: 0, mutationCoeffFactor: 100 }, importedConvertBaked: { critRate: 12 },
-  affixDerivedPanel: { atk: 2200, mutationCoeff: 0, mutationCoeffFactor: 100 }, affixCounts: { critRate: 12 }, provenance: { importedAt: 10 },
+  active: 'imported', importedPanel: { ...createEmptyExternalPanel(), atk: 2500, critRate: 60 }, importedConvertBaked: { critRate: 12 },
+  affixDerivedPanel: { ...createEmptyExternalPanel(), atk: 2200 }, affixCounts: { critRate: 12 }, provenance: { importedAt: 10 },
 }
 const levels = { basic: 9, assist: 11 }
 const ancient = {
@@ -89,6 +90,11 @@ assert.equal(JSON.stringify(converted).includes('LEFT'), false)
 assert.deepEqual(JSON.parse(history).original, file)
 assert.match(JSON.parse(history).rejected[0].reason, /角色 A .*1、3/)
 assert.throws(() => upgradeFile(packet(8,[conflict]), []), /没有可用方案.*乙.*1、3/)
+for (const source of ['importedPanel','affixDerivedPanel']) {
+  const invalid = structuredClone(ancient)
+  invalid.slotPanels.A[source] = {hp:2250}
+  assert.throws(() => upgradeFile(packet(8,[invalid]), []), /槽位 1.*缺少.*攻击力/)
+}
 const changed = structuredClone(fresh)
 changed.teamSlots[0].panelSources.provenance.importedAt++
 changed.activeSlot = 2
@@ -185,7 +191,19 @@ async function populated() {
 
 {
   const {factory,storage} = await populated()
-  const [stored] = (await raw(factory)).stores.schemes.values
+  const before = await raw(factory)
+  const incomplete = structuredClone(fresh)
+  incomplete.name = '残缺面板'
+  incomplete.teamSlots[0].panelSources.importedPanel = {hp:2250}
+  for (const mode of ['replace','merge']) {
+    for (const op of [previewSchemeImport,importDamageCalcHistoryIntoStorage]) {
+      const result = await op(JSON.stringify(packet(9,[fresh,incomplete])),{storage,mode})
+      assert.match(result.errors.join(' '), /残缺面板.*槽位 1.*缺少.*攻击力/)
+      storage.close()
+      assert.deepEqual(await raw(factory), before)
+    }
+  }
+  const [stored] = before.stores.schemes.values
   stored.entry.teamSlots = duplicate
   await mutate(factory,current, tx => tx.objectStore('schemes').put(stored))
   const damaged = await raw(factory)
@@ -208,6 +226,7 @@ async function populated() {
   const {factory,storage} = await populated()
   const [body] = (await raw(factory)).stores.draft.values.filter(row => row.part==='body')
   body.body.teamSlots = duplicate
+  body.body.slotPanels = undefined
   await mutate(factory,current, tx => tx.objectStore('draft').put(body))
   const before = await raw(factory)
   const restored = await storage.readRestoreSnapshot()
@@ -216,6 +235,17 @@ async function populated() {
   const after = await raw(factory)
   assert.deepEqual(after.stores.schemes,before.stores.schemes)
   assert.deepEqual(after.stores.schemeQuarantine.values[0].raw,['body','slots','meta'].map(part=>before.stores.draft.values.find(row=>row.part===part)))
+  const isolated = after.stores.schemeQuarantine.values[0]
+  storage.close()
+  const downloaded = JSON.parse(await exportQuarantinedScheme(isolated.id,storage))
+  assert.equal(downloaded.entries[0].raw[0].body.slotPanels,null)
+  assert.ok(downloaded.undefinedPaths.some(path=>path.join('.')==='entries.0.raw.0.body.slotPanels'))
+  for (const path of downloaded.undefinedPaths) {
+    const parent = path.slice(0,-1).reduce((target,key)=>target[key],downloaded)
+    parent[path.at(-1)] = undefined
+  }
+  assert.deepEqual(downloaded.entries[0],isolated)
+  assert.deepEqual((await raw(factory)).stores.schemeQuarantine,after.stores.schemeQuarantine)
   storage.close()
 }
 

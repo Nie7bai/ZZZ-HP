@@ -417,18 +417,28 @@ export function hasAvailableAffixEquipment(slot: TeamSlotAffixPanelInput, wengin
       .every(id => driveDiscs.some(item => item.id === id))
 }
 
-/** 在读取副本时恢复精度。不从面板反推词条。 */
-export function restoreAffixPanelPrecision(input: TeamSlotPanelInput, saved: PanelStats): PanelStats {
+/** 复算只读取当前槽的有效输入。保留差异类型，便于恢复时提示和独立试算时检查原配装。 */
+export function inspectSavedAffixPanel(input: TeamSlotPanelInput, saved: PanelStats) {
   const { slot, agents, wengines, driveDiscs, overrideAffix } = input
-  if (!overrideAffix || getInvalidAffixDriveDiscMainSlots(overrideAffix.affixDriveDiscMainStats).length) return saved
-  if (!agents.some(a => a.id === slot.agentId) || !hasAvailableAffixEquipment(slot, wengines, driveDiscs)) return saved
-  const config = teamSlotAffixInput(input)
-  const counts = overrideAffix.affixCounts && normalizeBlankAffixCounts(overrideAffix.affixCounts)
-  if (!hasCompleteAffixCounts(counts)) return saved
+  if (!agents.some(a => a.id === slot.agentId && a.basePanel) ||
+      !hasAvailableAffixEquipment(slot, wengines, driveDiscs)) return
+  const individual = slot.discBuild?.individual
+  const counts = individual ? createEmptyAffixCounts() :
+    overrideAffix?.affixCounts && normalizeBlankAffixCounts(overrideAffix.affixCounts)
+  if (!hasCompleteAffixCounts(counts)) return
+  const config = teamSlotAffixInput(individual ? { ...input, overrideAffix: undefined } : input)
+  if (getInvalidAffixDriveDiscMainSlots(config.driveDiscMainStats).length) return
   config.affixCounts = counts
   const current = computeExternalPanelFromAffixes(config)
-  if (!firstPanelDifference(current, saved)) return saved
-  return matchesRoundedAffixPanel(config, saved) ? current : saved
+  const difference = firstPanelDifference(current, saved)
+  if (!difference) return { panel: saved, mismatch: false }
+  return { panel: current, mismatch: !matchesRoundedAffixPanel(config, saved) }
+}
+
+/** 对比原配装时只允许精度差，其他差异留给配装一致性检查。 */
+export function restoreAffixPanelPrecision(input: TeamSlotPanelInput, saved: PanelStats): PanelStats {
+  const checked = inspectSavedAffixPanel(input, saved)
+  return checked && !checked.mismatch ? checked.panel : saved
 }
 
 /** 百分比词条折算所用的基础值：角色基础 + 音擎基础，不含任何词条。 */
