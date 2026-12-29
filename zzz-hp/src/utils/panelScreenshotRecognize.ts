@@ -593,7 +593,17 @@ async function recognizeMindscapeRank(
       }
     }
   }
-  if (votes.size === 0) return 0
+  return resolveMindscapeRankVotes(votes, () => ocrImage(
+    cropPixels(canvas, layoutRect(canvas, PANEL_LAYOUT.mindscape), 8),
+    { psm: '10', whitelist: '0123456789', invert: false },
+  ))
+}
+
+/** 无票时补读角标。明确的 0 影也是有效票，所有读数缺失时保留原值。 */
+export async function resolveMindscapeRankVotes(
+  votes: ReadonlyMap<number, number>,
+  readBadge: () => Promise<string>,
+): Promise<number | null> {
   // 取票数最高者；平票取较大影画（角标常被读小）
   let bestRank = 0
   let bestVotes = 0
@@ -603,7 +613,7 @@ async function recognizeMindscapeRank(
       bestVotes = count
     }
   }
-  return bestVotes ? bestRank : null
+  return bestVotes ? bestRank : detectMindscapeRank(await readBadge())
 }
 
 function detectRefinementStars(canvas: HTMLCanvasElement): number | null {
@@ -700,11 +710,10 @@ export async function recognizePanelScreenshot(
     cropPixels(canvas, layoutRect(canvas, PANEL_LAYOUT.wengineStars), 3),
   )
 
-  // 影画：空间解析为 0 时，再跑角标专用识别（虚拟角色区对齐版面标定）
+  // 影画：空间解析缺失时，再跑角标专用识别（虚拟角色区对齐版面标定）
   let rank = spatial.rank
   if (rank == null) {
     onProgress?.('补识别影画角标…')
-    const mindRect = layoutRect(canvas, PANEL_LAYOUT.mindscape)
     const virtualCharArea: PixelRect = {
       x: canvas.width * 0.02,
       y: canvas.height * 0.02,
@@ -712,15 +721,6 @@ export async function recognizePanelScreenshot(
       h: canvas.height * 0.4,
     }
     rank = await recognizeMindscapeRank(canvas, virtualCharArea)
-    if (rank == null) {
-      const badgeText = await ocrImage(cropPixels(canvas, mindRect, 8), {
-        psm: '10',
-        whitelist: '0123456789',
-        invert: false,
-      })
-      const m = badgeText.replace(/\s+/g, '').match(/[0-6]/)
-      if (m) rank = Number(m[0])
-    }
   }
 
   // 专区纯文本兜底：空间解析缺字段时用旧解析补

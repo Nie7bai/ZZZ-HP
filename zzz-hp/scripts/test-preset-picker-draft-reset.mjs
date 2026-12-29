@@ -6,6 +6,7 @@ import { testAgent, testSlot } from './_effectPipelineHarness.mjs'
 import { createEmptyAffixCounts, fillPanelStatsDefaults } from '@/types/calculatorPanel'
 import { createDefaultSkillTalentLevels } from '@/utils/skillTalentLevels'
 import { recognizeFromOcrApiOutput } from '@/utils/panelTencentOcrRecognize'
+import { resolveMindscapeRankVotes } from '@/utils/panelScreenshotRecognize'
 import { resolveActivePanel } from '@/utils/agentPanelSources'
 import { computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
 
@@ -26,6 +27,10 @@ for (const raw of ['', {}, 'AGENT INFO\nLV.60']) {
   const {rank,wengineRefine} = ocr(raw)
   assert.deepEqual([rank,wengineRefine],[null,null])
 }
+assert.equal(await resolveMindscapeRankVotes(new Map(), async ()=>'未读出'),null)
+assert.equal(await resolveMindscapeRankVotes(new Map(), async ()=>' 0 '),0)
+assert.equal(await resolveMindscapeRankVotes(new Map(), async ()=>' 5 '),5)
+assert.equal(await resolveMindscapeRankVotes(new Map([[0,2],[3,1]]),async ()=>assert.fail('已有明确 0 影')),0)
 const explicit = ocr('AGENT INFO\n0\nLV.60\n精1')
 assert.deepEqual([explicit.rank,explicit.wengineRefine],[0,1])
 
@@ -33,10 +38,11 @@ for (const arcade of [false, true]) {
   const saved=[]
   const { vm,props,unmount } = mountVueSetup(url, {
     props: { ...catalogs, arcade, teamSlots:[structuredClone(original), testSlot('C')], activeSlot:0, open:false,
+      'onUpdate:activePanelSource': (index, kind) => { props.teamSlots[index].panelSources.active = kind },
       onConfirm: slot => saved.push(slot) },
     imports,
     expose:['selected','draftSkillTalentLevels','draftExternalPanel','draftAffixCounts','entryMode','draftPanelForCalc',
-      'affixIssue','pickAgent','pickWengine','applyRecognitionToDraft','confirm','confirmError','draftAffixPanel','open'],
+      'draftRevision','switchActivePanelSource','affixIssue','pickAgent','pickWengine','applyRecognitionToDraft','confirm','confirmError','draftAffixPanel','open'],
   })
   const reopen = async slot => {
     props.open = false
@@ -131,6 +137,43 @@ for (const arcade of [false, true]) {
       vm.confirm()
       assert.equal(saved.length,5)
     }
+    // 切换来源即时生效。确认只接收当前录入方式，隐藏页的数字不能参与装备重算。
+    await reopen(structuredClone(b))
+    vm.switchActivePanelSource('affixDerived')
+    vm.draftAffixCounts.critRate=19
+    vm.switchActivePanelSource('imported')
+    vm.pickAgent('A')
+    vm.confirm()
+    const kept=saved.pop()
+    assert.equal(kept.panelSources.active,'imported')
+    assert.equal(kept.panelSources.affixCounts.critRate,8)
+    assert.deepEqual(kept.panelSources.affixDerivedPanel,
+      computeExternalPanelFromTeamSlot({...catalogs,slot:kept,overrideAffix:kept.panelSources}))
+    assert.deepEqual(kept.panelSources.provenance,original.panelSources.provenance)
+    // 模拟旧档只换过音擎，词条面板与当前装备不符，确认时应用预览。
+    kept.panelSources.affixDerivedPanel.atk=8888
+    await reopen(kept)
+    assert.equal(vm.entryMode,'panel')
+    assert.equal(vm.draftAffixCounts.critRate,8)
+    const revision=vm.draftRevision
+    vm.draftExternalPanel.atk=1111
+    assert.notEqual(vm.draftRevision,revision)
+    vm.switchActivePanelSource('affixDerived')
+    const preview=vm.draftAffixPanel.atk
+    assert.notEqual(preview,8888)
+    vm.confirm()
+    const refreshed=saved.pop()
+    assert.equal(refreshed.panelSources.active,'affixDerived')
+    assert.equal(refreshed.panelSources.importedPanel.atk,2500)
+    assert.equal(refreshed.panelSources.affixDerivedPanel.atk,preview)
+    assert.deepEqual(refreshed.panelSources.provenance,original.panelSources.provenance)
+    await reopen(refreshed)
+    assert.equal(vm.entryMode,'affix')
+    assert.equal(vm.draftExternalPanel.atk,2500)
+    vm.entryMode='panel'
+    vm.confirm()
+    assert.equal(saved.pop().panelSources.active,'imported')
+    await reopen(refreshed)
     props.activeSlot = 1
     await nextTick()
     vm.confirm()
@@ -142,12 +185,12 @@ console.log('PASS 首次回填、换人再换回、双来源重算、折算、�
 const uploadUrl = new URL('../src/components/calculator/PanelScreenshotUploadSection.vue',import.meta.url)
 const uploadImports = await loadVueSetupImports(uploadUrl)
 globalThis.window = new EventTarget()
-for (const outcome of ['resolve','reject','unmount']) {
+for (const outcome of ['resolve','reject','unmount','edit']) {
   const applied = []
   const deferred = Promise.withResolvers()
   const waiting = Promise.withResolvers()
   const upload = mountVueSetup(uploadUrl, {
-    props: {...catalogs,onApplyRecognition:result=>applied.push(result)},
+    props: {...catalogs,draftRevision:1,onApplyRecognition:result=>applied.push(result)},
     imports:{ ...uploadImports, '@/api/panelOcr': {
       fetchPanelOcrStatus:async()=>({configured:true,quota:{remaining:5}}),
       recognizePanelViaTencentOcr:()=>{waiting.resolve();return deferred.promise},
@@ -158,10 +201,29 @@ for (const outcome of ['resolve','reject','unmount']) {
   const old=vm.onUploadPanelImage(new File(['a'],'a.png'))
   await waiting.promise
   if (outcome==='unmount') upload.unmount()
+  else if (outcome==='edit') {
+    upload.props.draftRevision++
+    await nextTick()
+  }
   else await vm.onUploadTencentOcrJson({target:{files:[{text:async()=>'精3'}]}})
   if (outcome==='reject') deferred.reject(new Error('迟到的错误'))
   else deferred.resolve('精4')
   await old
+  if (outcome==='edit') {
+    assert.equal(applied.length,0)
+    assert.equal(vm.recognizing,false)
+    assert.match(vm.recognitionError,/保留当前/)
+    const pending = Promise.withResolvers()
+    const json = vm.onUploadTencentOcrJson({target:{files:[{text:()=>pending.promise}]}})
+    upload.props.draftRevision++
+    await nextTick()
+    pending.resolve('精4')
+    await json
+    assert.equal(applied.length,0)
+    assert.match(vm.recognitionError,/保留当前/)
+    upload.unmount()
+    continue
+  }
   assert.deepEqual(applied.map(r=>r.wengineRefine),outcome==='unmount'?[]:[3])
   if (outcome!=='unmount') {
     assert.equal(vm.recognitionError,'')

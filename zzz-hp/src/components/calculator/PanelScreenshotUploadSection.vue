@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import DiscSetText from './DiscSetText.vue'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import AdminImagePicker from '@/components/admin/AdminImagePicker.vue'
 import InfoTip from '@/components/common/InfoTip.vue'
 import type { AgentBuffDoc, DriveDiscBuffDoc, WengineBuffDoc } from '@/types/calculator'
@@ -22,6 +22,7 @@ const props = withDefaults(
     driveDiscs: DriveDiscBuffDoc[]
     /** 嵌入导入弹窗等场景：收紧标题与外边距 */
     embedded?: boolean
+    draftRevision?: number
     arcade?: boolean
   }>(),
   { embedded: false },
@@ -119,24 +120,35 @@ onMounted(() => {
 
 // 两个入口共享一个序号。重选、移除或退出弹窗后，旧识别不得再改草稿。
 let recognitionSequence = 0
+watch(() => props.draftRevision, () => {
+  if (!recognizing.value) return
+  recognitionSequence++
+  recognizing.value = false
+  recognitionStatus.value = ''
+  recognitionError.value = '识别期间已修改配置，保留当前填写内容。如需覆盖，请重新识别。'
+})
+
+function releasePanelImage() {
+  if (panelImageUrl.value.startsWith('blob:')) URL.revokeObjectURL(panelImageUrl.value)
+  panelImageUrl.value = ''
+}
+
 onUnmounted(() => {
   recognitionSequence++
+  releasePanelImage()
   screenSize?.removeEventListener?.('change', syncUploadPanel)
   window.removeEventListener('focus', onWindowFocus)
 })
 
 async function onUploadPanelImage(file: File | null) {
   const request = ++recognitionSequence
-  if (panelImageUrl.value.startsWith('blob:')) {
-    URL.revokeObjectURL(panelImageUrl.value)
-  }
+  releasePanelImage()
   recognitionResult.value = null
   recognitionError.value = ''
   recognitionStatus.value = ''
 
   if (!file) {
     recognizing.value = false
-    panelImageUrl.value = ''
     panelImageName.value = ''
     return
   }

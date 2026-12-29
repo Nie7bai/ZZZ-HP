@@ -40,6 +40,7 @@ import {
   describePanelSources,
   formatPanelImportedAt,
   panelOfSource,
+  setActivePanelSource,
   writePanelSource,
   writeAffixInputsIntoSource,
 } from '@/utils/agentPanelSources'
@@ -148,6 +149,7 @@ const selectedAgent = computed(() => props.agents.find((a) => a.id === selected.
  */
 const draftExternalPanel = reactive<ExternalPanelDraft>(createEmptyExternalPanelDraft())
 const draftAffixCounts = reactive(createEmptyAffixCounts())
+const savedAffixCounts = ref(createEmptyAffixCounts())
 const draftAffixMains = reactive(createEmptyAffixDriveDiscMainStats())
 const draftSkillTalentLevels = reactive<SkillTalentLevels>(createDefaultSkillTalentLevels())
 const editedSlot = computed(() => props.teamSlots[props.activeSlot])
@@ -176,7 +178,10 @@ const discInput = computed(() => {
   return {
     twoPieceDriveDiscId: twoPieceId, fourPieceDriveDiscId: fourPieceId,
     discBuild: extraPairs.length || element ? { individual: false, pieces: [], extraPairs, element } : undefined,
-    affixCounts: { ...draftAffixCounts }, affixDriveDiscMainStats: { ...draftAffixMains },
+    // 直录页换装备时，重算依据是已保存的词条，不能取另一页尚未确认的草稿。
+    affixCounts: entryMode.value === 'panel' && !editedSlot.value?.discBuild?.individual
+      ? savedAffixCounts.value : { ...draftAffixCounts },
+    affixDriveDiscMainStats: { ...draftAffixMains },
   }
 })
 function validateDiscs(build?: DiscBuild) {
@@ -419,6 +424,7 @@ watch(open, (isOpen) => {
   else activeTab.value = 'agent'
   activeDiscSet.value = props.initialSet ?? 'four'
   resetDraftPanelFromSlot()
+  savedAffixCounts.value = { ...draftAffixCounts }
   initialDiscs = discSignature()
   initialCounts = JSON.stringify(normalizedDraftCounts.value)
   initialMains = JSON.stringify(discInput.value.affixDriveDiscMainStats)
@@ -737,6 +743,10 @@ function applyRecognitionToDraft(result: PanelScreenshotRecognition) {
   }
 }
 
+const draftRevision = ref(0)
+watch([selected, draftExternalPanel, draftSkillTalentLevels, draftAffixCounts, draftAffixMains,
+  buildDraft, editingDiscs, entryMode], () => { draftRevision.value++ }, { deep: true, flush: 'sync' })
+
 const trialResult = ref('')
 watch([buildDraft, editingDiscs, selected, draftSkillTalentLevels, entryMode, () => props.finalPanelToken], () => {
   trialResult.value = ''
@@ -798,11 +808,11 @@ function confirm() {
   const mainsChanged = JSON.stringify(affixDriveDiscMainStats) !== initialMains
   const changedEquipment = choice.agentId !== original.agentId || choice.wengineId !== original.wengineId || discChanged
   const enterPanel = entryMode.value === 'panel'
-  const recordPanel = !!recordedFields.value.size || (enterPanel && !existing?.importedPanel)
+  const recordPanel = enterPanel && (!!recordedFields.value.size || !existing?.importedPanel)
   const changedInputMode = !!original.discBuild?.individual !== individual.value
-  const recordAffix = countsChanged || changedInputMode ||
-    (!enterPanel && (!existing?.affixDerivedPanel || (mainsChanged && !individual.value)))
-  const refreshAffix = !!existing?.affixDerivedPanel && (changedEquipment || mainsChanged)
+  const recordAffix = !enterPanel && (countsChanged || changedInputMode ||
+    !existing?.affixDerivedPanel || (mainsChanged && !individual.value))
+  const refreshAffix = !!existing?.affixDerivedPanel && (!enterPanel || changedEquipment || mainsChanged)
   const missing = !individual.value && missingAffixCountKeys(normalizedDraftCounts.value).length
   const slot: TeamSlot = {
     agentId: choice.agentId, rank: choice.rank, wengineId: choice.wengineId, wengineRefine: choice.wengineRefine,
@@ -836,22 +846,17 @@ function confirm() {
   }
   if (recordAffix) {
     sources = writePanelSource(sources, 'affixDerived', draftAffixPanel.value, { importedAt, source: 'affix' })
-    if (recordPanel && enterPanel) sources.active = 'imported'
   } else if (refreshAffix && sources) {
     // 仅重算依赖值，不改变导入时间。缺失输入时清除失效结果，保留录入项。
     sources = { ...sources, affixDerivedPanel: canBuild ? draftAffixPanel.value : undefined }
     if (missing) sources.affixCounts = normalizedDraftCounts.value
-    if (!canBuild && sources.active === 'affixDerived') {
-      confirmError.value = '当前词条面板无法重算，请补齐档数或先切换到面板导入。'
-      return
-    }
   }
-  if (recordAffix || mainsChanged || (recordPanel && !sources?.affixDriveDiscMainStats)) {
+  if (recordAffix || changedInputMode || mainsChanged || (recordPanel && !sources?.affixDriveDiscMainStats)) {
     sources = writeAffixInputsIntoSource(sources, {
-      affixCounts: recordAffix ? affixCounts : undefined, affixDriveDiscMainStats,
+      affixCounts: recordAffix || changedInputMode ? affixCounts : undefined, affixDriveDiscMainStats,
     })
   }
-  slot.panelSources = sources
+  slot.panelSources = setActivePanelSource(sources, enterPanel ? 'imported' : 'affixDerived')
   const candidate = props.teamSlots.map((member, index) => index === openedSlot ? slot : member)
   confirmError.value = teamSlotStructureIssue({ teamSlots: candidate })
   if (confirmError.value) return
@@ -1193,6 +1198,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                   :agents="agents"
                   :wengines="wengines"
                   :drive-discs="driveDiscs"
+                  :draft-revision="draftRevision"
                   @apply-recognition="applyRecognitionToDraft"
                 />
               </div>
