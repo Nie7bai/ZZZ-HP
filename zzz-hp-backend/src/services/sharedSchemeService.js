@@ -1,4 +1,4 @@
-import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME, inspectLocalScheme, schemePackFormatError, schemeStructureIssue } from '../shared/schemeValidation.js'
+import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME, inspectLocalScheme, schemePackFormatError, schemeStructureIssue, legacySchemeStructureIssue } from '../shared/schemeValidation.js'
 import { convertV8SchemePack, upgradedPresetId } from '../shared/schemeV8Conversion.js'
 import { convertV7SchemePack } from '../shared/schemeV7Conversion.js'
 import { readSchemePresets } from './schemePresets.js'
@@ -160,7 +160,7 @@ async function inspectStoredSchemes(db, rows) {
     const dependencies = row.dependencies_json ?? row.dependencies
     return { row, raw: parseJson(payload, payload), originalDependencies: parseJson(dependencies, dependencies) }
   })
-  const entries = originals.map(s => s.raw)
+  const entries = originals.filter(s => !schemeStructureIssue(s.raw)).map(s => s.raw)
   const presets = await readSchemePresets(db, entries, entries)
   return originals.map(original => ({ ...original, ...inspectStoredScheme(original, presets) }))
 }
@@ -319,16 +319,29 @@ async function runSharedSchemeWrite(write) {
   }
 }
 
-async function protectStoredSchemes(conn, ids, deleting = false) {
+function sharedSchemePath(row) {
+  return JSON.stringify([normalizeFolder(row.folder), readString(row.name)])
+}
+
+async function protectStoredSchemes(conn, { mergeTargets, deleteId } = {}) {
+  const targets = mergeTargets && new Map(mergeTargets.map(row => [row.id, row]))
+  const ids = targets ? [...targets.keys()].sort() : deleteId ? [deleteId] : null
   const where = ids ? ' WHERE id IN (' + ids.map(() => '?').join(', ') + ')' : ''
   const [existing] = await conn.query(`
-    SELECT id, name, format_version, CAST(payload AS CHAR CHARACTER SET utf8mb4) AS payload_json,
+    SELECT id, name, folder, format_version, CAST(payload AS CHAR CHARACTER SET utf8mb4) AS payload_json,
            CAST(dependencies AS CHAR CHARACTER SET utf8mb4) AS dependencies_json
     FROM ${TABLE}${where} FOR UPDATE
   `, ids ?? [])
-  for (const row of existing) if (row.format_version !== SCHEME_PACK_VERSION) throw invalid(row.id + ' ' + INCOMPATIBLE_SCHEME)
+  for (const row of existing) {
+    if (row.format_version !== SCHEME_PACK_VERSION) throw invalid(row.id + ' ' + INCOMPATIBLE_SCHEME)
+    if (!targets) continue
+    const incoming = targets.get(row.id)
+    if (!incoming || sharedSchemePath(incoming) !== sharedSchemePath(row)) {
+      throw invalid((incoming?.name ?? row.id) + ' 的编号已由 ' + normalizeFolder(row.folder) + '/' + row.name + ' 使用，请核对名称和目录后再合并')
+    }
+  }
   for (const { row, raw, originalDependencies, reason, payload } of await inspectStoredSchemes(conn, existing)) {
-    if (deleting && !payload) throw invalid('损坏方案只读，请导出追溯文件')
+    if (deleteId && !payload) throw invalid('损坏方案只读，请导出追溯文件')
     if (!reason) continue
     const entry = archivedScheme(row.id, raw, originalDependencies, reason)
     await writeRecoveryRow(conn, { ...entry, name: row.name || entry.name })
@@ -365,6 +378,20 @@ function upgradeSource(version) {
   throw invalid('共用方案升级来源版本无效')
 }
 
+function inspectUpgradeSource(row, version) {
+  const raw = parseJson(row.payload, null)
+  const dependencies = parseJson(row.dependencies, row.dependencies == null ? {} : null)
+  let issue
+  if (row.format_version !== version || !raw || !dependencies || typeof dependencies !== 'object' || Array.isArray(dependencies)) {
+    issue = 'v' + version + ' 原件格式错误'
+  } else if (version === 8 && !isDeepStrictEqual(dependencies, {})) {
+    issue = 'v8 依赖列必须为空'
+  } else {
+    issue = legacySchemeStructureIssue(raw)
+  }
+  return { row, raw, dependencies, issue }
+}
+
 async function planUpgrade(db, tables, version, locked) {
   const table = upgradeSource(version)
   const prefix = 'v' + version + '/'
@@ -382,30 +409,28 @@ async function planUpgrade(db, tables, version, locked) {
     archive.push(record)
     assignments.push({ source: 'recovery', oldId: row.id, recoveryId: record.id })
   }
-  for (const row of originals) {
-    const raw = parseJson(row.payload, null)
-    const dependencies = parseJson(row.dependencies, row.dependencies == null ? {} : null)
-    // v8 的跟随副本和源编号在方案正文中，v7 才从独立依赖列读取。
-    const presets = await readSchemePresets(db, [version === 8 ? raw : dependencies], [raw], { lock: locked })
+  // 先逐份检查，再批量查目录。查询故障必须终止本次预检或事务，不能记作某个方案损坏。
+  const sources = originals.map(row => inspectUpgradeSource(row, version))
+  const usable = sources.filter(source => !source.issue)
+  const entries = usable.map(source => source.raw)
+  const packs = version === 8 ? entries : usable.map(source => source.dependencies)
+  const presets = await readSchemePresets(db, packs, entries, { lock: locked })
+  for (const { row, raw, dependencies, issue } of sources) {
     try {
-      if (row.format_version !== version || !raw || !dependencies || typeof dependencies !== 'object' || Array.isArray(dependencies)) {
-        throw invalid('v' + version + ' 原件格式错误')
-      }
+      if (issue) throw invalid(issue)
       const pack = { type: 'zzz-hp-schemes', version, schemes: { [row.id]: raw } }
-      if (version === 8 && !isDeepStrictEqual(dependencies, {})) throw invalid('v8 依赖列必须为空')
-      const options = { presetSkills: presets.definitions }
+      const options = { presetSkills: presets.definitions, sourceVersion:version }
       const v8 = version === 7
         ? convertV7SchemePack({ ...pack, customSkills: dependencies.customSkills ?? [], skillGroups: dependencies.skillGroups ?? [] }, options)
         : { pack, rejected: [], unassigned: [], notices: [] }
       if (v8.rejected.length) throw invalid(v8.rejected[0].reason)
-      const converted = convertV8SchemePack(v8.pack, options)
+      const converted = await convertV8SchemePack(v8.pack, options)
       if (converted.rejected.length) throw invalid(converted.rejected[0].reason)
       const result = projectSharedSchemeRows(checkSharedSchemePack(converted.pack), presets)
       if (result.rows.length !== 1) throw invalid('转换结果数量不符')
       const { payload } = result.rows[0]
       // 名称与目录可以被管理员修改。新身份由旧记录编号决定。
-      const id = upgradedPresetId(row.id) ??
-        'schv' + SCHEME_PACK_VERSION + '-' + crypto.createHash('sha256').update(prefix + row.id).digest('hex').slice(0, 32)
+      const id = await upgradedPresetId(row.id, version)
       const assignment = { source: 'scheme', oldId: row.id, newId: id, skillIds: payload.customSkills.map(skill => skill.id) }
       for (const item of v8.unassigned) unassigned.push({ oldId: row.id, item })
       for (const message of [...v8.notices, ...converted.notices]) notices.push(row.id + ' ' + message)
@@ -506,9 +531,8 @@ async function matchSharedMergeTargets(conn, rows) {
   const [stored] = await conn.query(
     `SELECT id, folder, name FROM ${TABLE} WHERE name IN (?) ORDER BY id FOR UPDATE`, [names],
   )
-  const byPath = row => JSON.stringify([normalizeFolder(row.folder), readString(row.name)])
-  const incoming = Map.groupBy(rows, byPath)
-  for (const [path, matches] of Map.groupBy(stored, byPath)) {
+  const incoming = Map.groupBy(rows, sharedSchemePath)
+  for (const [path, matches] of Map.groupBy(stored, sharedSchemePath)) {
     const candidates = incoming.get(path)
     if (!candidates) continue
     const first = candidates[0]
@@ -532,8 +556,7 @@ export async function importSharedSchemes(pack, options = {}) {
     const presets = await readSchemePresets(conn, Object.values(pack.schemes), pack.schemes, { lock: true })
     const { rows, skipped, quarantined } = projectSharedSchemeRows(checked, presets)
     if (mode === 'merge') await matchSharedMergeTargets(conn, rows)
-    const ids = rows.map((row) => row.id).sort()
-    await protectStoredSchemes(conn, mode === 'merge' ? ids : null)
+    await protectStoredSchemes(conn, mode === 'merge' ? { mergeTargets: rows } : {})
     if (mode === 'replace') await conn.query(`DELETE FROM ${TABLE}`)
     for (const row of rows) {
       await conn.query(
@@ -700,7 +723,7 @@ export async function deleteSharedScheme(id) {
   if (!key) return false
   await ensureRecoveryTable()
   return runSharedSchemeWrite(async conn => {
-    if (!await protectStoredSchemes(conn, [key], true)) return false
+    if (!await protectStoredSchemes(conn, { deleteId:key })) return false
     const [result] = await conn.query('DELETE FROM ' + TABLE + ' WHERE id = ?', [key])
     return Boolean(result?.affectedRows)
   })

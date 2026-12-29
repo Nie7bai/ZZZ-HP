@@ -109,12 +109,12 @@ export async function originalForDownload(version: UpgradeVersion, storage = get
   return (await readSavedUpgrade(version, storage, factory))?.backup ?? (await readOriginal(factory, version)).backup
 }
 
-function convertSavedSchemes(pack: OldPack, presetSkills: Skill[], chooseFlow?: typeof chooseUpgradeFlow) {
+async function convertSavedSchemes(pack: OldPack, presetSkills: Skill[], chooseFlow?: typeof chooseUpgradeFlow) {
   const source = pack?.version === 6 ? convertV6File(pack, presetSkills, chooseFlow) : { converted:pack, notices:[] }
   const v8 = source.converted?.version === 8
     ? { pack: source.converted, notices: [], unassigned: [], skillGroups: [], rejected: [] }
     : convertV7SchemePack(source.converted, { presetSkills })
-  const result = convertV8SchemePack(v8.pack, { presetSkills, chooseFlow })
+  const result = await convertV8SchemePack(v8.pack, { presetSkills, chooseFlow, sourceVersion: pack.version })
   return {
     pack: result.pack, unassigned: v8.unassigned, skillGroups: v8.skillGroups,
     rejected: [...v8.rejected, ...result.rejected],
@@ -122,8 +122,8 @@ function convertSavedSchemes(pack: OldPack, presetSkills: Skill[], chooseFlow?: 
   }
 }
 
-export function upgradeFile(pack: OldPack, presetSkills: Skill[], chooseFlow?: typeof chooseUpgradeFlow) {
-  const result = convertSavedSchemes(pack, presetSkills, chooseFlow)
+export async function upgradeFile(pack: OldPack, presetSkills: Skill[], chooseFlow?: typeof chooseUpgradeFlow) {
+  const result = await convertSavedSchemes(pack, presetSkills, chooseFlow)
   const { unassigned, skillGroups, rejected } = result
   if (rejected.length && !Object.keys(result.pack.schemes).length) {
     throw new Error('没有可用方案，不生成空白覆盖文件。请保留原文件。' + result.notices.join('；'))
@@ -142,7 +142,7 @@ export async function previewBrowserUpgrade({
   if (previous) throw new Error('该来源已执行过升级，请从历史记录取回原件或转换文件副本，避免重复导入')
   const original = await readOriginal(factory, version)
   const source = decodeSource(original)
-  const result = convertSavedSchemes(source.pack, presetSkills, chooseFlow)
+  const result = await convertSavedSchemes(source.pack, presetSkills, chooseFlow)
   const converted = result.pack as DamageCalcHistoryExport
   if (result.rejected.length && !Object.keys(converted.schemes).length) {
     throw new Error('没有可用方案，原库保留。' + result.notices.join('；'))

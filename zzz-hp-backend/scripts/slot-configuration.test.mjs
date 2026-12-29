@@ -48,7 +48,7 @@ const v8 = name => ({
   panelState: { skillTalentLevelsByAgent: { A: { basic: 8 }, B: { special: 2 }, LEFT: { assist: 5 } } },
 })
 
-test('v8 只给原槽转移在队记录，重复与混存原件报错留档，输入不变', () => {
+test('v8 只给原槽转移在队记录，重复与混存原件报错留档，输入不变', async () => {
   const good = v8('good')
   const bad = v8('bad')
   bad.teamSlots[0].agentId = 'A'
@@ -56,7 +56,7 @@ test('v8 只给原槽转移在队记录，重复与混存原件报错留档，�
   mixed.teamSlots[0].panelSources = panels()
   const raw = { type: 'zzz-hp-schemes', version: 8, currentId: 'bad', schemes: { good, bad, mixed } }
   const before = structuredClone(raw)
-  const { pack, notices, rejected } = convertV8SchemePack(raw)
+  const { pack, notices, rejected } = await convertV8SchemePack(raw)
   assert.deepEqual(raw, before)
   assert.equal(pack.version, 9)
   assert.equal(pack.currentId, null)
@@ -71,28 +71,41 @@ test('v8 只给原槽转移在队记录，重复与混存原件报错留档，�
   assert.match(rejected[0].reason, /A.*1.*3/)
 })
 
-test('旧单面板和槽上词条只在明确转换时归位，重复来源不猜测', () => {
+test('无法计算旧共用编号时升级整体停止，不把环境错误归咎于某条方案', async () => {
+  const row = { ...v8('old'), origin:'preset', sharedPresetId:'scheme0' }
+  const raw = { type:'zzz-hp-schemes', version:8, schemes:{ good:v8('good'), row } }
+  const original = Object.getOwnPropertyDescriptor(globalThis,'crypto')
+  try {
+    Object.defineProperty(globalThis,'crypto',{configurable:true,value:{}})
+    await assert.rejects(convertV8SchemePack(raw),{name:'NotSupportedError'})
+  } finally {
+    Object.defineProperty(globalThis,'crypto',original)
+  }
+  assert.equal(row.sharedPresetId,'scheme0')
+})
+
+test('旧单面板和槽上词条只在明确转换时归位，重复来源不猜测', async () => {
   const row = v8('legacy')
   row.panelCalcMode = 'affix'
   row.anomalySlotPanels = { B: { ...stats, atk: 3400 } }
   row.teamSlots[0].affixCounts = { critRate: 5 }
   const raw = { type:'zzz-hp-schemes', version:8, schemes:{ legacy:row } }
-  const { pack } = convertV8SchemePack(raw)
+  const { pack } = await convertV8SchemePack(raw)
   assert.deepEqual(pack.schemes.legacy.teamSlots[0].panelSources,
     { active:'affixDerived', affixDerivedPanel:{ ...stats, atk:3400 }, affixCounts:{ critRate:5 } })
   for (const value of ['invalid',{},null,undefined]) {
     const bad = { ...row, panelCalcMode:value }
     const good = { ...v8('unrelated'), panelCalcMode:value }
-    const result = convertV8SchemePack({ ...raw, schemes:{good,bad} })
+    const result = await convertV8SchemePack({ ...raw, schemes:{good,bad} })
     assert.deepEqual(Object.keys(result.pack.schemes),['good'])
     assert.equal(result.rejected[0].entry,bad)
     assert.match(result.rejected[0].reason,/槽位 1.*来源/)
   }
   for (const panelCalcMode of ['panel','optimal']) {
-    const result = convertV8SchemePack({ ...raw, schemes:{direct:{...row,panelCalcMode}} })
+    const result = await convertV8SchemePack({ ...raw, schemes:{direct:{...row,panelCalcMode}} })
     assert.equal(result.pack.schemes.direct.teamSlots[0].panelSources.importedPanel.atk,3400)
   }
   row.anomalySlotPanels.A = { atk: 10 }
-  assert.match(convertV8SchemePack(raw).rejected[0].reason, /重复/)
-  assert.throws(() => convertV8SchemePack(pack), /版本/)
+  assert.match((await convertV8SchemePack(raw)).rejected[0].reason, /重复/)
+  await assert.rejects(() => convertV8SchemePack(pack), /版本/)
 })

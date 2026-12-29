@@ -69,7 +69,7 @@ async function oldDB(factory, { rows = [ancient], draft = false, receipt, versio
 }
 
 const file = packet(8, [ancient, conflict])
-const {converted, history} = upgradeFile(file, [])
+const {converted, history} = await upgradeFile(file, [])
 const fresh = converted.schemes['s:/甲']
 assert.equal(converted.version, 9)
 assert.deepEqual(diagnosticSchemes(converted),[fresh])
@@ -89,11 +89,11 @@ assert.deepEqual([hit.skillTalentLevel, hit.effectiveBaseMult], [9, 180])
 assert.equal(JSON.stringify(converted).includes('LEFT'), false)
 assert.deepEqual(JSON.parse(history).original, file)
 assert.match(JSON.parse(history).rejected[0].reason, /角色 A .*1、3/)
-assert.throws(() => upgradeFile(packet(8,[conflict]), []), /没有可用方案.*乙.*1、3/)
+await assert.rejects(() => upgradeFile(packet(8,[conflict]), []), /没有可用方案.*乙.*1、3/)
 for (const source of ['importedPanel','affixDerivedPanel']) {
   const invalid = structuredClone(ancient)
   invalid.slotPanels.A[source] = {hp:2250}
-  assert.throws(() => upgradeFile(packet(8,[invalid]), []), /槽位 1.*缺少.*攻击力/)
+  await assert.rejects(() => upgradeFile(packet(8,[invalid]), []), /槽位 1.*缺少.*攻击力/)
 }
 const changed = structuredClone(fresh)
 changed.teamSlots[0].panelSources.provenance.importedAt++
@@ -249,13 +249,29 @@ async function populated() {
   storage.close()
 }
 
-{
+for (const [version, sharedPresetId, upgraded] of [
+  [8, 'schv8-0123456789abcdef', 'schv9-schv8-0123456789abcdef'],
+  [8, 'scheme0', 'schv9-576df98740598ac35564987432ebff0b'],
+  [7, 'scheme0', 'schv9-d13ff9849c4ce064407589a1271d9804'],
+]) {
   const { storage } = options()
-  const previous = { ...ancient, origin:'preset', sharedPresetId:'schv8-0123456789abcdef' }
-  const data = upgradeFile(packet(8,[previous]), []).converted
+  const previous = { ...ancient, origin:'preset', sharedPresetId }
+  if (version === 7) delete previous.customSkills
+  const data = (await upgradeFile(packet(version,[previous]), [])).converted
+  assert.equal(data.schemes['s:/甲'].sharedPresetId,upgraded)
+  assert.equal(previous.sharedPresetId,sharedPresetId)
+  const browser = options()
+  await oldDB(browser.factory,{version, rows:[previous]})
+  const before = await raw(browser.factory,version === 7 ? V7_DATABASE : V8_DATABASE)
+  await (await previewBrowserUpgrade({...browser,version})).commit()
+  browser.storage.close()
+  const saved = await browser.storage.readFullSnapshot()
+  assert.equal(Object.values(saved.store.schemes)[0].sharedPresetId,upgraded)
+  assert.deepEqual(await raw(browser.factory,version === 7 ? V7_DATABASE : V8_DATABASE),before)
+  browser.storage.close()
   const imported = await importDamageCalcHistoryIntoStorage(JSON.stringify(data),{storage,mode:'replace'})
   assert.deepEqual(imported.errors,[])
-  const preset = {version:9, id:'schv9-schv8-0123456789abcdef', name:'甲', folder:'', payload:fresh}
+  const preset = {version:9, id:upgraded, name:'甲', folder:'', payload:fresh}
   const result = await useSharedSchemeIntoStorage(preset,{storage})
   assert.equal(result.reusedExisting,true)
   const second = await useSharedSchemeIntoStorage({...preset,payload:changed},{storage})

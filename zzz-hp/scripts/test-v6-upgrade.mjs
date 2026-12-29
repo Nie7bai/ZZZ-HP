@@ -168,41 +168,41 @@ const checks = {
     await assert.rejects(() => stale.commit(), /draft|草稿|冲突|版本/)
     storage.close()
   },
-  '旧增益的自建或不明目标不能绑定到新库'() {
+  async '旧增益的自建或不明目标不能绑定到新库'() {
     for (const skillId of [personal.id,'missing']) {
       const effect = { id:'e',stat:'atkFlat',kind:'fixed',value:50,skillTargets:[{kind:'skill',skillId}] }
       const raw = { ...source, panelState:{ extraGains:[{id:'g',effects:[effect]}] } }
       const input = { ...pack,customSkills:[personal],schemes:{old:raw} }
-      assert.throws(() => upgradeFile(input,presets),/没有可用方案/)
+      await assert.rejects(() => upgradeFile(input,presets),/没有可用方案/)
       assert.equal(effect.skillTargets[0].skillSource,undefined)
     }
   },
-  '旧自建出招缺定义时不能因另有健康流程就升级该方案'() {
+  async '旧自建出招缺定义时不能因另有健康流程就升级该方案'() {
     const mixed = { ...source, slots:undefined, flowVariants:{ activeId:'one', variants:[
       variants[0], variant('custom', { ...prepared, skillSource:'custom', skillId:'missing' }),
     ] } }
-    assert.throws(() => upgradeFile({ ...pack, schemes:{ mixed } }, presets), /旧自建招式/)
+    await assert.rejects(() => upgradeFile({ ...pack, schemes:{ mixed } }, presets), /旧自建招式/)
   },
-  'L2 无关旧库重号不阻断健康方案，原件保留两份定义'() {
+  async 'L2 无关旧库重号不阻断健康方案，原件保留两份定义'() {
     const customSkills=[personal,{...personal,baseMult:900}]
     for (const data of [pack,convertV6File(pack,presets).converted]) {
-      const result=upgradeFile({...data,customSkills},presets)
+      const result=await upgradeFile({...data,customSkills},presets)
       assert.deepEqual(result.converted.schemes.old.customSkills,[])
       assert.deepEqual(JSON.parse(result.history).unassigned,customSkills)
     }
   },
-  '先检查旧队伍，再决定是否需要选流程或检查招式'() {
+  async '先检查旧队伍，再决定是否需要选流程或检查招式'() {
     const teamSlots=[base.teamSlots[0],{},base.teamSlots[0]]
     const duplicate={...source,teamSlots,slots:undefined,flowVariants:{activeId:'bad',variants}}
     let calls=0
     const choose=()=>{calls++;return 'two'}
-    assert.throws(()=>upgradeFile({...pack,schemes:{duplicate}},presets,choose),/duplicate.*alice.*1.*3/)
+    await assert.rejects(()=>upgradeFile({...pack,schemes:{duplicate}},presets,choose),/duplicate.*alice.*1.*3/)
     const wrongSkill={id:'r',skillSource:'custom',ownerAgentId:'alice',skillId:'absent',count:1}
     const v7={...source,teamSlots,slots:[{flow:[wrongSkill]}]}
-    assert.throws(()=>upgradeFile({...pack,version:7,schemes:{duplicate:v7}},presets,choose),/duplicate.*alice.*1.*3/)
+    await assert.rejects(()=>upgradeFile({...pack,version:7,schemes:{duplicate:v7}},presets,choose),/duplicate.*alice.*1.*3/)
     assert.equal(calls,0)
   },
-  'v8 原流程失效只让用户选健康流程，完整保留原文和取消语义'() {
+  async 'v8 原流程失效只让用户选健康流程，完整保留原文和取消语义'() {
     const lost={id:'lost',name:'缺失',kind:'editable',slots:[{flow:[
       {id:'r',skillSource:'preset',ownerAgentId:'alice',skillId:'absent',count:1},
     ]}]}
@@ -210,7 +210,7 @@ const checks = {
     const old={...source,slots:undefined,customSkills:[],flowVariants:{activeId:'lost',variants:[lost,healthy]}}
     const input={type:pack.type,version:8,schemes:{old}}
     const original=structuredClone(input)
-    const picked=upgradeFile(input,presets,request=>{
+    const picked=await upgradeFile(input,presets,request=>{
       assert.deepEqual(request,{name:'source',options:[{id:'ok',name:'可用'}]})
       return 'ok'
     })
@@ -219,12 +219,12 @@ const checks = {
     assert.equal(kept.variants[0].kind,'isolated')
     assert.deepEqual(JSON.parse(kept.variants[0].rawJson),lost)
     assert.match(picked.notices.join(' '),/已选择流程.*ok/)
-    assert.throws(()=>upgradeFile(input,presets,()=>{throw new DOMException('停止','AbortError')}),{name:'AbortError'})
-    assert.throws(()=>upgradeFile(input,presets,()=>'lost'),/尚未选择可用流程/)
-    assert.throws(()=>upgradeFile(input,presets),/没有可用方案/)
+    await assert.rejects(()=>upgradeFile(input,presets,()=>{throw new DOMException('停止','AbortError')}),{name:'AbortError'})
+    await assert.rejects(()=>upgradeFile(input,presets,()=>'lost'),/尚未选择可用流程/)
+    await assert.rejects(()=>upgradeFile(input,presets),/没有可用方案/)
     assert.deepEqual(input,original)
     const duplicate={...old,teamSlots:[base.teamSlots[0],{},base.teamSlots[0]]}
-    assert.throws(()=>upgradeFile({...input,schemes:{duplicate}},presets,()=>assert.fail('重复时不选流程')),/alice.*1.*3/)
+    await assert.rejects(()=>upgradeFile({...input,schemes:{duplicate}},presets,()=>assert.fail('重复时不选流程')),/alice.*1.*3/)
   },
   duplicateActive() {
     const twin = { ...variants[1], id: 'one' }
@@ -356,9 +356,9 @@ console.log('v6 upgrade passed')
     extraGains:[{id:'g', effects:[{id:'e',skillTargets:[ref]}]}],
   }}
   const old = { ...pack, version:7, schemes:{ old:one } }
-  assert.throws(() => upgradeFile(old,presets), /旧自建招式/)
+  await assert.rejects(() => upgradeFile(old,presets), /旧自建招式/)
   one.slots[0].flow.push({id:'r',ownerAgentId:'alice',skillId:'absent',skillSource:'custom',count:1})
-  assert.throws(() => upgradeFile(old, presets), /没有可用方案/)
+  await assert.rejects(() => upgradeFile(old, presets), /没有可用方案/)
 }
 
 {

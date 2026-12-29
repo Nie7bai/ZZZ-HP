@@ -34,7 +34,7 @@ function fakeDb(t, { failArchive = false, legacyBad = true, namedCollision = fal
   const damagedId = namedCollision ? sharedSchemeId('', 'B') : 'old-bad'
   let live = new Map([
     ['old-good',{ id: 'old-good', name: '旧正常', payload: good('旧正常'), dependencies: {}, enabled: 1 }],
-    [damagedId,{ id: damagedId, name: '旧损坏', payload: namedCollision ? bad : false,
+    [damagedId,{ id: damagedId, name: namedCollision ? 'B' : '旧损坏', payload: namedCollision ? bad : false,
       dependencies: namedCollision ? recoveredDeps : {}, enabled: 1 }],
   ])
   if (!legacyBad) live.delete(damagedId)
@@ -118,6 +118,17 @@ for (const field of ['id', 'name']) test('共用发布与存量读取不补齐�
     assert.equal(item.reason, issue)
     assert.deepEqual((await readSharedSchemeRecovery(item.id)).entries[0].raw, original)
   }
+})
+
+test('现行库里损坏的单套流程不参与依赖收集，其他方案仍可读取并能取回坏行', async t => {
+  const { seed } = fakeDb(t, { legacyBad: false })
+  const broken = { ...good('坏流程'), slots:[null] }
+  seed('corrupt', broken, {})
+  assert.deepEqual((await listSharedSchemes()).map(row=>row.name),['旧正常'])
+  const { quarantined } = await listAdminSharedSchemes()
+  assert.equal(quarantined.length,1)
+  assert.match(quarantined[0].reason,/招式流程/)
+  assert.deepEqual((await readSharedSchemeRecovery(quarantined[0].id)).entries[0].raw, broken)
 })
 
 test('整份替换：旧正常区替换，新损坏拒绝且旧损坏可见可导出，公开列表仅返回 A/C', async (t) => {

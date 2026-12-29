@@ -4,9 +4,16 @@ import {
 } from './schemeValidation.js'
 
 // 旧发布编号由旧表生成。升级后仍可识别同一来源，是否复用另由方案内容比较决定。
-export function upgradedPresetId(id) {
-  return typeof id === 'string' && /^schv[78]-[a-zA-Z0-9_-]{1,52}$/.test(id)
-    ? 'schv' + SCHEME_PACK_VERSION + '-' + id : undefined
+export async function upgradedPresetId(id, sourceVersion) {
+  if (typeof id !== 'string' || !id.trim()) throw new Error('旧共用方案编号无效')
+  const prefix = 'schv' + SCHEME_PACK_VERSION + '-'
+  if (/^schv[78]-[a-zA-Z0-9_-]{1,52}$/.test(id)) return prefix + id
+  // 服务端只提供 v7、v8 来源。更早的本机副本没有可对应的新发布记录。
+  if (sourceVersion !== 7 && sourceVersion !== 8) return id
+  if (!globalThis.crypto?.subtle) throw new DOMException('旧共用方案编号需要在 HTTPS 或本机环境中升级', 'NotSupportedError')
+  const bytes = new TextEncoder().encode('v' + sourceVersion + '/' + id)
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes)
+  return prefix + Array.from(new Uint8Array(digest, 0, 16), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
 function sourceTable(raw, name) {
@@ -29,9 +36,6 @@ function convertEntry(raw, notices) {
   if (issue) throw new Error(issue)
 
   const entry = structuredClone(raw)
-  if (entry.origin === 'preset' && entry.sharedPresetId) {
-    entry.sharedPresetId = upgradedPresetId(entry.sharedPresetId) ?? entry.sharedPresetId
-  }
   const panels = sourceTable(entry.slotPanels, '角色面板')
   const legacy = sourceTable(entry.anomalySlotPanels, '旧面板')
   const levels = sourceTable(entry.panelState.skillTalentLevelsByAgent, '技能等级')
@@ -67,9 +71,9 @@ function convertEntry(raw, notices) {
 
 /**
  * @param {any} input
- * @param {{presetSkills?: any[], chooseFlow?: Function}} [options]
+ * @param {{presetSkills?: any[], chooseFlow?: Function, sourceVersion?: number}} [options]
  */
-export function convertV8SchemePack(input, { presetSkills = [], chooseFlow } = {}) {
+export async function convertV8SchemePack(input, { presetSkills = [], chooseFlow, sourceVersion = 8 } = {}) {
   if (input?.version !== 8) throw new Error('需要版本 8 的方案文件')
   const issue = schemeEnvelopeIssue(input)
   if (issue || 'customSkills' in input || 'skillGroups' in input || 'customGroups' in input) {
@@ -82,6 +86,9 @@ export function convertV8SchemePack(input, { presetSkills = [], chooseFlow } = {
     try {
       const changes = []
       const entry = convertEntry(raw, changes)
+      if (entry.origin === 'preset' && entry.sharedPresetId != null) {
+        entry.sharedPresetId = await upgradedPresetId(entry.sharedPresetId, sourceVersion)
+      }
       const report = inspectLocalScheme(entry, presetSkills)
       if (report.blockingReason) {
         const archive = report.entry.flowVariants

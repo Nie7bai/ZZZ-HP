@@ -303,7 +303,7 @@ test('网页新建方案的毫秒排序值在合并、替换、预检和读取�
   const { pack: v8 } = convertV7SchemePack(v7, { presetSkills: [] })
   await assert.rejects(importSharedSchemes(v8), /版本 8/)
   const { convertV8SchemePack } = await import('../../src/shared/schemeV8Conversion.js')
-  const { pack } = convertV8SchemePack(v8)
+  const { pack } = await convertV8SchemePack(v8, { sourceVersion: 6 })
   for (const mode of ['merge', 'replace']) {
     const result = await importSharedSchemes(pack, { mode })
     assert.equal(result.imported, 1)

@@ -142,7 +142,7 @@ function convertOldFile(event: Event) {
   input.value = ''
   if (!file) return
   return withUpgradeStatus(async () => {
-    const { converted, notices, history } = upgradeFile(JSON.parse(await file.text()), upgradePresets().presetSkills, chooseUpgradeFlow)
+    const { converted, notices, history } = await upgradeFile(JSON.parse(await file.text()), upgradePresets().presetSkills, chooseUpgradeFlow)
     if (history) downloadArchiveJson(history, 'zzz-hp-scheme-history')
     const json = JSON.stringify(converted, null, 2)
     const preview = await props.previewImport(json, 'replace')

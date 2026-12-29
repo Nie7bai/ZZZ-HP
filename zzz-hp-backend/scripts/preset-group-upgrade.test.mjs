@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import pool from '../src/config/db.js'
 import { upsertSkillGroup, deleteSkillGroup } from '../src/services/skillGroupService.js'
-import { readOriginalSharedSchemes, upgradeSharedSchemes, listSharedSchemes, importSharedSchemes } from '../src/services/sharedSchemeService.js'
+import { readOriginalSharedSchemes, upgradeSharedSchemes, listSharedSchemes, importSharedSchemes, updateSharedScheme } from '../src/services/sharedSchemeService.js'
 
 const first = { skillId: 'a', count: 1, order: 0, includeInFlow: true }
 const group = { name: '预设', agentId: 'a', members: [first] }
@@ -103,6 +103,11 @@ function upgradeFixture(t, version = 7) {
         return [target.live.filter(row => !sql.includes('AND enabled = 1') || row.enabled)]
       }
       return [[]]
+    }
+    if (sql === 'UPDATE calculator_shared_scheme_v9 SET name = ? WHERE id = ?') {
+      const row = target.live.find(row => row.id === args[1])
+      row.name = args[0]
+      return [{affectedRows:1}]
     }
     assert.ok(staged)
     assert.match(sql, /^INSERT INTO calculator_shared_scheme_v9/)
@@ -303,6 +308,45 @@ test('v8 只引用自建跟随副本也会按正文查询并锁定官方源，�
   const [item]=await listSharedSchemes()
   assert.equal(item.payload.customSkills[0].clonedFromSkillId,'origin')
   assert.equal(item.payload.slots[0].flow[0].skillId,'copy')
+})
+
+test('损坏单套流程先留档，健康共用方案合并读依赖，确认时重新锁定', async t => {
+  const db = oldV8Scheme(t, true)
+  const [good] = db.source
+  const broken = { ...good, id:'damaged', payload:JSON.stringify({
+    ...JSON.parse(good.payload), slots:[null], customSkills:[{id:'not-required'}],
+  }) }
+  db.source.push(broken, { ...good, id:'scheme0', enabled:1 })
+  const before = structuredClone(db.source)
+  const {preview, revision} = await readOriginalSharedSchemes()
+  assert.equal(preview.imported,2,JSON.stringify(preview))
+  assert.deepEqual(preview.rejected.map(r=>r.oldId), ['damaged'])
+  assert.match(preview.rejected[0].reason,/招式流程/)
+  assert.deepEqual(db.skillReads.map(r=>r.locked),[false])
+  assert.ok(db.skillReads[0].ids.includes('origin'))
+  assert.ok(!db.skillReads[0].ids.includes('not-required'))
+  await upgradeSharedSchemes(revision,8)
+  assert.deepEqual(db.skillReads.map(r=>r.locked),[false,true,false])
+  assert.deepEqual(db.target.live.map(r=>r.id),['schv9-schv8-0123456789abcdef','schv9-576df98740598ac35564987432ebff0b'])
+  assert.deepEqual(db.target.recovery.find(r=>r.source_key==='v8/damaged').raw,broken)
+  assert.deepEqual(db.source,before)
+})
+
+test('管理员改名后，按原名合并不能覆盖现存正文，整批不写入', async t=>{
+  const db=oldV8Scheme(t)
+  const initial={...JSON.parse(db.source[0].payload),name:'旧名',folder:'/目录'}
+  const pack=schemes=>({type:'zzz-hp-schemes',version:9,schemes})
+  await importSharedSchemes(pack({initial}))
+  const id=db.target.live[0].id
+  await updateSharedScheme(id,{name:'新名'})
+  assert.equal(db.target.live[0].name,'新名')
+  const before=structuredClone(db.target)
+  const conflict={...initial,teamSlots:[{agentId:'a',rank:4}]}
+  await assert.rejects(importSharedSchemes(pack({other:{...initial,name:'另一份'},conflict})), /旧名.*新名/)
+  assert.equal(db.rollback,1)
+  assert.deepEqual(db.target,before)
+  await importSharedSchemes(pack({unique:{...conflict,name:'另存'}}))
+  assert.deepEqual(db.target.live.map(r=>r.name),['新名','另存'])
 })
 
 test('升级查招式失败仍可取回原件和切换版本，不得确认或泄露内部错误', async t => {

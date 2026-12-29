@@ -37,7 +37,7 @@ async function verify(label, fault, test, options = {}) {
     bangbooRefine: 2, panelCalcMode: 'optimal', slots: [{ flow: [] }, { flow: [] }, { flow: [] }],
     panelState: { externalPanel: {}, extraGains: [], enemyInput: { level: 65 } },
   }
-  const schemes = options.schemes?.({ entry }) ?? { A: entry }
+  const schemes = await options.schemes?.({ entry }) ?? { A: entry }
   const seed = await seedCalculatorStorage(storage, {data: { store: { schemes }, loadedSchemeId: options.selected ?? 'A' }})
   const id = seed.created[0].entry.id
   if (fault === 'body' || fault === 'healthy') {
@@ -951,11 +951,11 @@ const pair = defaultAgentBuffDocs.slice(0,2)
     assert.equal((await storage.readScheme(id)).entry.teamSlots[0].panelSources.affixDerivedPanel.atk,2468)
   }, {
     beforeMount(store) { store.agents = agents; store.wengines = wengines },
-    schemes:({entry})=>{
+    schemes:async ({entry})=>{
       const A = { ...entry, id:'A', customSkills:[], teamSlots:[{...slot,wengineId:'w'}],
         slotPanels:{a:{active:'imported',importedPanel:{...createEmptyExternalPanel(),atk:2500},
           ...affix,affixDerivedPanel:oldPanel}} }
-      return convertV8SchemePack({type:'zzz-hp-schemes',version:8,schemes:{A}}).pack.schemes
+      return (await convertV8SchemePack({type:'zzz-hp-schemes',version:8,schemes:{A}})).pack.schemes
     },
   })
 }
