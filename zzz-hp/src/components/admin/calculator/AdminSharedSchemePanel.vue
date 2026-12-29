@@ -87,6 +87,7 @@ const entriesInFolder = computed(() =>
 )
 
 const recoveryOpen = ref(false)
+const recoveryError = ref('')
 const folderSearch = ref('')
 const schemeDetail = ref<SharedSchemeDoc>()
 const availability = ref<'all' | 'enabled' | 'disabled'>('all')
@@ -241,7 +242,7 @@ function downloadHistory(data: unknown, label: string) {
 }
 
 async function downloadRecovery(item: SharedSchemeRecoverySummary) {
-  error.value = ''
+  recoveryError.value = ''
   try {
     const recovery = await fetchSharedSchemeRecovery(item.id)
     const url = URL.createObjectURL(new Blob([recovery], { type: 'application/json' }))
@@ -251,7 +252,7 @@ async function downloadRecovery(item: SharedSchemeRecoverySummary) {
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 0)
   } catch (err) {
-    if (!handleAuthError(err)) error.value = err instanceof Error ? err.message : '导出追溯文件失败'
+    if (!handleAuthError(err)) recoveryError.value = err instanceof Error ? err.message : '导出追溯文件失败'
   }
 }
 
@@ -301,7 +302,7 @@ onActivated(() => {
       description="导入方案库导出的 JSON，发布为所有用户可见的只读预设。用户使用后会复制到本机，修改副本不影响这里。">
       <template #actions>
         <button class="secondary-btn" type="button" :disabled="busy || loading" @click="previewOriginals()">旧版原件与升级</button>
-        <button v-if="quarantined.length" class="secondary-btn" type="button" @click="recoveryOpen = true">
+        <button v-if="quarantined.length" class="secondary-btn" type="button" @click="recoveryError = ''; recoveryOpen = true">
           隔离记录 {{ quarantined.length }}
         </button>
         <span class="shared-total">共 {{ schemes.length }} 个方案</span>
@@ -359,6 +360,7 @@ onActivated(() => {
     <AdminWorkDialog v-if="recoveryOpen" title="隔离记录 · 只读" @close="recoveryOpen = false">
       <div class="shared-recovery">
         <p class="panel-hint">这些方案不能编辑或发布。可导出原始记录，尝试在工具外修复。</p>
+        <p v-if="recoveryError" role="alert">{{ recoveryError }}</p>
         <ul>
           <li v-for="item in quarantined" :key="item.id">
             <strong>{{ item.name }}</strong>

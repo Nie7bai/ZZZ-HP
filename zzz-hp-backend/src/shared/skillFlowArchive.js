@@ -47,7 +47,10 @@ function hasRetiredFlowFields(row) {
 }
 
 function referenceLabel(value) {
-  return typeof value === 'string' && value.trim() ? value : Number.isSafeInteger(value) ? String(value) : '编号缺失或无效'
+  if (Number.isSafeInteger(value)) return String(value)
+  if (typeof value !== 'string' || !value.trim()) return '编号缺失或无效'
+  // 定位与原因可能各带一次编号，避免长编号挤掉中间的具体错误。
+  return value.length <= 80 ? value : (value.slice(0, 48) + '…' + value.slice(-24)).toWellFormed()
 }
 
 function skillSourceLabel(value) {
@@ -177,16 +180,23 @@ export function normalizeFlowVariantArchive(value) {
 }
 
 /** 按原编号定位当前套，不能把隔离时生成的编号当作原选择。 */
-export function activeFlowIssue(source, archive) {
+export function activeFlowIssue(source, archive, details = '') {
   if (archive.activeId) return ''
   const originals = array(source?.variants)
   if (!originals.length) return archive.variants[0].reason
   const id = source.activeId
   const index = typeof id === 'string' && id.trim() ? originals.findIndex(row => row?.id === id) : -1
-  if (index < 0) return '当前流程编号无效，请先选择可用流程'
+  const canChoose = archive.variants.some(row => row.kind === 'editable')
+  if (index < 0) {
+    if (canChoose) return '当前流程编号无效，请先选择可用流程'
+    const causes = details || archive.variants.map(row => row.name + ' ' + (row.reason || '已隔离')).join('；')
+    return '没有可用流程。' + causes
+  }
+  const advice = canChoose ? '，请先选择可用流程' : '，没有可用流程，请核对原件'
   const flow = archive.variants[index]
-  if (flow.id !== id) return flow.reason
-  return `当前流程「${flow.name}」已隔离，请先选择可用流程` + (flow.reason ? '。' + flow.reason : '')
+  // 有效的原编号被重新分配，说明同号流程不唯一，不能将第一套的错误归给当前套。
+  if (flow.id !== id) return '当前流程编号重复' + advice
+  return `当前流程「${flow.name}」已隔离` + advice + (flow.reason ? '。' + flow.reason : '')
 }
 
 /** 单套与多套使用同样的编排检查，隔离时保留原文。 */
@@ -319,14 +329,14 @@ export function resolveSkillReference(item, findSkill, agentId = '') {
   }
   if (!['custom','preset'].includes(item.skillSource)) return missing('来源非法 ' + skillSourceLabel(item.skillSource))
   const skill = findSkill(id)
-  if (!skill) return missing('缺少可用招式 ' + id)
+  if (!skill) return missing('缺少可用招式 ' + referenceLabel(id))
   if (skill.unavailableReason) return missing(skill.unavailableReason)
   if (skill.id !== id || skill.source !== item.skillSource)
-    return missing('来源冲突，需要' + (item.skillSource === 'custom' ? '自建' : '预设') + '招式 ' + id)
-  if (skill.ownerGroupId) return missing('私有招式不能用于普通出招 ' + id)
+    return missing('来源冲突，需要' + (item.skillSource === 'custom' ? '自建' : '预设') + '招式 ' + referenceLabel(id))
+  if (skill.ownerGroupId) return missing('私有招式不能用于普通出招 ' + referenceLabel(id))
   if (skill.agentId && agentId && skill.agentId !== agentId)
     return missing('专属招式属于 ' + skill.agentId + '，不能用于 ' + agentId)
-  if (!isSkillDamageType(skill.damageType)) return { ...missing('伤害类型无效 ' + skill.name + ' ' + id + '（' + String(skill.damageType) + '）'), invalidType: true }
+  if (!isSkillDamageType(skill.damageType)) return { ...missing('伤害类型无效 ' + skill.name + ' ' + referenceLabel(id) + '（' + String(skill.damageType) + '）'), invalidType: true }
   return { skill, id, reason: '' }
 }
 
@@ -370,7 +380,7 @@ export function inspectFlowReferences(slots, teamSlots, findSkill, label = '') {
       const referenceIssue = eventReferenceIssue(row, ref, owner)
       const participantIssue = referenceIssue ? '' : anomalyParticipantIssue(row, ref, owner, teamSlots)
       const reason = referenceIssue || participantIssue
-      const where = position + ' 行' + (rowIndex + 1) + '「' + referenceLabel(row?.id) + '」 招式 ' + ref.id + '（' + skillSourceLabel(row?.skillSource) + '）'
+      const where = position + ' 行' + (rowIndex + 1) + '「' + referenceLabel(row?.id) + '」 招式 ' + referenceLabel(ref.id) + '（' + skillSourceLabel(row?.skillSource) + '）'
       if (reason) issues.push(where + ' ' + reason)
       required.push({ ...ref, slotIndex, row, rowIndex, where, reason, missingAnomalyParticipant: Boolean(participantIssue) })
     }
@@ -410,7 +420,7 @@ export function inspectSchemeFlows(entry, directory, options = {}) {
   const targetNotices = []
   if (entry.panelState) projected.panelState = reviewGainTargets(entry.panelState, directory, targetNotices, options)
   notices.push(...targetNotices)
-  const blockingReason = single ? reason : activeFlowIssue(flowVariants, { activeId, variants })
+  const blockingReason = single ? reason : activeFlowIssue(flowVariants, { activeId, variants }, reason)
   // 草稿保留仍可修正的引用。对外交换时才把缺少必需依赖的套隔离。
   const editableArchive = { ...archive, variants: variants.map((variant, i) =>
     variant.kind === 'isolated' ? archive.variants[i] : variant) }

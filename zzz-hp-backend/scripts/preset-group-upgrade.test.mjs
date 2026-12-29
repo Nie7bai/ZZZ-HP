@@ -362,6 +362,28 @@ test('v7 正文混用自建列表或旧目录损坏时跳过独有预设，预�
   assert.deepEqual(db.source, before)
 })
 
+test('v8 预览在没有可选流程时展示缺失招式原因，升级后仍可取回完整编号', async t => {
+  const db = oldV8Scheme(t)
+  const [healthy] = db.source
+  const payload = JSON.parse(healthy.payload)
+  delete payload.slots
+  const skillId = 'lost-' + 'x'.repeat(295)
+  payload.flowVariants = { activeId: null, variants: [
+    { id: 'bad', name: '坏套', kind: 'editable', slots: [
+      { flow: [{ id: 'row', count: 1, skillId, skillSource: 'preset' }] },
+    ] },
+  ] }
+  const broken = { ...healthy, id: 'bad', payload: JSON.stringify(payload) }
+  db.source.push(broken)
+  const { preview, revision } = await readOriginalSharedSchemes(8)
+  assert.equal(preview.imported, 1)
+  const [{ reason, recoveryId }] = preview.rejected
+  assert.ok(reason.length <= 500)
+  assert.match(reason, /没有可用流程.*坏套.*槽位 1.*行1.*lost-.*缺少可用招式/)
+  await upgradeSharedSchemes(revision, 8)
+  assert.deepEqual(db.target.recovery.find(item => item.id === recoveryId).raw, broken)
+})
+
 test('v8 新隔离的备用流程在预览标明位置，旧隔离不重复通知，升级后可读回健康套及原件', async t => {
   const db = oldV8Scheme(t)
   const [row] = db.source

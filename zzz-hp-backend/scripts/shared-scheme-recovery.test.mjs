@@ -468,6 +468,48 @@ const presetEntry = skillId => ({ ...good('预设'), slots: [
 ] })
 const followingSkill = { ...presetSkillRow('copy'), cloned_from_skill_id: 'origin', clone_relation_mode: 'follow' }
 
+test('管理列表在没有可选流程时显示实际损坏位置，同号流程不误报某一套的行错误', async t => {
+  const { seed } = fakeDb(t, { legacyBad: false })
+  const a = { ...brokenFlow, id: 'dup', slots: [singleSlot({ count: -1 })] }
+  const b = { ...a, name: '乙', slots: [] }
+  const ok = { ...b, id: 'ok', name: '可用' }
+  seed('lost', { ...good('无当前套'), flowVariants: { activeId: 'gone', variants: [a] } }, {})
+  const reasons = new Set()
+  for (const variants of [[a, b, ok], [b, a, ok]]) {
+    const entry = { ...good('重复'), flowVariants: { activeId: 'dup', variants } }
+    seed('dup', entry, {})
+    const { quarantined } = await listAdminSharedSchemes()
+    const reason = quarantined.find(item => item.sourceKey === 'lost').reason
+    assert.match(reason, /没有可用流程.*槽位 1.*次数/)
+    assert.doesNotMatch(reason, /选择可用流程/)
+    reasons.add(quarantined.find(item => item.sourceKey === 'dup').reason)
+    assert.throws(() => buildSharedSchemeRows(pack({ entry })), error =>
+      /流程编号重复/.test(error.message) && !error.message.includes('次数'))
+  }
+  assert.equal(reasons.size, 1)
+  assert.match([...reasons][0], /流程编号重复/)
+})
+
+test('管理摘要保留单套和多套的缺失原因与位置，截短展示不截短实际引用', async t => {
+  const { seed } = fakeDb(t, { legacyBad: false })
+  for (const length of [300, 800]) {
+    const id = 'long-' + 'x'.repeat(length - 10) + '-last'
+    const single = presetEntry(id)
+    const multi = { ...good('多套'), flowVariants: { activeId: 'bad', variants: [
+      { id: 'bad', name: '坏套', kind: 'editable', slots: single.slots },
+    ] } }
+    for (const entry of [single, multi]) {
+      seed('stored', entry, {})
+      const [item] = (await listAdminSharedSchemes()).quarantined
+      assert.ok(item.reason.length <= 500)
+      assert.match(item.reason, /槽位 1.*行1.*long-.*缺少可用招式/)
+      assert.deepEqual((await readSharedSchemeRecovery(item.id)).entries[0].raw, entry)
+      assert.ok(pool.query.mock.calls.some(({ arguments: [sql, params] }) =>
+        /FROM calculator_skills/.test(sql) && params[0].includes(id)))
+    }
+  }
+})
+
 for (const id of ['origin', 'copy']) test('预设或跟随源倍率未切换时，招式列表、共用发布与预检一致拒绝 ' + id, async t => {
   const presetSkills = [followingSkill, { ...presetSkillRow('origin'), multiplier_mode: null }]
   const { trace, seed } = fakeDb(t, { legacyBad: false, presetSkills })

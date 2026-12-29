@@ -7,7 +7,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { REPO_ROOT } from './_paths.mjs'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 import { fetchSharedSchemeRecovery, importSharedSchemesFile } from '../src/api/sharedSchemes.ts'
-import { importDamageCalcHistoryIntoStorage, useSharedSchemeIntoStorage } from '../src/utils/damageCalcHistory.ts'
+import { exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage, useSharedSchemeIntoStorage } from '../src/utils/damageCalcHistory.ts'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 const own = { id: 'own', name: '自用', agentId: 'yixuan', source: 'custom', damageType: 'normal',
   baseMult: 123, multiplierMode: 'fixed', skillTypes: ['basic'] }
@@ -59,6 +59,33 @@ await test('管理员取回追溯文件时不再解析原件内的数字，旧�
   assert.equal(await fetchSharedSchemeRecovery('existing:B'), text)
   data = JSON.parse(text)
   await assert.rejects(fetchSharedSchemeRecovery('existing:B'), /更新.*服务/)
+})
+
+await test('个人批量导出按方案标出已隔离流程的原因，保留原件且不自动改选', async () => {
+  const schemes = {}
+  for (const name of ['甲', '乙']) {
+    const entry = scheme(name)
+    const { slots } = entry
+    delete entry.slots
+    entry.customSkills = [own]
+    entry.flowVariants = { activeId: 'lost', variants: [
+      { id: 'lost', name: name + '旧套', kind: 'isolated', reason: name + '损坏', rawJson: JSON.stringify({ name }) },
+      { id: 'ok', name: '可用', kind: 'editable', slots },
+    ] }
+    schemes[entry.id] = entry
+  }
+  const storage = {
+    readSchemeSnapshot: async () => ({ store: { schemes, dirs: {} }, currentSchemeId: null }),
+    presetSkillsForExport: () => [],
+  }
+  const data = JSON.parse(await exportDamageCalcHistoryFromStorage({ storage }))
+  assert.equal(data.warnings.length, 2)
+  for (const { id, name, flowVariants } of Object.values(schemes)) {
+    assert.ok(data.warnings.some(text => text.includes(name + '旧套') && text.includes(name + '损坏') && text.includes('/' + name)))
+    assert.equal(data.schemes[id].flowVariants.activeId, null)
+    assert.deepEqual(data.schemes[id].flowVariants.variants, flowVariants.variants)
+    assert.equal(flowVariants.activeId, 'lost')
+  }
 })
 
 await test('管理页先校验全包，损坏方案定位到路径且不请求目录或上传', async t => {

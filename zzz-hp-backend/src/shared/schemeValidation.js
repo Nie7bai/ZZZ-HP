@@ -247,16 +247,13 @@ export function schemePublicationIssue(value) {
   if (issue || value.flowVariants === undefined) return issue
   const archive = normalizeFlowVariantArchive(value.flowVariants)
   const currentIssue = activeFlowIssue(value.flowVariants, archive)
-  // 指定了当前套时先解释它为何不可用。没有指定且整份损坏时保留具体的结构错误。
-  if (currentIssue && (value.flowVariants?.activeId != null || archive.variants.some(flow => flow.kind === 'editable'))) {
-    return currentIssue
-  }
+  if (currentIssue) return currentIssue
   for (const [index, flow] of archive.variants.entries()) {
     if (flow.kind === 'isolated' && value.flowVariants?.variants?.[index]?.kind !== 'isolated') {
       return flow.name + ' ' + flow.reason
     }
   }
-  return currentIssue
+  return ''
 }
 
 /** 方案外层只在这里定义。多流程按套隔离，单流程允许省略空数组。 */

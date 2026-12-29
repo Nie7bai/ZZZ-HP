@@ -445,8 +445,8 @@ export function buildDamageCalcHistoryPack(input: {
     const report = inspectLocalScheme(stored, input.presetSkills ?? [])
     // 导出保留无法计算的原文，不能因为本机缺少依赖而跳过整套。
     schemes[key] = report.blockingReason ? stored : report.entry
-    const reason = report.blockingReason || report.reason
-    if (reason) warnings.push(reason)
+    const reason = report.reason || report.blockingReason
+    if (reason) warnings.push(schemeKeyToPath(key) + ' ' + reason)
     warnings.push(...report.notices)
   }
   const dirs = selectedIds.size > 0 ? pruneDirsForSchemes(store.dirs, schemes) : store.dirs
