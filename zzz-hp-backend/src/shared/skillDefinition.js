@@ -73,6 +73,14 @@ export const SKILL_TALENT_LEVEL_KEYS = Object.freeze([
   'chainUltimate',
 ])
 
+/** 影画档位对应的技能等级上下限 */
+export function skillTalentLevelBoundsForRank(rank) {
+  const r = Math.max(0, Math.min(6, Math.round(Number(rank) || 0)))
+  if (r >= 5) return { min: 5, max: 16 }
+  if (r >= 3) return { min: 3, max: 14 }
+  return { min: 1, max: 12 }
+}
+
 /**
  * 招式类型到五大类等级键的映射。按 `skillTypes` 数组顺序取第一个可映射项，
  * 与 `zzz-hp/src/utils/skillTalentLevels.ts` 的 `TYPE_TO_TALENT_KEY` 一致。

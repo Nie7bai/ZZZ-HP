@@ -4,12 +4,13 @@ import {
   resolveSkillMultiplierSettings,
   resolveSkillTalentLevelKey,
   SKILL_TALENT_LEVEL_KEYS,
+  skillTalentLevelBoundsForRank,
 } from '@shared/skillDefinition.js'
 
 /** 面板导入配置的五大类技能等级（连携/终结共用一档） */
 export type SkillTalentLevelKey = SkillMultiplierTalentLevelKey
 
-export { resolveSkillTalentLevelKey, SKILL_TALENT_LEVEL_KEYS }
+export { resolveSkillTalentLevelKey, SKILL_TALENT_LEVEL_KEYS, skillTalentLevelBoundsForRank }
 export const computeNanokaBaseMultPercent = computeSkillGrowthBaseMultPercent
 
 export type SkillTalentLevels = Record<SkillTalentLevelKey, number>
@@ -39,17 +40,6 @@ export const SKILL_TALENT_LEVEL_LABELS: Record<SkillTalentLevelKey, string> = {
 }
 
 export const DEFAULT_SKILL_TALENT_LEVEL = 12
-
-/** 影画档位对应的技能等级上下限 */
-export function skillTalentLevelBoundsForRank(rank: number | null | undefined): {
-  min: number
-  max: number
-} {
-  const r = Math.max(0, Math.min(6, Math.round(Number(rank) || 0)))
-  if (r >= 5) return { min: 5, max: 16 }
-  if (r >= 3) return { min: 3, max: 14 }
-  return { min: 1, max: 12 }
-}
 
 /** 未配置时默认取该影画档位上限 */
 export function defaultSkillTalentLevelForRank(rank: number | null | undefined): number {

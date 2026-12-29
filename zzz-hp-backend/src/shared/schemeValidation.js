@@ -1,6 +1,7 @@
 import { normalizePersonalSkill } from './personalSkill.js'
 import { containsRetiredSkillData } from './skillTargets.js'
 import { buildSkillDirectory, inspectSchemeFlows, definitionId, groupMemberCount, groupMemberSkillId } from './skillFlowArchive.js'
+import { slotConfigurationIssue } from './slotConfiguration.js'
 import { validSlotDiscs, uniqueEquippedDiscs } from './driveDiscRules.js'
 
 export const isSchemeRecord = value => value != null && typeof value === 'object' && !Array.isArray(value)
@@ -164,6 +165,10 @@ export function teamSlotStructureIssue({ teamSlots: slots, activeSlot }) {
   if (slots.some(slot => slot.agentId != null && typeof slot.agentId !== 'string')) return '队伍槽位的角色编号格式无效'
   if (!slots.every(validSlotDiscs) || !uniqueEquippedDiscs(slots)) return '队伍驱动盘配置无效'
   return ''
+}
+
+export function configuredTeamIssue(entry) {
+  return teamSlotStructureIssue(entry) || slotConfigurationIssue(entry)
 }
 
 /** 正式写入和外部方案共用正文校验。本机编号及目录由事务分配。 */

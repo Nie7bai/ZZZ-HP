@@ -1,0 +1,78 @@
+import { convertV8SchemePack } from '../src/shared/schemeV8Conversion.js'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { configuredTeamIssue } from '../src/shared/schemeValidation.js'
+
+test('角色编号在一支队中唯一，空位可以重复，显示真实位置', () => {
+  const check = (...ids) => configuredTeamIssue({ teamSlots: ids.map(agentId => ({ agentId })) })
+  assert.equal(check(), '')
+  assert.equal(check('A', null, 'B'), '')
+  assert.equal(check('', undefined, null), '')
+  assert.match(check('A', '', 'A'), /A.*1.*3/)
+  assert.match(check('B', 'B', 'B'), /B.*1.*2.*3/)
+})
+
+const panels = () => ({
+  active: 'imported', importedPanel: { atk: 2500, impact: null }, importedConvertBaked: { critRate: 12 },
+  affixDerivedPanel: { atk: 2200 }, affixCounts: { critRate: 0, critDmg: 8 },
+  affixDriveDiscMainStats: { slot4MainStat: 'critRate' },
+})
+
+test('新格式拒绝混存、空槽配置、非法面板、越界技能，允许缺省与零', () => {
+  const check = slot => configuredTeamIssue({ teamSlots: [slot] })
+  const valid = { agentId: 'A', rank: 3, panelSources: panels(), skillTalentLevels: { basic: 3 } }
+  assert.equal(check(valid), '')
+  for (const slot of [
+    { ...valid, agentId: '' }, { ...valid, skillTalentLevels: { basic: 2 } },
+    { ...valid, skillTalentLevels: { basic: 15 } }, { ...valid, affixCounts: {} },
+    ...[{ active: 'other' }, { importedPanel: { atk: '100' } }, { affixCounts: { critDmg: -1 } },
+      { importedConvertBaked: { critRate: null } }, { affixDriveDiscMainStats: { slot6MainStat:'critRate' } }]
+      .map(patch => ({ ...valid, panelSources: { ...panels(), ...patch } })),
+  ]) assert.match(check(slot), /槽位 1/)
+  assert.ok(configuredTeamIssue({ teamSlots: [], slotPanels: {} }))
+  assert.ok(configuredTeamIssue({ teamSlots: [], panelState: { skillTalentLevelsByAgent: {} } }))
+})
+
+const v8 = name => ({
+  name, id: name, savedAt: 1, slots: [{ flow: [] }], customSkills: [],
+  teamSlots: [{ agentId: 'B' }, {}, { agentId: 'A' }],
+  slotPanels: { A: panels(), LEFT: panels() },
+  panelState: { skillTalentLevelsByAgent: { A: { basic: 8 }, B: { special: 2 }, LEFT: { assist: 5 } } },
+})
+
+test('v8 只给原槽转移在队记录，重复与混存原件报错留档，输入不变', () => {
+  const good = v8('good')
+  const bad = v8('bad')
+  bad.teamSlots[0].agentId = 'A'
+  const mixed = v8('mixed')
+  mixed.teamSlots[0].panelSources = panels()
+  const raw = { type: 'zzz-hp-schemes', version: 8, currentId: 'bad', schemes: { good, bad, mixed } }
+  const before = structuredClone(raw)
+  const { pack, notices, rejected } = convertV8SchemePack(raw)
+  assert.deepEqual(raw, before)
+  assert.equal(pack.version, 9)
+  assert.equal(pack.currentId, null)
+  assert.deepEqual(Object.keys(pack.schemes), ['good'])
+  assert.deepEqual(pack.schemes.good.teamSlots, [
+    { agentId:'B', skillTalentLevels:{ special:2 } }, {},
+    { agentId:'A', panelSources:panels(), skillTalentLevels:{ basic:8 } },
+  ])
+  assert.doesNotMatch(JSON.stringify(pack), /LEFT|slotPanels|skillTalentLevelsByAgent/)
+  assert.match(notices.join(' '), /LEFT/)
+  assert.deepEqual(rejected.map(r => r.entry), [bad, mixed])
+  assert.match(rejected[0].reason, /A.*1.*3/)
+})
+
+test('旧单面板和槽上词条只在明确转换时归位，重复来源不猜测', () => {
+  const row = v8('legacy')
+  row.panelCalcMode = 'affix'
+  row.anomalySlotPanels = { B: { atk: 3400 } }
+  row.teamSlots[0].affixCounts = { critRate: 5 }
+  const raw = { type:'zzz-hp-schemes', version:8, schemes:{ legacy:row } }
+  const { pack } = convertV8SchemePack(raw)
+  assert.deepEqual(pack.schemes.legacy.teamSlots[0].panelSources,
+    { active:'affixDerived', affixDerivedPanel:{ atk:3400 }, affixCounts:{ critRate:5 } })
+  row.anomalySlotPanels.A = { atk: 10 }
+  assert.match(convertV8SchemePack(raw).rejected[0].reason, /重复/)
+  assert.throws(() => convertV8SchemePack(pack), /版本/)
+})

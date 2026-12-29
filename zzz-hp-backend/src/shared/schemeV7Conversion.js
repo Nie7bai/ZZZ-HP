@@ -1,4 +1,4 @@
-import { inspectLocalScheme, requireUsableFlows, schemeEnvelopeIssue, schemeStructureIssue, SCHEME_PACK_VERSION } from './schemeValidation.js'
+import { inspectLocalScheme, requireUsableFlows, schemeEnvelopeIssue, schemeStructureIssue } from './schemeValidation.js'
 import { definitionId } from './personalSkill.js'
 
 /** 共享库只用于识别不可安全升级的引用，不向方案分配定义。
@@ -45,7 +45,7 @@ export function convertV7SchemePack(input, { presetSkills = [] } = {}) {
   }
   const unassigned = customSkills
   if (unassigned.length || skillGroups.length) notices.push('仅留档的招式 ' + unassigned.length + '，历史组 ' + skillGroups.length)
-  const pack = { ...body, version:SCHEME_PACK_VERSION, schemes }
+  const pack = { ...body, version:8, schemes }
   if (pack.currentId && !schemes[pack.currentId]) pack.currentId = null
   return { pack, unassigned, skillGroups, notices, rejected }
 }

@@ -66,6 +66,8 @@ export interface AgentPanelSources {
 }
 
 export interface DamageCalcTeamSlotSnapshot {
+  panelSources?: AgentPanelSources
+  skillTalentLevels?: import('@/utils/skillTalentLevels').SkillTalentLevels
   agentId: string
   rank: number
   wengineId: string

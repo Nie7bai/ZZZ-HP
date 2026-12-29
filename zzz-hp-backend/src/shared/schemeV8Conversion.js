@@ -1,0 +1,89 @@
+import { duplicateAgentIssue } from './slotConfiguration.js'
+import {
+  configuredTeamIssue, inspectLocalScheme, isSchemeRecord, schemeEnvelopeIssue, schemeStructureIssue,
+} from './schemeValidation.js'
+
+export const SLOT_CONFIGURATION_VERSION = 9
+
+function sourceTable(raw, name) {
+  if (raw === undefined) return {}
+  if (!isSchemeRecord(raw) || Object.values(raw).some(value => !isSchemeRecord(value))) {
+    throw new Error(name + '格式无效')
+  }
+  return raw
+}
+
+function mergeLegacyField(sources, key, value) {
+  if (value === undefined) return
+  if (Object.hasOwn(sources, key)) throw new Error('重复的旧面板字段 ' + key)
+  sources[key] = value
+}
+
+/** 原件先按旧版规则检查。离队记录只留在原件，不能分配给空槽或同名角色。 */
+function convertEntry(raw, notices) {
+  const issue = schemeStructureIssue(raw)
+  if (issue) throw new Error(issue)
+  const duplicate = duplicateAgentIssue(raw.teamSlots)
+  if (duplicate) throw new Error(duplicate)
+
+  const entry = structuredClone(raw)
+  const panels = sourceTable(entry.slotPanels, '角色面板')
+  const legacy = sourceTable(entry.anomalySlotPanels, '旧面板')
+  const levels = sourceTable(entry.panelState.skillTalentLevelsByAgent, '技能等级')
+  const unmatched = new Set([...Object.keys(panels), ...Object.keys(legacy), ...Object.keys(levels)])
+  const legacyKind = entry.panelCalcMode === 'affix' ? 'affixDerived' : 'imported'
+  for (const slot of entry.teamSlots) {
+    if ('panelSources' in slot || 'skillTalentLevels' in slot) throw new Error('混用新旧槽位配置')
+    const id = slot.agentId
+    if (!id) continue
+    unmatched.delete(id)
+    const sources = Object.hasOwn(panels, id) ? panels[id] : { active: legacyKind }
+    if (Object.hasOwn(legacy, id)) mergeLegacyField(sources, legacyKind + 'Panel', legacy[id])
+    for (const key of ['affixCounts', 'affixDriveDiscMainStats']) {
+      mergeLegacyField(sources, key, slot[key])
+      delete slot[key]
+    }
+    if (Object.hasOwn(panels, id) || Object.keys(sources).length > 1) slot.panelSources = sources
+    if (Object.hasOwn(levels, id)) slot.skillTalentLevels = levels[id]
+  }
+  delete entry.slotPanels
+  delete entry.anomalySlotPanels
+  delete entry.panelState.skillTalentLevelsByAgent
+  const problem = configuredTeamIssue(entry)
+  if (problem) throw new Error(problem)
+  if (unmatched.size) notices.push('离队角色的配置仅保留在原件中 ' + [...unmatched].join('、'))
+  return entry
+}
+
+/**
+ * @param {any} input
+ * @param {{presetSkills?: any[]}} [options]
+ */
+export function convertV8SchemePack(input, { presetSkills = [] } = {}) {
+  if (input?.version !== 8) throw new Error('需要版本 8 的方案文件')
+  const issue = schemeEnvelopeIssue(input)
+  if (issue || 'customSkills' in input || 'skillGroups' in input || 'customGroups' in input) {
+    throw new Error(issue || 'v8 方案包混入旧共享定义')
+  }
+  const notices = []
+  const rejected = []
+  const schemes = Object.create(null)
+  for (const [key, raw] of Object.entries(input.schemes)) {
+    try {
+      const changes = []
+      const entry = convertEntry(raw, changes)
+      const report = inspectLocalScheme(entry, presetSkills)
+      if (report.blockingReason) throw new Error(report.blockingReason)
+      schemes[key] = report.entry
+      for (const change of changes) notices.push(key + ' ' + change)
+    } catch (error) {
+      if (error.constructor !== Error) throw error
+      const reason = error.message
+      rejected.push({ key, reason, entry: raw })
+      notices.push(key + ' 保留原件待处理 ' + reason)
+    }
+  }
+  const pack = { ...input, version: SLOT_CONFIGURATION_VERSION, schemes }
+  if (pack.currentId && !Object.hasOwn(schemes, pack.currentId)) pack.currentId = null
+  return { pack, notices, rejected }
+}
