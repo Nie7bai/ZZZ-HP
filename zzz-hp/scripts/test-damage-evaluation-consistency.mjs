@@ -3,12 +3,13 @@ import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
 import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
 import { calculateFixedDamageComparisonRow } from '../src/utils/fixedDamageComparison.ts'
 import { buildAlignedDirectFormulaGroup, buildDirectDamageExpectedProcessItems } from '../src/utils/directDamageDisplay.ts'
-import { buildOptimalEvalContext, clearAffixEvalCache, evaluateAffixCounts, evaluateAffixCountsForSweep } from '../src/utils/optimalAffixAlloc.ts'
+import { buildOptimalEvalContext, clearAffixEvalCache, evaluateAffixCounts, evaluateAffixCountsForSweep, evaluateAffixCountsWithCacheInfo } from '../src/utils/optimalAffixAlloc.ts'
+import { extraGainFromLibraryEntry } from '../src/utils/affixLibrary.ts'
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
 import { createEmptyMultiSlotBuffSelection } from '../src/utils/panelBuffCalc.ts'
 import { chooseRecipient } from '../src/utils/singleBuffRecipient.ts'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
-import { makePanel, testAgent } from './_effectPipelineHarness.mjs'
+import { extraCard, makePanel, testAgent } from './_effectPipelineHarness.mjs'
 
 const prepared = [{ id: 'prepared', skillId: 'event-skill', skillSource: 'custom' }]
 const flow = [{ id: 'row', ownerAgentId: 'owner', skillId: 'event-skill', skillSource: 'custom', count: 1, staggerPhase: 'normal', critMode: 'expected' }]
@@ -78,6 +79,59 @@ for (const mode of ['ordinary', 'extra-team', 'extra', 'single']) {
     }
   })
 }
+
+// 1 号独自出手，2 号只提供队伍异化系数。1 号的直伤可复用，异常伤害会随试算档位变化。
+function teammateTrial(kind) {
+  const f = fixture(kind, {
+    agents: [testAgent('owner', { element: kind === 'turbulence' ? '风' : '火' }), testAgent('power', { element: '流明' })],
+    panels: {
+      owner: makePanel({ atk: 1500, mastery: 100, attributeAnomalyMult: 100, anomalyReleaseMult: 100, turbulenceBaseMult: 100, disorderBaseMult: 100 }),
+      power: makePanel({ atk: 2000 }),
+    },
+    flow, enemyInput: undefined,
+  })
+  return buildOptimalEvalContext(input(f, 1, { slotBuffSelections: createEmptyMultiSlotBuffSelection() }).contextInput)
+}
+
+function assertGainOrders(ctx, gain, expected) {
+  const counts = createEmptyAffixCounts()
+  const trial = index => evaluateAffixCountsWithCacheInfo(ctx, counts, undefined, undefined, index ? [gain] : [])
+  for (const i of [0, 1]) {
+    clearAffixEvalCache()
+    assert.equal(trial(i).value.grandTotal, expected[i])
+  }
+  for (const order of [[0, 1], [1, 0]]) {
+    clearAffixEvalCache()
+    for (const i of order) {
+      assert.equal(trial(i).value.grandTotal, expected[i])
+      assert.equal(trial(i).cacheHit, true)
+    }
+    assert.equal(evaluateAffixCountsForSweep(ctx, counts).grandTotal, expected[0])
+  }
+}
+
+const mutationGain = extraGainFromLibraryEntry({
+  id: 'mutation', target: 'gain:mutationCoeff', perRoll: 20, label: '异化系数', scope: 'general',
+}, 1)
+for (const kind of ['attributeAnomaly', 'anomalyRelease', 'turbulence', 'disorder', 'additionalDamage']) {
+  check('B1 异化词条变化影响队友 ' + kind, () => {
+    assertGainOrders(teammateTrial(kind), mutationGain, kind === 'additionalDamage' ? [91, 109] : [1363, 1636])
+  })
+}
+for (const applySlot of [0, 'team']) {
+  check('B1 手工卡片不污染其他候选与扫掠 ' + applySlot, () => {
+    const gain = extraCard('manual', { value: 20 }, { applySlot, sourceSlot: 1 })
+    assertGainOrders(teammateTrial('normal'), gain, [699, 839])
+  })
+}
+check('B1 试算槽的异化词条不妨碍无关直伤复用', () => {
+  const ctx = teammateTrial('normal')
+  clearAffixEvalCache()
+  const base = evaluateAffixCountsForSweep(ctx, createEmptyAffixCounts())
+  const added = evaluateAffixCounts(ctx, createEmptyAffixCounts(), undefined, undefined, [mutationGain])
+  assert.equal(base.grandTotal, 699)
+  assert.equal(added.eventLines[0], base.eventLines[0])
+})
 
 check('B2 等级区不随编辑槽变化', () => {
   const f = fixture('attributeAnomaly')

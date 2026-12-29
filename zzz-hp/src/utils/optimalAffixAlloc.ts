@@ -67,7 +67,9 @@ import { toRaw } from 'vue'
 import {
   computeMutationZone,
   findLuminousAgentInTeam,
+  isLegacyAnomalyEventKind,
   isLuminousAgent,
+  isLuminousElement,
   resolveDamageCalcResistanceElements,
   resolveEventResistanceElements,
 } from '@/utils/remielUtils'
@@ -1335,6 +1337,8 @@ export function optimalHitDependsOnMainAffixPanel(
   const { owner, powerProvider, anomalyTrigger } = resolveHitActorSlots(hit, ctx.panelContext.teamSlots)
   const main = ctx.panelContext.mainSlotIndex
   if (owner == null || owner === main || powerProvider === main || anomalyTrigger === main) return true
+  // 耀变的流明槽已在上述参与者内。其余异常也读取队伍流明槽的异化系数。
+  if (isLegacyAnomalyEventKind(hit.skill.damageType) && isLuminousElement(ctx.mainAgentElement)) return true
   return crossSlotConversion ?? hasCrossSlotPanelConversion(ctx)
 }
 
@@ -1983,6 +1987,7 @@ function resolveEventLine(
 function computeEventDamageLines(
   ctx: OptimalEvalContext,
   external: PanelStats,
+  reuseStableLines: boolean,
 ): {
   eventSummary: { grandTotal: number; eventLines: OptimalEventDamageLine[] }
   globalSummary: { result: DamageCalcResult; breakdown: OptimalPanelBreakdown } | null
@@ -1996,9 +2001,10 @@ function computeEventDamageLines(
   const eventLines: OptimalEventDamageLine[] = []
   let firstResult: DamageCalcResult | null = null
   let firstBreakdown: OptimalPanelBreakdown | null = null
+  const resolveLine = reuseStableLines ? resolveEventLine : evaluateOptimalDamageEvent
 
   for (const hit of hits) {
-    const line = resolveEventLine(ctx, external, hit)
+    const line = resolveLine(ctx, external, hit)
     if (!line) continue
     eventLines.push(line)
     grandTotal += line.total
@@ -2512,9 +2518,8 @@ let affixExternalFixedParts: AffixExternalFixedParts | null = null
 /**
  * 「不随主 C 面板变化的招式」的伤害明细缓存（按 hit.id）。
  *
- * 判定见 `optimalHitDependsOnMainAffixPanel()`：持有者 / 异常强度提供者 / 触发者
- * 都不是主 C，且其他槽位不读取主 C 的面板转模时，该招式的伤害在同一套配置下
- * 与主 C 词条无关。早期只有扫掠路径这样缓存，求解器路径没有，于是求解器每评估
+ * 判定见 `optimalHitDependsOnMainAffixPanel()`，覆盖参与槽、队伍异化和跨槽转模。
+ * 临时改变其他槽位增益的候选跳过此缓存。早期只有扫掠路径这样缓存，求解器路径没有，于是求解器每评估
  * 一次就把这些招式全部重算一遍 —— 实测（42 招式）占单次评估约 60%。
  * 上下文签名变化时由 `resetAffixEvalCacheIfNeeded()` 统一清空，与其它缓存同生命周期。
  */
@@ -2668,7 +2673,12 @@ function evaluateAffixCountsUncached(
 
   if (ctx.hits?.length) {
     // 事件汇总与全局面板摘要分开取：前者逐事件，后者是主槽面板（Spec §2.7 第 1 项）
-    const { eventSummary, globalSummary } = computeEventDamageLines(evalCtx, external)
+    // 固定卡片由上下文签名隔离。追加卡片按合并后的实际目标判断，避免读写其他候选的队友伤害。
+    const fixedCount = ctx.extraGains?.length ?? 0
+    const affectsTeammates = evalCtx !== ctx && evalCtx.extraGains?.some(
+      (gain, index) => index >= fixedCount && gain.applySlot !== ctx.panelContext.mainSlotIndex,
+    )
+    const { eventSummary, globalSummary } = computeEventDamageLines(evalCtx, external, !affectsTeammates)
     const { grandTotal, eventLines } = eventSummary
     const summary = globalSummary ?? computePanelOnlyBreakdown(evalCtx, external)
     const { breakdown } = summary
