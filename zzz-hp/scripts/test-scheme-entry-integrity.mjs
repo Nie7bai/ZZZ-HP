@@ -51,6 +51,10 @@ await test('依赖表格式异常、版本未知或出现两套方案列表时�
 
 await test('管理页先校验全包，损坏方案定位到路径且不请求目录或上传', async t => {
   const request = t.mock.method(globalThis, 'fetch', async () => { throw new Error('目录不可用') })
+  const variants = [
+    { id:'ok', name:'可用套', kind:'editable', slots:[] },
+    { id:'old', name:'旧套', kind:'isolated', reason:'旧错误', rawJson:'{}' },
+  ]
   for (const mode of ['merge', 'replace']) {
     for (const [patch,reason] of [
       [{ slots:[null] }, /坏方案.*招式流程格式无效/],
@@ -60,6 +64,8 @@ await test('管理页先校验全包，损坏方案定位到路径且不请求�
       [{ customSkills:[{ id:'own', source:'custom', skillTypes:{} }] }, /坏方案.*own.*skillTypes/],
       [{ slots:undefined, flowVariants:{ variants:{} } }, /坏方案.*流程列表结构无效/],
       [{ slots:undefined, flowVariants:{ variants:[{ id:'a', kind:'editable', slots:[null] }] } }, /坏方案.*流程结构无效/],
+      [{ slots:undefined, flowVariants:{ activeId:'typo', variants } }, /坏方案.*当前流程编号无效/],
+      [{ slots:undefined, flowVariants:{ activeId:'old', variants } }, /坏方案.*当前流程.*旧套.*已隔离/],
     ]) {
       const input = packet([scheme('健康'), scheme('坏方案')])
       Object.assign(input.schemes['s:/坏方案'], patch)

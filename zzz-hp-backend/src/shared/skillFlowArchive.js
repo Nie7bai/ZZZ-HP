@@ -176,6 +176,19 @@ export function normalizeFlowVariantArchive(value) {
   return { activeId: editable.find(row => row.id === value.activeId)?.id ?? null, variants }
 }
 
+/** 按原编号定位当前套，不能把隔离时生成的编号当作原选择。 */
+export function activeFlowIssue(source, archive) {
+  if (archive.activeId) return ''
+  const originals = array(source?.variants)
+  if (!originals.length) return archive.variants[0].reason
+  const id = source.activeId
+  const index = typeof id === 'string' && id.trim() ? originals.findIndex(row => row?.id === id) : -1
+  if (index < 0) return '当前流程编号无效，请先选择可用流程'
+  const flow = archive.variants[index]
+  if (flow.id !== id) return flow.reason
+  return `当前流程「${flow.name}」已隔离，请先选择可用流程` + (flow.reason ? '。' + flow.reason : '')
+}
+
 /** 单套与多套使用同样的编排检查，隔离时保留原文。 */
 export function normalizeSingleFlow(slots) {
   const variant = { id: 'initial', name: '流程 1', kind: 'editable', slots }
@@ -397,7 +410,7 @@ export function inspectSchemeFlows(entry, directory, options = {}) {
   const targetNotices = []
   if (entry.panelState) projected.panelState = reviewGainTargets(entry.panelState, directory, targetNotices, options)
   notices.push(...targetNotices)
-  const blockingReason = (activeId ? '' : reason || '当前流程编号无效，请先选择可用流程')
+  const blockingReason = single ? reason : activeFlowIssue(flowVariants, { activeId, variants })
   // 草稿保留仍可修正的引用。对外交换时才把缺少必需依赖的套隔离。
   const editableArchive = { ...archive, variants: variants.map((variant, i) =>
     variant.kind === 'isolated' ? archive.variants[i] : variant) }

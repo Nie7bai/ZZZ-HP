@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import pool from '../src/config/db.js'
+import { inspectLocalScheme } from '../src/shared/schemeValidation.js'
 import { importSharedSchemesHandler } from '../src/controllers/sharedSchemeController.js'
 import {
   buildSharedSchemeRows,
@@ -171,6 +172,38 @@ const twoSchemes = () => packWith({
   's:/乙': { name: '乙', slots: [] },
 })
 
+const variants = [
+  { id:'ok', name:'可用套', kind:'editable', slots:[] },
+  { id:'old', name:'其他套', kind:'isolated', reason:'无关错误', rawJson:'{}' },
+  { id:'bad', name:'损坏套', kind:'isolated', reason:'原错误', rawJson:'{"private":true}' },
+]
+
+test('当前套的阻断原因与全部隔离记录分开，不自动改选可用套', () => {
+  for (const activeId of ['typo', undefined, null, '', { toString:'bad' }, 'bad']) {
+    const report = inspectLocalScheme({ name:'甲', customSkills:[], flowVariants:{ activeId, variants } }, [])
+    assert.equal(report.activeId, null)
+    assert.deepEqual(report.healthy.map(flow => flow.id), ['ok'])
+    assert.match(report.blockingReason, activeId === 'bad' ? /当前流程.*损坏套.*已隔离.*原错误/ : /当前流程编号无效/)
+    assert.doesNotMatch(report.blockingReason, /其他套|无关错误|private/)
+    assert.match(report.reason, /无关错误.*原错误/)
+  }
+})
+
+test('隔离时分配的编号不能顶替原选择，当前套缺失依赖仍定位到出招', () => {
+  const inspect = (activeId, flow) => inspectLocalScheme({
+    name:'甲', teamSlots:[{ agentId:'owner' }], customSkills:[],
+    flowVariants:{ activeId, variants:[flow, ...variants] },
+  }, [])
+  const missingId = inspect('isolated-1', { ...variants[1], id:undefined })
+  assert.match(missingId.blockingReason, /当前流程编号无效/)
+  const missingSkill = inspect('ref', {
+    id:'ref', name:'引用套', kind:'editable',
+    slots:[{ flow:[{ id:'row', count:1, skillId:'missing', skillSource:'preset' }] }],
+  })
+  assert.match(missingSkill.blockingReason, /引用套.*缺少可用招式 missing/)
+  assert.doesNotMatch(missingSkill.blockingReason, /无关错误|原错误/)
+})
+
 for (const mode of ['merge', 'replace']) {
   test('管理员' + mode + '发布先定位坏方案，返回 400 且不接触数据库', async t => {
     const { calls } = spyOnImportTransaction(t)
@@ -182,6 +215,10 @@ for (const mode of ['merge', 'replace']) {
       [{ customSkills:[{ id:'own', source:'custom', skillTypes:{} }] }, /own.*skillTypes/],
       [{ slots:undefined, flowVariants:{ variants:{} } }, /流程列表结构无效/],
       [{ slots:undefined, flowVariants:{ variants:[{ id:'a', kind:'editable', slots:[null] }] } }, /流程结构无效/],
+      [{ slots:undefined, flowVariants:{ activeId:'typo', variants } }, /当前流程编号无效/],
+      [{ slots:undefined, flowVariants:{ variants } }, /当前流程编号无效/],
+      [{ slots:undefined, flowVariants:{ activeId:{ toString:'bad' }, variants } }, /当前流程编号无效/],
+      [{ slots:undefined, flowVariants:{ activeId:'bad', variants } }, /当前流程.*损坏套.*已隔离.*原错误/],
     ]
     for (const [patch, reason] of cases) {
       for (const key of ['s:/甲', 's:/乙']) {
@@ -197,6 +234,7 @@ for (const mode of ['merge', 'replace']) {
         assert.equal(result.code, 400)
         assert.ok(result.message.includes(key), result.message)
         assert.match(result.message, reason)
+        assert.doesNotMatch(result.message, /其他套|无关错误|private/)
       }
     }
     assert.equal(pool.query.mock.callCount(), 0)

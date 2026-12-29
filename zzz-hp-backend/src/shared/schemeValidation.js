@@ -2,7 +2,7 @@ import { CalculatorInputError } from './calculatorInputError.js'
 import { normalizePersonalSkill } from './personalSkill.js'
 import { SkillMultiplierValidationError } from './skillDefinition.js'
 import { containsRetiredSkillData } from './skillTargets.js'
-import { buildSkillDirectory, inspectSchemeFlows, normalizeFlowVariantArchive, definitionId, groupMemberCount, groupMemberSkillId } from './skillFlowArchive.js'
+import { activeFlowIssue, buildSkillDirectory, inspectSchemeFlows, normalizeFlowVariantArchive, definitionId, groupMemberCount, groupMemberSkillId } from './skillFlowArchive.js'
 import { duplicateAgentIssue, slotConfigurationIssue } from './slotConfiguration.js'
 import { validSlotDiscs, uniqueEquippedDiscs } from './driveDiscRules.js'
 
@@ -240,7 +240,7 @@ export function schemePublicationIssue(value) {
       return flow.name + ' ' + flow.reason
     }
   }
-  return ''
+  return activeFlowIssue(value.flowVariants, archive)
 }
 
 /** 方案外层只在这里定义。多流程按套隔离，单流程允许省略空数组。 */
