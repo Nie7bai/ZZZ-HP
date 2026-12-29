@@ -5,7 +5,8 @@ import { checkCalculatorStorage, readOriginalStores, V7_DATABASE, V8_DATABASE } 
 import { originalForDownload, previewBrowserUpgrade, readUpgradeHistory, upgradeFile } from '../src/utils/calculatorV6Upgrade.ts'
 import { importDamageCalcHistoryIntoStorage, previewSchemeImport, useSharedSchemeIntoStorage, exportDamageCalcHistoryFromStorage } from '../src/utils/damageCalcHistory.ts'
 import { businessContent, resolveDraftWriteMode } from '../src/utils/draftWriteMode.ts'
-import { diagnosticSchemes } from './_diagnosticScheme.mjs'
+import { resolveFlow } from '../src/utils/resolvedHit.ts'
+import { diagnosticFlowOptions, diagnosticSchemes } from './_diagnosticScheme.mjs'
 import { seedCalculatorStorage } from './_seedCalculatorStorage.mjs'
 
 const current = CALCULATOR_STORAGE_SCHEMA.databaseName
@@ -74,6 +75,16 @@ assert.deepEqual(diagnosticSchemes(converted),[fresh])
 assert.throws(()=>diagnosticSchemes(packet(9,[fresh,{...fresh,name:'乙',teamSlots:duplicate}])),/乙.*A.*1、3/)
 assert.throws(()=>diagnosticSchemes(packet(9,[ancient])),/旧版角色面板/)
 assert.deepEqual(fresh.teamSlots[0], { ...ancient.teamSlots[0], panelSources: panels, skillTalentLevels: levels })
+// 诊断要在解析事件前传入槽位等级，事件写入倍率后再传给面板已经太晚。
+const basic = {
+  id: 'basic', agentId: 'A', source: 'custom', damageType: 'normal', skillTypes: ['basic'],
+  multiplierMode: 'growth', multiplierTalentLevelKey: 'basic', damagePercentage: 10000, damagePercentageGrowth: 1000,
+}
+const flowOptions = diagnosticFlowOptions([{
+  flow: [{ id: 'hit', ownerAgentId: 'A', skillId: basic.id, skillSource: basic.source, count: 1, staggerPhase: 'normal', critMode: 'expected' }],
+}], fresh.teamSlots, new Map([[basic.id, basic]]))
+const [hit] = resolveFlow(flowOptions).hits
+assert.deepEqual([hit.skillTalentLevel, hit.effectiveBaseMult], [9, 180])
 assert.equal(JSON.stringify(converted).includes('LEFT'), false)
 assert.deepEqual(JSON.parse(history).original, file)
 assert.match(JSON.parse(history).rejected[0].reason, /角色 A .*1、3/)

@@ -31,7 +31,7 @@ import {
   teamHasConvertSupportSlots,
 } from '../src/utils/panelBuffCalc.ts'
 import { BUFFS_JSON, artifactPath, resolveSchemePath } from './_paths.mjs'
-import { diagnosticSchemes, resolveDiagnosticScheme } from './_diagnosticScheme.mjs'
+import { diagnosticFlowOptions, diagnosticSchemes, resolveDiagnosticScheme } from './_diagnosticScheme.mjs'
 
 const BUFFS = BUFFS_JSON
 /** 方案库参考配置：fixture 放开发目录 artifacts/profiles（见 dev-docs/workflow/scripts-conventions.md） */
@@ -89,11 +89,8 @@ for (const entry of schemes) {
   })
   log(`[词条导入推导面板] hp=${derived.hp} atk=${derived.atk} def=${derived.def} crit=${derived.critRate} critDmg=${derived.critDmg} pen=${derived.pen} mastery=${derived.mastery}`)
 
-  const flow = resolveFlow({
-    slots: scheme.slots,
-    teamSlots,
-    findSkill: (id) => skillById.get(id) ?? null,
-  })
+  const flowOptions = diagnosticFlowOptions(scheme.slots, teamSlots, skillById)
+  const flow = resolveFlow(flowOptions)
   log(`[流程] 招式数=${flow.hits.length} 缺失=${flow.missingSkillIds.length}`)
 
   const makeCtx = () =>
@@ -129,9 +126,7 @@ for (const entry of schemes) {
       buffSelection: null,
       slotBuffSelections: scheme.multiSlotBuffSelection ?? null,
       activeSlotPanels: schemeActivePanels({ teamSlots }),
-      skillTalentLevelsByAgent: Object.fromEntries(teamSlots.flatMap(slot =>
-        slot.agentId && slot.skillTalentLevels ? [[slot.agentId, slot.skillTalentLevels]] : [],
-      )),
+      skillTalentLevelsByAgent: flowOptions.skillTalentLevelsByAgent,
       hits: flow.hits,
     })
 
