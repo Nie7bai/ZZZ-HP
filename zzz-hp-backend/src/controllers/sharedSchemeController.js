@@ -40,7 +40,8 @@ export async function getSharedSchemeRecovery(req, res) {
     const recovery = await readSharedSchemeRecovery(req.params.id)
     if (!recovery) return fail(res, '找不到只读追溯记录', 404)
     res.set('Cache-Control', 'no-store')
-    return success(res, recovery)
+    // 下载时只让浏览器解析响应外层，避免原件数字再次转成浮点数。
+    return success(res, req.query?.format === 'json-text' ? JSON.stringify(recovery, null, 2) : recovery)
   } catch (err) {
     return failInternal(res, err, '导出共用方案追溯记录失败')
   }

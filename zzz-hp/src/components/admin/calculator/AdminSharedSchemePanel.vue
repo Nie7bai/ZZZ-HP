@@ -244,7 +244,7 @@ async function downloadRecovery(item: SharedSchemeRecoverySummary) {
   error.value = ''
   try {
     const recovery = await fetchSharedSchemeRecovery(item.id)
-    const url = URL.createObjectURL(new Blob([JSON.stringify(recovery, null, 2)], { type: 'application/json' }))
+    const url = URL.createObjectURL(new Blob([recovery], { type: 'application/json' }))
     const link = document.createElement('a')
     link.href = url
     link.download = `zzz-hp-scheme-recovery-${new Date().toISOString().slice(0, 10)}.json`

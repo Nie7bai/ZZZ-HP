@@ -6,7 +6,7 @@ import test from 'node:test'
 import { IDBFactory } from 'fake-indexeddb'
 import { REPO_ROOT } from './_paths.mjs'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
-import { importSharedSchemesFile } from '../src/api/sharedSchemes.ts'
+import { fetchSharedSchemeRecovery, importSharedSchemesFile } from '../src/api/sharedSchemes.ts'
 import { importDamageCalcHistoryIntoStorage, useSharedSchemeIntoStorage } from '../src/utils/damageCalcHistory.ts'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 const own = { id: 'own', name: '自用', agentId: 'yixuan', source: 'custom', damageType: 'normal',
@@ -47,6 +47,18 @@ await test('依赖表格式异常、版本未知或出现两套方案列表时�
     assert.deepEqual(await storage.readFullSnapshot(), snap)
   }
   storage.close()
+})
+
+await test('管理员取回追溯文件时不再解析原件内的数字，旧接口返回对象时提示升级', async t => {
+  const text = '{"type":"zzz-hp-scheme-recovery","version":1,"entries":[{"raw":{"n":9007199254740993},"dependencies":null}]}'
+  let data = text
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.match(url, /\/admin\/recovery\/existing%3AB\?format=json-text$/)
+    return Response.json({ code: 200, data })
+  })
+  assert.equal(await fetchSharedSchemeRecovery('existing:B'), text)
+  data = JSON.parse(text)
+  await assert.rejects(fetchSharedSchemeRecovery('existing:B'), /更新.*服务/)
 })
 
 await test('管理页先校验全包，损坏方案定位到路径且不请求目录或上传', async t => {

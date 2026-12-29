@@ -87,6 +87,23 @@ function parseJson(value, fallback) {
   }
 }
 
+// 只用于留档、判重和追溯下载。校验和计算仍用普通 JS 值。
+function parseRecoveryJson(text) {
+  return JSON.parse(text, (_key, value, context) => {
+    if (typeof value === 'number' && String(value) !== context.source) {
+      return JSON.rawJSON(context.source)
+    }
+    return value
+  })
+}
+
+function recoveryOriginal(rawJson, dependenciesJson) {
+  return {
+    raw: parseRecoveryJson(rawJson),
+    dependencies: dependenciesJson === null ? null : parseRecoveryJson(dependenciesJson),
+  }
+}
+
 const agentIdFields = new Set(['agentId', 'ownerAgentId', 'triggerAgentId', 'anomalyPowerAgentId'])
 const agentKeyedMaps = new Set(['slotPanels', 'anomalySlotPanels', 'skillTalentLevelsByAgent'])
 
@@ -167,11 +184,11 @@ function projectCheckedSharedPayload(entry, presets) {
 async function inspectStoredSchemes(db, rows) {
   const originals = rows.map(row => {
     const payload = row.payload_json ?? row.payload
-    const dependencies = row.dependencies_json ?? row.dependencies
+    const dependencies = Object.hasOwn(row, 'dependencies_json') ? row.dependencies_json : row.dependencies
     const raw = parseJson(payload, payload)
     const originalDependencies = parseJson(dependencies, dependencies)
     const reason = recoveryReason(storedSchemeIssue(row, raw, originalDependencies))
-    return { row, raw, originalDependencies, reason }
+    return { row, raw, reason }
   })
   const entries = originals.filter(s => !s.reason).map(s => s.raw)
   const presets = await readSchemePresets(db, entries, entries)
@@ -357,10 +374,11 @@ async function protectStoredSchemes(conn, { mergeTargets, deleteId } = {}) {
       throw invalid((incoming?.name ?? row.id) + ' 的编号已由 ' + normalizeFolder(row.folder) + '/' + row.name + ' 使用，请核对名称和目录后再合并')
     }
   }
-  for (const { row, raw, originalDependencies, reason, payload } of await inspectStoredSchemes(conn, existing)) {
+  for (const { row, reason, payload } of await inspectStoredSchemes(conn, existing)) {
     if (deleteId && !payload) throw invalid('损坏方案只读，请导出追溯文件')
     if (!reason) continue
-    const entry = archivedScheme(row.id, raw, originalDependencies, reason)
+    const { raw, dependencies } = recoveryOriginal(row.payload_json, row.dependencies_json)
+    const entry = archivedScheme(row.id, raw, dependencies, reason)
     await writeRecoveryRow(conn, { ...entry, name: row.name || entry.name })
   }
   return existing.length
@@ -671,16 +689,16 @@ export async function readSharedSchemeRecovery(id) {
   if (key.startsWith('existing:')) {
     await ensureTable()
     const [[row]] = await pool.query(
-      `SELECT id, name, format_version, payload, updated_at,
+      `SELECT id, name, format_version, updated_at,
               CAST(payload AS CHAR CHARACTER SET utf8mb4) AS payload_json,
               CAST(dependencies AS CHAR CHARACTER SET utf8mb4) AS dependencies_json
        FROM ${TABLE} WHERE id = ? LIMIT 1`, [key.slice('existing:'.length)],
     )
     if (!row) return null
-    const [{ reason, raw }] = await inspectStoredSchemes(pool, [row])
+    const [{ reason }] = await inspectStoredSchemes(pool, [row])
     const summary = publishedRecoverySummary(row, reason)
     if (!summary) return null
-    entry = { ...summary, raw, dependencies: parseJson(row.dependencies_json, null) }
+    entry = { ...summary, ...recoveryOriginal(row.payload_json, row.dependencies_json) }
   } else {
     if (!/^[a-f0-9]{64}$/.test(key)) return null
     await ensureRecoveryTable()
@@ -691,7 +709,7 @@ export async function readSharedSchemeRecovery(id) {
        FROM ${RECOVERY_TABLE} WHERE id = ? LIMIT 1`, [key],
     )
     if (!row) return null
-    entry = { ...mapRecoverySummary(row), raw: parseJson(row.raw_record_json, row.raw_record_json), dependencies: parseJson(row.dependencies_json, null) }
+    entry = { ...mapRecoverySummary(row), ...recoveryOriginal(row.raw_record_json, row.dependencies_json) }
   }
   return { type: 'zzz-hp-scheme-recovery', version: 1, exportedAt: Date.now(), entries: [entry] }
 }

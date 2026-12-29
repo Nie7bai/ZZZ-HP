@@ -4,6 +4,7 @@ import { localSkillDefinitions, schemeStructureIssue } from '../src/shared/schem
 import pool from '../src/config/db.js'
 import { listSkills } from '../src/services/skillLibraryService.js'
 import { readSchemePresets } from '../src/services/schemePresets.js'
+import { getSharedSchemeRecovery } from '../src/controllers/sharedSchemeController.js'
 import {
   assertSharedSchemesAllowAgentRename, buildSharedSchemeRows, importSharedSchemes, listSharedSchemes, listAdminSharedSchemes, preflightSharedSchemes,
   readSharedSchemeRecovery, updateSharedScheme, deleteSharedScheme, sharedSchemeId,
@@ -45,6 +46,10 @@ function fakeDb(t, { failArchive = false, legacyBad = true, namedCollision = fal
   let pending, pendingArchive
   const trace = []
   const lookup = (rows, key) => [...rows.values()].filter((item) => !key || item.id === key)
+  // CAST 查询只返回别名。SQL NULL 和 JSON 文本 null 在驱动层不同。
+  const storedColumns = ({ id, name, folder, payload, dependencies,
+    payload_json = JSON.stringify(payload), dependencies_json = JSON.stringify(dependencies) }) =>
+    ({ id, name, folder, format_version: 9, payload_json, dependencies_json })
   const presetRows = (sql, [ids]) => {
     assert.ok(ids.every(id => typeof id === 'string' && id.trim()), '只允许有效编号进入目录查询')
     return [(sql.includes('calculator_skills') ? presetSkills : presetGroups).filter(row => ids.includes(row.id))]
@@ -56,8 +61,8 @@ function fakeDb(t, { failArchive = false, legacyBad = true, namedCollision = fal
     if (/FROM calculator_(skills|skill_groups)\b/.test(sql)) return presetRows(sql, params)
     if (/FROM calculator_shared_scheme_v9_recovery/.test(sql)) return [lookup(archive, params[0])]
     if (/FROM calculator_shared_scheme_v9\b/.test(sql)) {
-      return [lookup(live, params[0]).map((r) => ({format_version:9, ...r, payload_json: JSON.stringify(r.payload),
-        dependencies_json: JSON.stringify(r.dependencies) }))]
+      return [lookup(live, params[0]).map(r => sql.includes('AS payload_json')
+        ? storedColumns(r) : { format_version: 9, ...r })]
     }
     assert.fail('Unexpected pool query: ' + sql)
   })
@@ -72,9 +77,7 @@ function fakeDb(t, { failArchive = false, legacyBad = true, namedCollision = fal
           assert.ok(args.length)
           trace.push('lock targets')
         }
-        return [[...pending.values()].filter((r) => !merge || args.includes(r.id)).map((r) => ({
-          format_version:9, ...r, payload_json: JSON.stringify(r.payload), dependencies_json: JSON.stringify(r.dependencies),
-        }))]
+        return [[...pending.values()].filter((r) => !merge || args.includes(r.id)).map(storedColumns)]
       }
       if (/DELETE FROM calculator_shared_scheme_v9 WHERE id/.test(sql)) {
         return [{ affectedRows: Number(pending.delete(args[0])) }]
@@ -85,7 +88,8 @@ function fakeDb(t, { failArchive = false, legacyBad = true, namedCollision = fal
         if (namedCollision) trace.push('archive old')
         const [id, source_key, name, reason, raw_record_json, dependencies_json] = args
         assert.ok(reason.length <= 500, '恢复表的原因不能超过 500 字符')
-        pendingArchive.set(id, { id, source_key, name, reason, raw_record_json, dependencies_json })
+        assert.equal(typeof dependencies_json, 'string', '恢复表不接受 SQL NULL')
+        if (!pendingArchive.has(id)) pendingArchive.set(id, { id, source_key, name, reason, raw_record_json, dependencies_json })
         return [[]]
       }
       const [id, name, folder, description, raw, deps, sort_order] = args
@@ -103,7 +107,15 @@ function fakeDb(t, { failArchive = false, legacyBad = true, namedCollision = fal
     async commit() { live = pending; archive = pendingArchive; pending = undefined; pendingArchive = undefined; trace.push('commit') },
     release() { trace.push('release') },
   }))
-  return { trace, seed: (id, payload, dependencies) => live.set(id, { id, name: payload.name ?? id, enabled: 1, payload, dependencies }) }
+  return {
+    trace,
+    seed: (id, payload, dependencies) => live.set(id, { id, name: payload.name ?? id, enabled: 1, payload, dependencies }),
+    seedJson(id, payload_json, dependencies_json) {
+      const payload = JSON.parse(payload_json)
+      live.set(id, { id, name: payload.name, enabled: 1, payload, dependencies: JSON.parse(dependencies_json),
+        payload_json, dependencies_json })
+    },
+  }
 }
 
 for (const field of ['id', 'name']) test('共用发布与存量读取不补齐原文缺失的 ' + field, async t => {
@@ -163,7 +175,69 @@ test('现行库的固定倍率损坏时不查该方案独有的招式，管理�
   assert.ok(!pool.query.mock.calls.some(call => /FROM calculator_skills/.test(call.arguments[0])))
 })
 
+async function recoveryDownload(id) {
+  const res = {
+    set(name, value) { assert.deepEqual([name, value], ['Cache-Control', 'no-store']) },
+    status(code) { assert.equal(code, 200); return this },
+    json(envelope) { return JSON.parse(JSON.stringify(envelope)).data },
+  }
+  const text = await getSharedSchemeRecovery({ params: { id }, query: { format: 'json-text' } }, res)
+  assert.equal(typeof text, 'string')
+  const file = JSON.parse(text)
+  assert.equal(file.type, 'zzz-hp-scheme-recovery')
+  assert.equal(file.version, 1)
+  return text
+}
+
 for (const mode of ['merge','replace']) {
+  test(mode + ' 覆盖前后下载原件和依赖均保留大整数，仅完全相同的原件去重', async t => {
+    const { seedJson } = fakeDb(t, { legacyBad: false })
+    const key = sharedSchemeId('', 'B')
+    const broken = value => ({ ...good('B'), customSkills: [{ ...bSkill, id: 'x'.repeat(510), skillTypes: { value } }] })
+    const originals = [
+      ['9007199254740993', null],
+      ['9007199254740992', null],
+      ['9007199254740993', '9007199254740993'],
+      ['9007199254740993', '9007199254740992'],
+    ]
+    for (const [value, ref] of [...originals, originals[0]]) {
+      const payload = JSON.stringify(broken('number')).replace('"number"', value)
+      const dependencies = ref ? '{"ref":' + ref + '}' : '{}'
+      seedJson(key, payload, dependencies)
+      const stored = JSON.stringify((await readSharedSchemeRecovery('existing:' + key)).entries[0])
+      assert.ok(stored.includes('"value":' + value) && stored.includes('"dependencies":' + dependencies))
+      assert.match(await recoveryDownload('existing:' + key), new RegExp('"value":\\s*' + value))
+      await importSharedSchemes(pack({ b: good('B') }), { mode })
+    }
+    const { quarantined } = await listAdminSharedSchemes()
+    assert.equal(quarantined.length, originals.length)
+    const downloaded = new Set()
+    for (const item of quarantined) {
+      const file = await recoveryDownload(item.id)
+      const [entry] = JSON.parse(file, (key, value, context) =>
+        key === 'value' || key === 'ref' ? context.source : value).entries
+      const number = entry.raw.customSkills[0].skillTypes.value
+      assert.deepEqual(entry.raw, broken(number))
+      downloaded.add([number, entry.dependencies.ref].join('/'))
+    }
+    assert.deepEqual(downloaded, new Set(originals.map(pair => pair.join('/'))))
+    assert.deepEqual((await listSharedSchemes()).find(item => item.id === key).payload, good('B'))
+  })
+
+  test(mode + ' 旧行依赖为 SQL NULL、JSON null 或空对象时均能保留原件', async t => {
+    const { seedJson } = fakeDb(t, { legacyBad: false })
+    for (const [name, dependencies] of [['SQL 空值', null], ['JSON 空值', 'null'], ['空对象', '{}']]) {
+      const key = sharedSchemeId('', name)
+      const original = { ...bad, name }
+      seedJson(key, JSON.stringify(original), dependencies)
+      await importSharedSchemes(pack({ entry: good(name) }), { mode })
+      const archived = (await listAdminSharedSchemes()).quarantined.find(item => item.sourceKey === key)
+      const [item] = (await readSharedSchemeRecovery(archived.id)).entries
+      assert.deepEqual(item.raw, original)
+      assert.deepEqual(item.dependencies, JSON.parse(dependencies))
+    }
+  })
+
   test(mode + ' 覆盖超长招式编号的坏倍率方案时只缩短隔离原因，正常写入并保留原件', async t => {
     const { seed } = fakeDb(t, { legacyBad:false })
     const key = sharedSchemeId('', '旧方案')

@@ -88,8 +88,11 @@ export async function fetchAdminSharedSchemes(): Promise<{
   return requestJson(`/api/shared-schemes/v${SCHEME_PACK_VERSION}/admin`, {}, { admin: true })
 }
 
-export function fetchSharedSchemeRecovery(id: string): Promise<unknown> {
-  return requestJson(`/api/shared-schemes/v${SCHEME_PACK_VERSION}/admin/recovery/${encodeURIComponent(id)}`, {}, { admin: true })
+export async function fetchSharedSchemeRecovery(id: string): Promise<string> {
+  const path = `/api/shared-schemes/v${SCHEME_PACK_VERSION}/admin/recovery/${encodeURIComponent(id)}`
+  const text = await requestJson<unknown>(path + '?format=json-text', {}, { admin: true })
+  if (typeof text !== 'string') throw new Error('请先更新共用方案服务，再下载完整追溯文件')
+  return text
 }
 
 export async function importSharedSchemesFile(
