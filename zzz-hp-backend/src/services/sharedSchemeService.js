@@ -1,4 +1,4 @@
-import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME, inspectLocalScheme, schemePackFormatError, schemeStructureIssue, legacySchemeStructureIssue } from '../shared/schemeValidation.js'
+import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME, inspectLocalScheme, schemePackFormatError, sharedSchemeStructureIssue, legacySchemeStructureIssue } from '../shared/schemeValidation.js'
 import { convertV8SchemePack, PresetIdConversionError, upgradedPresetId } from '../shared/schemeV8Conversion.js'
 import { convertV7SchemePack } from '../shared/schemeV7Conversion.js'
 import { readSchemePresets } from './schemePresets.js'
@@ -170,7 +170,7 @@ async function inspectStoredSchemes(db, rows) {
 function storedSchemeIssue(row, raw, originalDependencies) {
   if (row.format_version !== SCHEME_PACK_VERSION) return row.id + ' ' + INCOMPATIBLE_SCHEME
   if (!isDeepStrictEqual(originalDependencies ?? {}, {})) return '新版依赖列必须为空'
-  return schemeStructureIssue(raw)
+  return sharedSchemeStructureIssue(raw)
 }
 
 export async function preflightSharedSchemes(db) {
@@ -203,7 +203,7 @@ function checkSharedSchemePack(rawPack) {
     if (Buffer.byteLength(JSON.stringify(original), 'utf8') > MAX_SCHEME_BYTES) {
       throw invalid(key + ' 单条方案超出发布大小上限')
     }
-    const issue = schemeStructureIssue(original)
+    const issue = sharedSchemeStructureIssue(original)
     if (issue) throw invalid(key + ' ' + issue)
   }
   return { entries }
@@ -392,7 +392,7 @@ function inspectUpgradeSource(row, version) {
   } else if (version === 8 && !isDeepStrictEqual(dependencies, {})) {
     issue = 'v8 依赖列必须为空'
   } else {
-    issue = legacySchemeStructureIssue(raw)
+    issue = legacySchemeStructureIssue(raw, version)
   }
   return { row, raw, dependencies, issue }
 }

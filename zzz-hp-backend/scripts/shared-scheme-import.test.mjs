@@ -174,19 +174,26 @@ const twoSchemes = () => packWith({
 for (const mode of ['merge', 'replace']) {
   test('管理员' + mode + '发布先定位坏方案，返回 400 且不接触数据库', async t => {
     const { calls } = spyOnImportTransaction(t)
-    for (const key of ['s:/甲', 's:/乙']) {
-      const input = twoSchemes()
-      input.schemes[key].slots = [null]
-      const file = { buffer: Buffer.from(JSON.stringify(input)) }
-      const res = {
-        status(code) { this.statusCode = code; return this },
-        json(body) { return body },
+    const cases = [
+      [{ slots:[null] }, /招式流程格式无效/],
+      [{ customSkills:undefined }, /自建招式列表/],
+      [{ customSkills:{} }, /自建招式列表/],
+    ]
+    for (const [patch, reason] of cases) {
+      for (const key of ['s:/甲', 's:/乙']) {
+        const input = twoSchemes()
+        Object.assign(input.schemes[key],patch)
+        const file = { buffer: Buffer.from(JSON.stringify(input)) }
+        const res = {
+          status(code) { this.statusCode = code; return this },
+          json(body) { return body },
+        }
+        const result = await importSharedSchemesHandler({ file, body: { mode } }, res)
+        assert.equal(res.statusCode, 400)
+        assert.equal(result.code, 400)
+        assert.ok(result.message.includes(key), result.message)
+        assert.match(result.message, reason)
       }
-      const result = await importSharedSchemesHandler({ file, body: { mode } }, res)
-      assert.equal(res.statusCode, 400)
-      assert.equal(result.code, 400)
-      assert.ok(result.message.includes(key), result.message)
-      assert.match(result.message, /招式流程格式无效/)
     }
     assert.equal(pool.query.mock.callCount(), 0)
     assert.deepEqual(calls, [])

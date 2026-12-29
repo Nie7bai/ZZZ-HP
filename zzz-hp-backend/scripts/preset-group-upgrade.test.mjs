@@ -215,16 +215,26 @@ test('旧库无法解析的方案列明拒绝原因并随恢复资料留档，�
   assert.deepEqual(db.target.recovery.find(item => item.id === preview.rejected[0].recoveryId).raw, db.source[1])
 })
 
-test('v7 旧自建招式引用异常时指出方案及原因，不显示内部异常', async t => {
+test('v7 旧自建招式引用异常时指出方案、流程及真实槽位行号', async t => {
   const db = upgradeFixture(t)
-  const broken = db.source[1]
-  const entry = JSON.parse(broken.payload)
-  entry.slots[0].flow.push({id:'row',count:1,skillId:{toString:'invalid'},skillSource:'custom'})
+  const [good,broken] = db.source
+  const entry = JSON.parse(good.payload)
+  entry.teamSlots.push({agentId:'b'})
+  entry.slots.push({flow:[
+    {id:'first',count:1,skillId:'origin',skillSource:'preset'},
+    {id:'row',count:1,skillId:{toString:'invalid'},skillSource:'custom'},
+  ]})
   broken.payload = JSON.stringify(entry)
+  const multi = { ...entry, slots:undefined, flowVariants:{activeId:'first',variants:[
+    {id:'first',name:'甲',kind:'editable',slots:[{flow:[]}]},
+    {id:'second',name:'乙',kind:'editable',slots:entry.slots},
+  ]} }
+  db.source.push({...broken,id:'multi',payload:JSON.stringify(multi)})
   const {preview} = await readOriginalSharedSchemes(7)
   assert.equal(preview.imported, 1)
-  assert.equal(preview.rejected[0].oldId, broken.id)
-  assert.match(preview.rejected[0].reason, /旧自建招式.*编号.*无效/)
+  assert.deepEqual(preview.rejected.map(item=>item.oldId), [broken.id,'multi'])
+  assert.match(preview.rejected[0].reason, /槽位 2 第 2 行.*旧自建招式.*编号.*无效/)
+  assert.match(preview.rejected[1].reason, /流程 2.*槽位 2 第 2 行.*旧自建招式.*编号.*无效/)
 })
 
 test('空表导入保留原组 ID，多组失败整批回滚', async t => {
@@ -322,6 +332,22 @@ test('v8 只引用自建跟随副本也会按正文查询并锁定官方源，�
   const [item]=await listSharedSchemes()
   assert.equal(item.payload.customSkills[0].clonedFromSkillId,'origin')
   assert.equal(item.payload.slots[0].flow[0].skillId,'copy')
+})
+
+test('v8 缺少必填招式列表的方案不参与目录查询，旧库原件仍可取回', async t => {
+  const db = oldV8Scheme(t)
+  const [good] = db.source
+  const payload = JSON.parse(good.payload)
+  delete payload.customSkills
+  payload.slots[0].flow.push({id:'ref',count:1,skillId:'origin',skillSource:'preset'})
+  const bad = {...good,id:'bad',payload:JSON.stringify(payload)}
+  db.source.push(bad)
+  db.fail = '招式'
+  const {preview,revision} = await readOriginalSharedSchemes(8)
+  assert.equal(preview.imported, 1)
+  assert.match(preview.rejected[0].reason, /自建招式列表/)
+  await upgradeSharedSchemes(revision,8)
+  assert.deepEqual(db.target.recovery.find(row=>row.source_key === 'v8/bad').raw, bad)
 })
 
 test('旧共用库里同编号的自建招式有一份倍率损坏，只留档出错的方案并标明招式', async t => {

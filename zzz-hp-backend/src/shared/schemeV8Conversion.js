@@ -40,7 +40,7 @@ function mergeLegacyField(sources, key, value) {
 
 /** 原件先按旧版规则检查。离队记录只留在原件，不能分配给空槽或同名角色。 */
 function convertEntry(raw, notices) {
-  const issue = legacySchemeStructureIssue(raw)
+  const issue = legacySchemeStructureIssue(raw, 8)
   if (issue) throw new Error(issue)
 
   const entry = structuredClone(raw)

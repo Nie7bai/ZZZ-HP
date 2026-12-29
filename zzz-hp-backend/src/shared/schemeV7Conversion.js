@@ -1,5 +1,6 @@
 import { inspectLocalScheme, requireUsableFlows, schemeEnvelopeIssue, legacySchemeStructureIssue } from './schemeValidation.js'
 import { definitionId } from './personalSkill.js'
+import { flowRowPosition } from './skillFlowArchive.js'
 
 /** 共享库只用于识别不可安全升级的引用，不向方案分配定义。
  * @param {any} input
@@ -19,14 +20,15 @@ export function convertV7SchemePack(input, { presetSkills = [] } = {}) {
     const entry = structuredClone(raw)
     entry.customSkills = []
     const flows = Array.isArray(entry.flowVariants?.variants) ? entry.flowVariants.variants : [entry]
-    for (const flow of flows) {
+    for (const [flowIndex, flow] of flows.entries()) {
       if (flow?.kind === 'isolated' || !Array.isArray(flow?.slots)) continue
-      for (const slot of flow.slots) {
+      for (const [slotIndex, slot] of flow.slots.entries()) {
         if (!Array.isArray(slot?.flow)) continue
-        for (const row of slot.flow) {
+        for (const [rowIndex, row] of slot.flow.entries()) {
           if (row?.skillSource === 'custom') {
             const id = definitionId(row.skillId) || '（编号无效）'
-            throw new Error('出招依赖旧自建招式 ' + id + '，请自行重建')
+            const flowLabel = flows.length > 1 ? '流程 ' + (flowIndex + 1) + ' ' : ''
+            throw new Error(flowLabel + flowRowPosition(slotIndex, rowIndex) + ' 出招依赖旧自建招式 ' + id + '，请自行重建')
           }
         }
       }
@@ -38,7 +40,7 @@ export function convertV7SchemePack(input, { presetSkills = [] } = {}) {
   }
   for (const [key, entry] of Object.entries(body.schemes)) {
     try {
-      const error = legacySchemeStructureIssue(entry)
+      const error = legacySchemeStructureIssue(entry, 7)
       if (error) throw new Error(error)
       schemes[key] = convertSavedEntry(entry, key)
     } catch (error) {

@@ -58,6 +58,10 @@ export function readFlowRowId(value) {
   return typeof value === 'string' && value.trim() ? value : null
 }
 
+export function flowRowPosition(slotIndex, rowIndex) {
+  return `槽位 ${slotIndex + 1} 第 ${rowIndex + 1} 行`
+}
+
 /** 先以原始准备项和行识别退役引用，保留同一流程已有的逐项错误提示。 */
 export function invalidFlowOption(slots) {
   if (!Array.isArray(slots)) return undefined
@@ -68,7 +72,7 @@ export function invalidFlowOption(slots) {
     if (!record(slot) || !Array.isArray(slot.flow)) continue
     for (const [rowIndex, row] of slot.flow.entries()) {
       if (!record(row)) continue
-      const position = `槽位 ${slotIndex + 1} 第 ${rowIndex + 1} 行`
+      const position = flowRowPosition(slotIndex, rowIndex)
       const rowId = readFlowRowId(row.id)
       if (rowId === null) {
         issue ??= `${position}的行号为空或无效，请导出原文核对`

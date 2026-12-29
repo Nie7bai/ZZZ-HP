@@ -188,12 +188,24 @@ export function schemeContentIssue(value) {
   return contentIssue(value, teamSlotStructureIssue)
 }
 
-export function legacySchemeStructureIssue(value) {
-  return structureIssue(value, teamIdentityAndDiscIssue)
+function localSkillListIssue(entry) {
+  if (!Array.isArray(entry?.customSkills) || hasGroupDirectory(entry) || 'dependencies' in entry) {
+    return '缺少本方案自建招式列表或含旧组库'
+  }
+  return ''
+}
+
+export function legacySchemeStructureIssue(value, version) {
+  return structureIssue(value, teamIdentityAndDiscIssue) || (version === 7 ? '' : localSkillListIssue(value))
 }
 
 export function schemeStructureIssue(value) {
   return structureIssue(value, teamSlotStructureIssue)
+}
+
+/** 共用库读取和发布在收集招式依赖前必须拿到完整的方案正文。 */
+export function sharedSchemeStructureIssue(value) {
+  return schemeStructureIssue(value) || localSkillListIssue(value)
 }
 
 /** 方案外层只在这里定义。多流程按套隔离，单流程允许省略空数组。 */
@@ -277,7 +289,8 @@ function normalizeSchemeSkill(raw, index) {
 
 /** 只解析一份正文。调用者负责整包路径及目录冲突。 */
 export function localSkillDefinitions(entry, presetSkills = []) {
-  if (!Array.isArray(entry?.customSkills) || hasGroupDirectory(entry) || 'dependencies' in entry) throw new Error('缺少本方案自建招式列表或含旧组库')
+  const issue = localSkillListIssue(entry)
+  if (issue) throw new Error(issue)
   const ids = new Set(presetSkills.map(s => s.id))
   return entry.customSkills.map((raw, index) => {
     const skill = normalizeSchemeSkill(raw, index)

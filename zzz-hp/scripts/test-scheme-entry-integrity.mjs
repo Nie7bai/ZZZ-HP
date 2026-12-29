@@ -52,9 +52,16 @@ await test('依赖表格式异常、版本未知或出现两套方案列表时�
 await test('管理页先校验全包，损坏方案定位到路径且不请求目录或上传', async t => {
   const request = t.mock.method(globalThis, 'fetch', async () => { throw new Error('目录不可用') })
   for (const mode of ['merge', 'replace']) {
-    const input = packet([scheme('健康'), { ...scheme('坏流程'), slots: [null] }])
-    const file = new File([JSON.stringify(input)], 'mixed.json')
-    await assert.rejects(importSharedSchemesFile(file, mode), /坏流程.*招式流程格式无效/)
+    for (const [patch,reason] of [
+      [{ slots:[null] }, /坏方案.*招式流程格式无效/],
+      [{ customSkills:undefined }, /坏方案.*自建招式列表/],
+      [{ customSkills:{} }, /坏方案.*自建招式列表/],
+    ]) {
+      const input = packet([scheme('健康'), scheme('坏方案')])
+      Object.assign(input.schemes['s:/坏方案'], patch)
+      const file = new File([JSON.stringify(input)], 'mixed.json')
+      await assert.rejects(importSharedSchemesFile(file, mode), reason)
+    }
   }
   assert.equal(request.mock.callCount(), 0)
 })
