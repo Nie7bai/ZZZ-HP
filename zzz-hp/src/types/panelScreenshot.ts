@@ -3,10 +3,10 @@ import type { AffixDriveDiscMainStats, PanelStats } from '@/types/calculatorPane
 export interface PanelScreenshotRecognition {
   agentId: string | null
   agentName: string | null
-  rank: number
+  rank: number | null
   wengineId: string | null
   wengineName: string | null
-  wengineRefine: number
+  wengineRefine: number | null
   twoPieceDriveDiscId: string | null
   twoPieceDriveDiscName: string | null
   fourPieceDriveDiscId: string | null

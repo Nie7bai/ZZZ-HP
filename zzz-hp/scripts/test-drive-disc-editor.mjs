@@ -14,7 +14,7 @@ const piece = {
   mainValue: 28,
   subs: [{ key: 'pen', upgrades: 0 }],
 }
-const slot = { ...testSlot('owner'), discBuild: { individual: true, pieces: [piece], extraPairs: [] } }
+const slot = { ...testSlot('owner'), panelSources: { active: 'affixDerived', affixCounts: createEmptyAffixCounts() }, discBuild: { individual: true, pieces: [piece], extraPairs: [] } }
 const payload = []
 let view
 const previousDb = globalThis.indexedDB
@@ -32,7 +32,6 @@ try {
       teamSlots: [slot],
       activeSlot: 0,
       open: false,
-      slotPanels: { owner: { active: 'affixDerived', affixCounts: createEmptyAffixCounts() } },
       onConfirm: (data) => payload.push(data),
     },
     createPinia(),
@@ -56,7 +55,7 @@ try {
   await click('.disc-editor article button', 1)
   await click('.confirm-btn')
   assert.deepEqual(payload[0].discBuild.pieces, [])
-  assert.equal(payload[0].externalPanel.atk, agent.basePanel.atk)
+  assert.equal(payload[0].panelSources.affixDerivedPanel.atk, agent.basePanel.atk)
   assert.equal(slot.discBuild.pieces.length, 1)
   await view.setProps({ open: false })
   await view.setProps({ open: true })
@@ -80,12 +79,12 @@ try {
   const replaced = payload[1].discBuild.pieces[0]
   assert.notEqual(replaced.id, piece.id)
   assert.deepEqual({ ...replaced, id: 'p' }, piece)
-  assert.equal(payload[1].externalPanel.atk, agent.basePanel.atk + 28)
+  assert.equal(payload[1].panelSources.affixDerivedPanel.atk, agent.basePanel.atk + 28)
   const { createEmptyBuffStatModifiers } = await import('../src/utils/calculatorUi.ts')
   const driveDiscs = ['a','b','c'].map((id,i)=>({
     id, name:id, twoPieceMods:{...createEmptyBuffStatModifiers(), critRate:1<<i},
   }))
-  await view.setProps({ open:false, driveDiscs, teamSlots:[{...testSlot('owner'), twoPieceDriveDiscId:'a'}] })
+  await view.setProps({ open:false, driveDiscs, teamSlots:[{...testSlot('owner'), panelSources:slot.panelSources, twoPieceDriveDiscId:'a'}] })
   await view.setProps({ open:true })
   await click('.tab-btn',3)
   await change('[aria-label="追加两件套1"]','b')
@@ -94,7 +93,7 @@ try {
   await click('.disc-editor button',0)
   await click('.confirm-btn')
   assert.deepEqual(payload[2].discBuild.extraPairs,['b','c'])
-  assert.equal(payload[2].externalPanel.critRate,agent.basePanel.critRate+7)
+  assert.equal(payload[2].panelSources.affixDerivedPanel.critRate,agent.basePanel.critRate+7)
   await view.setProps({ open:false, teamSlots:[slot], trialDiscs: build => {
     assert.equal(build.pieces[0].inventory, true)
     return { before: 200, after: 230 }
@@ -126,7 +125,7 @@ try {
   assert.equal(payload.length,3)
   await click('.confirm-btn')
   assert.deepEqual(payload[3].discBuild.pieces,[{...piece,inventory:true}])
-  assert.equal(payload[3].externalPanel.atk,agent.basePanel.atk+28)
+  assert.equal(payload[3].panelSources.affixDerivedPanel.atk,agent.basePanel.atk+28)
   assert.equal(slot.discBuild.pieces[0].inventory,undefined)
   console.log('drive-disc-editor OK')
 } finally {

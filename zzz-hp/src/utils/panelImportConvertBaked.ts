@@ -251,3 +251,19 @@ export function backfillImportedConvertBaked(
   }
   return next
 }
+
+/** 已录面板的折算归属于结果属性。仅重新录入的属性才采用这次装备下的折算。 */
+export function mergeImportedConvertBaked(
+  previous: AgentPanelSources | undefined,
+  recorded: ReadonlySet<string>,
+  current: Partial<Record<CharacterAttrKey, number>>,
+) {
+  if (!previous?.importedPanel) return current
+  const result = { ...previous.importedConvertBaked }
+  for (const key of recorded) {
+    const attr = key as CharacterAttrKey
+    if (current[attr] == null) delete result[attr]
+    else result[attr] = current[attr]
+  }
+  return result
+}

@@ -967,19 +967,20 @@ await verify('N11 环境勾选快照是唯一来源时，恢复和改回后的�
 })
 
 await verify('N11 原值再次确认面板导入，忽略时间但仍识别攻击力变化', '', async ({vm,save}) => {
-  const payload = {...vm.captureWorkingDraft().teamSlots[0],panelSource:'imported',externalPanel:{atk:2480},affixDriveDiscMainStats:{}}
-  vm.applyUnifiedImport(payload)
+  const panel = atk => ({ ...vm.teamSlots[0], targetSlot: 0, panelSources:
+    imports['@/utils/agentPanelSources'].writePanelSource(undefined, 'imported', { atk }, { importedAt: Date.now() }) })
+  vm.applyUnifiedImport(panel(2480))
   await nextTick()
   assert.ok((await save()).ok)
   const first = vm.slotPanels.a.provenance.importedAt
   await new Promise(resolve => setTimeout(resolve, 5))
-  vm.applyUnifiedImport(payload)
+  vm.applyUnifiedImport(panel(2480))
   await nextTick()
   assert.ok(vm.slotPanels.a.provenance.importedAt > first)
   await vm.persistWorkingDraftNow()
   assert.equal(vm.hasUnsavedChanges,false)
   assert.equal((await storage.readRestoreSnapshot()).draft,null)
-  vm.applyUnifiedImport({...payload,externalPanel:{atk:2481}})
+  vm.applyUnifiedImport(panel(2481))
   await nextTick()
   assert.equal(vm.hasUnsavedChanges,true)
 })
@@ -1139,8 +1140,7 @@ for (const action of ['改影画','移除角色','重新导入面板']) {
     assert.equal(basic(1), 7)
     if (action === '移除角色') vm.clearSlot(0)
     else if (action === '改影画') vm.teamSlots[0].rank = 3
-    else vm.applyUnifiedImport({...vm.captureWorkingDraft().teamSlots[0], rank:3, panelSource:'imported',
-      externalPanel:{atk:2400}, skillTalentLevels:{...createDefaultSkillTalentLevels(3), basic:9}})
+    else vm.applyUnifiedImport({...vm.captureWorkingDraft().teamSlots[0], rank:3, targetSlot:0, panelSources:{active:'imported', importedPanel:{atk:2400}}, skillTalentLevels:{...createDefaultSkillTalentLevels(3), basic:9}})
     await nextTick()
     assert.equal(basic(1), 7)
     if (action !== '移除角色') assert.equal(basic(0), action === '改影画' ? createDefaultSkillTalentLevels(3).basic : 9)
@@ -1157,8 +1157,7 @@ const roleImports = await loadVueSetupImports(editRoleUrl)
 await verify('R2 仅打开非零影画角色的编辑框不能覆盖技能等级，手动变更影画才重置', '', async ({vm}) => {
   const editor = mountVueSetup(editRoleUrl, {
     props:{open:false,teamSlots:vm.teamSlots,activeSlot:1,agents:defaultAgentBuffDocs.slice(0,3),wengines:[],driveDiscs:[],
-      skillTalentLevelsByAgent:{...vm.captureWorkingDraft().panelState.skillTalentLevelsByAgent,
-        [defaultAgentBuffDocs[2].id]:{basic:8}}},
+      },
     imports:{...roleImports,'@/composables/useArcadeDialog':{useArcadeDialog:()=>({})}},
     expose:['selected','draftSkillTalentLevels','pickAgent'],
   })
@@ -1172,7 +1171,7 @@ await verify('R2 仅打开非零影画角色的编辑框不能覆盖技能等级
     assert.equal(editor.vm.draftSkillTalentLevels.basic, createDefaultSkillTalentLevels(3).basic)
     editor.vm.pickAgent(defaultAgentBuffDocs[2].id)
     await nextTick()
-    assert.equal(editor.vm.draftSkillTalentLevels.basic, 8, '换人时按新角色已填的等级回填')
+    assert.equal(editor.vm.draftSkillTalentLevels.basic, 14, '换人不改影画和已有等级')
     editor.props.open=false
     await nextTick()
     editor.props.open=true
@@ -1434,6 +1433,44 @@ for (const failed of ['new', 'old']) {
   })
 }
 
+await verify('槽位保留最新配置，离队者到另一槽取该槽的值，清槽并重开无残留', '', async ({vm,save}) => {
+  const [a,b,c]=defaultAgentBuffDocs.map(item=>item.id)
+  function replace(index,agentId) {
+    vm.activeSlot=index
+    vm.applyUnifiedImport({...vm.teamSlots[index], agentId, targetSlot:index})
+  }
+  replace(0,c)
+  assert.equal(vm.slotPanels[a],undefined)
+  assert.equal(vm.slotPanels[c].affixCounts.critRate,8)
+  replace(1,a)
+  assert.equal(vm.slotPanels[a].affixCounts.critRate,4)
+  assert.equal(vm.slotPanels[b],undefined)
+  assert.equal(vm.teamSlots[1].skillTalentLevels.basic,7)
+  assert.equal(vm.teamSlots[0].skillTalentLevels.basic,6)
+  assert.ok((await save()).ok)
+  storage.close()
+  await vm.restoreWorkingState()
+  assert.equal(vm.teamSlots[1].panelSources.affixCounts.critRate,4)
+  assert.equal(vm.teamSlots[0].panelSources.affixCounts.critRate,8)
+  vm.clearSlot(1)
+  await nextTick()
+  assert.equal(vm.teamSlots[1].skillTalentLevels,undefined)
+  assert.equal(vm.teamSlots[1].panelSources,undefined)
+  assert.equal(vm.slotPanels[a],undefined)
+  await vm.persistWorkingDraftNow()
+  storage.close()
+  await vm.restoreWorkingState()
+  assert.equal(vm.teamSlots[1].agentId,'')
+  assert.equal(vm.teamSlots[1].skillTalentLevels,undefined)
+  assert.equal(vm.teamSlots[1].panelSources,undefined)
+  assert.equal(vm.teamSlots[0].panelSources.affixCounts.critRate,8)
+}, {
+  beforeMount(store) { store.agents = defaultAgentBuffDocs.slice(0,3) },
+  schemes: ({entry})=>({A:{...twoAgents(entry,1),slotPanels:Object.fromEntries(pair.map(({id},i)=>[id,{
+    active:'imported',importedPanel:{atk:2500},affixCounts:{critRate:i===0?8:4},
+  }]))}}),
+})
+
 await verify('F2 再点已选角色不能清掉影画和手填等级', '', async ({ vm }) => {
   const editor = mountVueSetup(editRoleUrl, {
     props: { open: false, teamSlots: vm.teamSlots, activeSlot: 1, agents: pair, wengines: [], driveDiscs: [],
@@ -1451,7 +1488,8 @@ await verify('F2 再点已选角色不能清掉影画和手填等级', '', async
       editor.vm.draftSkillTalentLevels.special], [1, 7, 8])
     editor.vm.pickAgent(pair[0].id)
     await nextTick()
-    assert.deepEqual([editor.vm.selected.rank, editor.vm.draftSkillTalentLevels.basic], [0, 6])
+    assert.equal(editor.vm.selected.agentId, pair[1].id)
+    assert.deepEqual([editor.vm.selected.rank, editor.vm.draftSkillTalentLevels.basic], [1, 7])
   } finally { editor.unmount() }
 }, { beforeMount(store) { store.agents = pair }, schemes: ({ entry }) => ({ A: twoAgents(entry, 1) }) })
 
@@ -1506,10 +1544,7 @@ for (const mode of ['affix', 'panel']) {
 await verify('F4 原样确认不补写缺省等级，主动改低仍可暂存和恢复', '', async ({ vm }) => {
   const values = () => vm.captureWorkingDraft().panelState.skillTalentLevelsByAgent
   const id = pair[0].id
-  const payload = { ...vm.captureWorkingDraft().teamSlots[0], panelSource: 'imported',
-    externalPanel: vm.slotPanels[id].importedPanel, panelSourceDetail: 'manual',
-    importedConvertBaked: vm.slotPanels[id].importedConvertBaked,
-    affixDriveDiscMainStats: vm.slotPanels[id].affixDriveDiscMainStats, skillTalentLevels: createDefaultSkillTalentLevels(1) }
+  const payload = { ...vm.teamSlots[0], targetSlot: 0, skillTalentLevels: undefined }
   assert.equal(values()[id], undefined)
   vm.applyUnifiedImport(payload)
   await nextTick()
@@ -1517,7 +1552,7 @@ await verify('F4 原样确认不补写缺省等级，主动改低仍可暂存和
   await vm.persistWorkingDraftNow()
   assert.equal(vm.hasUnsavedChanges, false)
   assert.equal((await storage.readRestoreSnapshot()).draft, null)
-  vm.applyUnifiedImport({ ...payload, skillTalentLevels: { ...payload.skillTalentLevels, special: 7 } })
+  vm.applyUnifiedImport({ ...payload, skillTalentLevels: { ...createDefaultSkillTalentLevels(1), special: 7 } })
   await nextTick()
   await vm.persistWorkingDraftNow()
   assert.equal(vm.hasUnsavedChanges, true)
@@ -1562,8 +1597,8 @@ for (const target of ['team', 'self']) {
       skillTalentLevels: createDefaultSkillTalentLevels(), driveDiscMainStats: {} })
     assert.deepEqual(selection(), before, '试选队友不能提前修改场地选择')
     vm.activeSlot = 1
-    vm.applyUnifiedImport({ ...teamSlots[1], panelSource: 'imported', importedConvertBaked: {},
-      externalPanel: { atk: 2000 }, skillTalentLevels: createDefaultSkillTalentLevels(), affixDriveDiscMainStats: {} })
+    vm.applyUnifiedImport({ ...teamSlots[1], targetSlot: 1, panelSources: { active:'imported', importedPanel:{ atk: 2000 }, importedConvertBaked:{} },
+      skillTalentLevels: createDefaultSkillTalentLevels() })
     await nextTick()
     assert.equal(current().enabledIds[id], true)
     const actual = vm.configurationCalculationRuntime.getGlobalPanelStages(1).finalBreakdown.finalPanel.dmgBonus

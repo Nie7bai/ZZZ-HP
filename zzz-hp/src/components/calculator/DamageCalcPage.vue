@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { reserveFlowId } from '@/utils/flowIds'
 import { reviewGainTargets } from '@shared/skillFlowArchive.js'
-import { inspectLocalScheme, teamSlotStructureIssue } from '@shared/schemeValidation.js'
+import { duplicateAgentIssue } from '@shared/slotConfiguration.js'
+import { configuredTeamIssue, inspectLocalScheme, teamSlotStructureIssue } from '@shared/schemeValidation.js'
 import { normalizeExtraGains, serializeExtraGains } from '@/utils/extraBuffCalc'
 import type { InventoryBridge } from '@/utils/inventoryOptimizer'
 import { applyDiscTeam, compareEquippedDiscs, type DiscTrial } from '@/utils/discTrial'
@@ -87,7 +88,6 @@ import type {
 } from '@/types/calculator'
 import {
   createDefaultSkillTalentLevels,
-  isDefaultSkillTalentLevels,
   fillSkillTalentLevels,
   type SkillTalentLevels,
 } from '@/utils/skillTalentLevels'
@@ -160,8 +160,6 @@ import {
   resolveActivePanel,
   resolveActivePanelSourceKind,
   setActivePanelSource,
-  writeAffixInputsIntoSource,
-  writePanelSource,
 } from '@/utils/agentPanelSources'
 import { backfillImportedConvertBaked } from '@/utils/panelImportConvertBaked'
 import {
@@ -185,7 +183,7 @@ import { BUFF_STAT_FIELDS, buffStatFieldLabel, createEmptyBuffStatModifiers, cre
 import {
   ensureSchemeSlots,
   resolveFlow, checkResolvedFlow, flowReferenceProblem,
-  resolveSkillPreviews,
+  resolveSkillPreviews, resolvePreparedSkill,
   buildGenericPanelSkillContext,
 } from '@/utils/resolvedHit'
 import { resolveHitActorSlots } from '@/utils/hitActorSlots'
@@ -196,6 +194,8 @@ import { snapshotCalculationInput } from '@/utils/reactiveUnwrap'
 import { buffMasterDataVersion } from '@/utils/panelBuffCalc'
 
 export interface TeamSlot {
+  panelSources?: AgentPanelSources
+  skillTalentLevels?: SkillTalentLevels
   /** 只供运行时识别手填面板，存档从激活来源恢复。 */
   usesImportedPanel?: boolean
   agentId: string
@@ -292,23 +292,22 @@ const committedSchemePack = shallowRef<CommittedSchemePack | null>(null)
 const committedSchemePackBusy = ref(false)
 
 const staggerPhase = ref<StaggerPhase>('stagger')
-/**
- * 每个角色的**两份局外面板**（面板导入 / 词条导入）+ 当前激活那份。
- *
- * 唯一的面板存放处：词条数、4/5/6 主属性也跟在各自的来源记录里。
- * 计算链路不直接读它 —— 读 `activeSlotPanels`（已解析的激活那份）。
- */
-const slotPanels = reactive<Record<string, AgentPanelSources>>({})
+/** 计算与展示用的只读索引。编辑和恢复只写实际槽，离队后没有可供找回的另一份记录。 */
+const slotPanels = computed(() => Object.fromEntries(teamSlots.flatMap(slot =>
+  slot.agentId && slot.panelSources ? [[slot.agentId, slot.panelSources] as const] : [],
+)))
+const skillTalentLevelsByAgent = computed(() => Object.fromEntries(teamSlots.flatMap(slot =>
+  slot.agentId && slot.skillTalentLevels ? [[slot.agentId, slot.skillTalentLevels] as const] : [],
+)))
 /** 已解析的激活面板（每人一份）：下游只拿这一份，不接收也不查询来源 */
 const activeSlotPanels = computed<Record<string, PanelStats>>(() => {
   const map: Record<string, PanelStats> = {}
-  for (const [agentId, sources] of Object.entries(slotPanels)) {
+  for (const [agentId, sources] of Object.entries(slotPanels.value)) {
     const panel = resolveActivePanel(sources)
     if (panel) map[agentId] = panel
   }
   return map
 })
-const skillTalentLevelsByAgent = reactive<Record<string, SkillTalentLevels>>({})
 const extraGains = ref<ExtraBuffGain[]>([])
 function emptyFlowSlots() {
   return Array.from({ length: 3 }, () => ({ flow: [] }))
@@ -473,7 +472,7 @@ function resolveCalculatorFlow(slots: FlowSlot[]) {
     slots,
     teamSlots,
     findSkill: calculatorBuffStore.skillDirectory.lookup,
-    skillTalentLevelsByAgent,
+    skillTalentLevelsByAgent: skillTalentLevelsByAgent.value,
   })
 }
 const resolvedFlow = computed(() => resolveCalculatorFlow(currentFlow.value?.slots ?? []))
@@ -482,8 +481,8 @@ const resolvedFlow = computed(() => resolveCalculatorFlow(currentFlow.value?.slo
 for (const slot of teamSlots) {
   watch(() => slot.rank, (rank) => {
     const { agentId } = slot
-    if (restoringWorkingState || !agentId || !skillTalentLevelsByAgent[agentId]) return
-    skillTalentLevelsByAgent[agentId] = createDefaultSkillTalentLevels(rank)
+    if (restoringWorkingState || !agentId || !slot.skillTalentLevels) return
+    slot.skillTalentLevels = createDefaultSkillTalentLevels(rank)
   }, { flush: 'sync' })
 }
 const hits = computed(() => resolvedFlow.value.hits)
@@ -494,7 +493,7 @@ const previewHits = computed(() =>
     slots: schemeSlots.value,
     teamSlots,
     findSkill: calculatorBuffStore.skillDirectory.lookup,
-    skillTalentLevelsByAgent,
+    skillTalentLevelsByAgent: skillTalentLevelsByAgent.value,
   }),
 )
 const firstHit = computed(() => hits.value[0] ?? null)
@@ -752,7 +751,7 @@ const envBuffForceGroups = computed(() => {
 const skillFlowPageSignature = computed(() =>
   buildSkillFlowPageSignature({
     teamSlots,
-    slotPanels,
+    slotPanels: slotPanels.value,
     activeSlotPanels: activeSlotPanels.value,
     mainSlotIndex: activeSlot.value,
     selectedBangbooId: selectedBangbooId.value,
@@ -765,7 +764,7 @@ const skillFlowPageSignature = computed(() =>
     damageKind: damageKind.value,
     anomalySubKind: anomalySubKind.value,
     triggerAnomalyAgentId: triggerAnomalyAgentId.value,
-    skillTalentLevelsByAgent,
+    skillTalentLevelsByAgent: skillTalentLevelsByAgent.value,
     agentElements: agents.value.map(agent => [agent.id, agent.element]),
     hits: hits.value,
     flowGeneration: calculationGeneration.value,
@@ -1200,10 +1199,10 @@ const calculationContextInput = computed(() => ({
   isMb: activeAgent.value?.profession === '命破', isFengYu: activeAgent.value?.profession === '锋御',
   teamSlots, agents: agents.value, wengines: wengines.value, driveDiscs: driveDiscs.value,
   bangboo: selectedBangboo.value, bangbooRefine: bangbooRefine.value, mainSlotIndex: mainSlotIndex.value,
-  driveDiscMainStats: normalizeAffixDriveDiscMainStats(slotPanels[activeSlotData.value.agentId]?.affixDriveDiscMainStats),
+  driveDiscMainStats: normalizeAffixDriveDiscMainStats(activeSlotData.value.panelSources?.affixDriveDiscMainStats),
   enemyInput: enemyInput.value,
   extraGains: extraGains.value, slotBuffSelections: multiSlotBuffSelection,
-  activeSlotPanels: activeSlotPanels.value, skillTalentLevelsByAgent,
+  activeSlotPanels: activeSlotPanels.value, skillTalentLevelsByAgent: skillTalentLevelsByAgent.value,
   hits: hits.value, triggerAnomalyAgentId: triggerAnomalyAgentId.value,
   environmentBuffs: activeEnvironmentBuffs.value,
 }))
@@ -1259,7 +1258,7 @@ function comparisonInput(flowIds: readonly string[], contextSlot: number): Fixed
   const profession = agents.value.find(item => item.id === agentId)?.profession
   const context = {
     ...pageContext as Omit<typeof calculationContextInput.value, 'hits'>, mainSlotIndex: contextSlot, isMb: profession === '命破', isFengYu: profession === '锋御',
-    driveDiscMainStats: normalizeAffixDriveDiscMainStats(slotPanels[agentId]?.affixDriveDiscMainStats),
+    driveDiscMainStats: normalizeAffixDriveDiscMainStats(slotPanels.value[agentId]?.affixDriveDiscMainStats),
   }
   const flows: FixedDamageComparisonInputs['flows'] = comparisonFlows.value.filter(flow => flowIds.includes(flow.id)).map(flow => {
     const flowSlots = flow.slots.map(slot => ({
@@ -1278,7 +1277,7 @@ function comparisonInput(flowIds: readonly string[], contextSlot: number): Fixed
         ? '该流程未使用当前词条结果，使用角色配置面板' : undefined,
     }
   })
-  return { context, panelSources: slotPanels, flows, staggerPhase: staggerPhase.value,
+  return { context, panelSources: slotPanels.value, flows, staggerPhase: staggerPhase.value,
     globalDamageKind: damageKind.value, ...captureComparisonSkills(flows, { findSkill: calculatorBuffStore.skillDirectory.lookup }) }
 }
 function captureComparisonInputs(flowIds: readonly string[], contextSlot: number) {
@@ -1528,7 +1527,12 @@ const inventoryBridge = computed<InventoryBridge>(() => ({
   source: discCalculationSource,
   apply(assignments) {
     const {input,sync}=discCalculationSource()
-    applyDiscTeam(input.contextInput, slotPanels, assignments, sync)
+    const panels = { ...slotPanels.value }
+    applyDiscTeam(input.contextInput, panels, assignments, sync)
+    for (const { index } of assignments) {
+      const slot = teamSlots[index]!
+      slot.panelSources = panels[slot.agentId]
+    }
     nextTick(()=>panelCalcSectionRef.value?.syncLivePanelFromCommitted?.())
   },
 }))
@@ -1687,10 +1691,6 @@ function openTeamPresetPicker(index: number, tab: PresetTab = 'agent', set: 'fou
   teamPresetPickerOpen.value = true
 }
 
-function assignAgent(agentId: string) {
-  activeSlotData.value.agentId = agentId
-}
-
 function requestSlotRemoval(index: number) {
   if (!props.arcade) return clearSlot(index)
   const agent = agents.value.find(item => item.id === teamSlots[index]?.agentId)
@@ -1706,34 +1706,19 @@ function requestSlotRemoval(index: number) {
   })
 }
 
-function clearSlot(index: number) {
-  const slot = teamSlots[index]!
-  const oldId = slot.agentId
-  slot.agentId = ''
-  slot.rank = 0
-  slot.wengineId = 'none'
-  slot.wengineRefine = 1
-  delete slot.discBuild
-  slot.twoPieceDriveDiscId = 'none'
-  slot.fourPieceDriveDiscId = 'none'
-  if (oldId && !teamSlots.some((item) => item.agentId === oldId)) {
-    // 两份面板都随角色一起清掉（角色不在队里了，留着没意义）
-    delete slotPanels[oldId]
-  }
+const slotEditorSession = ref(0)
+
+function closeSlotEditors() {
+  teamPresetPickerOpen.value = false
+  slotEditorSession.value++
 }
 
-function selectWengine(wengineId: string) {
-  if (wengineId !== 'none' && activeSlotData.value.wengineId === wengineId) {
-    activeSlotData.value.wengineId = 'none'
-    return
-  }
-  activeSlotData.value.wengineId = wengineId
-  if (wengineId !== 'none') {
-    const wengine = wengines.value.find((item) => item.id === wengineId)
-    if (wengine && wengine.rarity !== 'S') {
-      activeSlotData.value.wengineRefine = 5
-    }
-  }
+function clearSlot(index: number) {
+  const slot = teamSlots[index]
+  if (!slot) return
+  closeSlotEditors()
+  flowPreparation.value[index] = []
+  Object.assign(slot, cloneTeamSlots([])[index], { panelSources: undefined, skillTalentLevels: undefined })
 }
 
 function selectBangboo(bangbooId: string) {
@@ -1753,7 +1738,7 @@ const stickySlotPanelPreviews = computed(() => {
   void staggerPhase.value
   void activeEnvironmentBuffs.value
   void panelCalcMode.value
-  void slotPanels
+  void slotPanels.value
   void teamSlots.map((s) => [
     s.agentId,
     s.wengineId,
@@ -1805,7 +1790,7 @@ const stickySlotPanelPreviews = computed(() => {
  */
 const slotPanelSourceKinds = computed(() =>
   teamSlots.map((slot) =>
-    slot.agentId ? (resolveActivePanelSourceKind(slotPanels[slot.agentId]) ?? null) : null,
+    slot.agentId ? (resolveActivePanelSourceKind(slot.panelSources) ?? null) : null,
   ),
 )
 
@@ -1837,7 +1822,14 @@ const resolveImportPreview: ResolvePanelPreview = ({
   const agentId = teamSlots[slotIndex]!.agentId
   const profession = context.agents.find(agent => agent.id === agentId)?.profession
   let slotBuffSelections = context.slotBuffSelections
+  const previewPanels = { ...context.activeSlotPanels }
+  const previewLevels = { ...context.skillTalentLevelsByAgent }
   if (teamSlots[slotIndex]?.agentId !== context.teamSlots[slotIndex]?.agentId) {
+    const previous = context.teamSlots[slotIndex]?.agentId
+    if (previous) {
+      delete previewPanels[previous]
+      delete previewLevels[previous]
+    }
     slotBuffSelections = cloneDraftAsPlainJson(slotBuffSelections)
     pruneRecipients(slotBuffSelections.team, teamSlots)
     syncTeamEnvironment(teamSlots, slotBuffSelections)
@@ -1845,8 +1837,8 @@ const resolveImportPreview: ResolvePanelPreview = ({
   const runtime = createConfigurationRuntime({
     ...context, teamSlots, slotBuffSelections, mainSlotIndex: slotIndex, driveDiscMainStats,
     isMb: profession === '命破', isFengYu: profession === '锋御',
-    activeSlotPanels: { ...context.activeSlotPanels, [agentId]: fillPanelStatsDefaults(externalPanel) },
-    skillTalentLevelsByAgent: { ...context.skillTalentLevelsByAgent, [agentId]: skillTalentLevels },
+    activeSlotPanels: { ...previewPanels, [agentId]: fillPanelStatsDefaults(externalPanel) },
+    skillTalentLevelsByAgent: { ...previewLevels, [agentId]: skillTalentLevels },
   })
   return {
     finalPanel: runtime.getGlobalPanelStages(slotIndex).finalBreakdown.finalPanel,
@@ -1856,77 +1848,35 @@ const resolveImportPreview: ResolvePanelPreview = ({
   }
 }
 
-/**
- * 「确定导入」——**唯一**的面板写盘入口（`dev-docs/calculator/affixes/affix-calc-manual.md` §1.4）。
- *
- * 写哪一份由弹窗里点确定时所在的子页决定：面板页写「面板导入」那份，词条页写「词条导入」那份。另一份原样保留。
- *
- * 4/5/6 主属性（容器级字段 `affixDriveDiscMainStats`）**两条路都写** —— 它是「面板上的事实」，
- * 截图识别也会给出（`panelScreenshot.ts` 的 `driveDiscMainStats`）；词条数 `affixCounts` 只跟词条导入那一路。
- */
-function applyUnifiedImport(payload: UnifiedPresetConfirmPayload) {
-  const slot = teamSlots[activeSlot.value]
-  if (!slot) return
-  slot.agentId = payload.agentId
-  slot.rank = payload.rank
-  slot.wengineId = payload.wengineId
-  slot.wengineRefine = payload.wengineRefine
-  slot.discBuild = payload.discBuild
-  slot.twoPieceDriveDiscId = payload.twoPieceDriveDiscId
-  slot.fourPieceDriveDiscId = payload.fourPieceDriveDiscId
-  const agentId = payload.agentId
-  const existing = slotPanels[agentId]
-  const importedAt = Date.now()
-  if (payload.panelSource === 'affixDerived') {
-    const written = writePanelSource(existing, 'affixDerived', payload.externalPanel, {
-      importedAt,
-      source: 'affix',
-    })
-    slotPanels[agentId] = writeAffixInputsIntoSource(written, {
-      affixCounts: { ...payload.affixCounts },
-      affixDriveDiscMainStats: { ...payload.affixDriveDiscMainStats },
-    })
-  } else {
-    const written = writePanelSource(existing, 'imported', payload.externalPanel, {
-      importedAt,
-      source: payload.panelSourceDetail ?? 'manual',
-      // 游戏面板里已含的转模折算：取面板计算时扣掉，再由转模效果加回（见 panelImportConvertBaked）
-      importedConvertBaked: payload.importedConvertBaked,
-    })
-    // 4/5/6 主属性是**面板上的事实**（截图识别也会给出），面板导入这一路同样要落盘 ——
-    // 此前只写了词条导入那份，导致「面板导入（含截图识别到的主属性）」点确定后主属性被丢掉。
-    // 词条数（affixCounts）仍只属于词条导入那一路：面板页没有它的输入。
-    slotPanels[agentId] = writeAffixInputsIntoSource(written, {
-      affixDriveDiscMainStats: { ...payload.affixDriveDiscMainStats },
-    })
+/** 重新核对当下的队友和盘件占用，整槽确认后再同步预览。 */
+function applyUnifiedImport({ targetSlot, ...slot }: UnifiedPresetConfirmPayload) {
+  if (targetSlot !== activeSlot.value || !teamSlots[targetSlot] || !canEditWorkspace()) {
+    showWorkspaceNotice('工作区或槽位已变化，请重新编辑。')
+    return
   }
-  const levels = fillSkillTalentLevels(payload.skillTalentLevels, payload.rank)
-  // 未单独设置过的角色继续按影画取默认值，避免仅确认弹窗就写出一份新配置。
-  if (skillTalentLevelsByAgent[agentId] || !isDefaultSkillTalentLevels(levels, payload.rank)) {
-    skillTalentLevelsByAgent[agentId] = levels
-  }
-  nextTick(() => {
-    panelCalcSectionRef.value?.syncLivePanelFromCommitted?.()
+  const issue = configuredTeamIssue({
+    teamSlots: teamSlots.map((member, index) => index === targetSlot ? slot : member),
   })
-}
-
-/**
- * 手动切换某角色当前生效的那份面板：只改 `active`，两份面板本身原样不动。
- * 切换后全页面按新面板重算（口径见 `dev-docs/calculator/affixes/affix-calc-manual.md` §1.5）。
- */
-function setSlotPanelActiveSource(agentId: string, kind: AgentPanelSourceKind) {
-  if (!agentId) return
-  const existing = slotPanels[agentId]
-  if (!existing) return
-  if (!panelSourceKindsWithData(existing).includes(kind)) return
-  slotPanels[agentId] = setActivePanelSource(existing, kind)
-}
-
-/** 子组件上报的来源记录补丁（只含变化的 agentId），按 key 合并 */
-function applySlotPanelPatch(patch: Record<string, AgentPanelSources>) {
-  for (const [agentId, sources] of Object.entries(patch)) {
-    if (sources) slotPanels[agentId] = sources
+  if (issue) {
+    showWorkspaceNotice(issue)
+    return
   }
+  if (slot.agentId !== teamSlots[targetSlot]!.agentId) {
+    // 只整理准备列表。已有流程行保留原引用，由流程检查报告无效归属。
+    flowPreparation.value[targetSlot] = (flowPreparation.value[targetSlot] ?? []).filter(item =>
+      resolvePreparedSkill(item, calculatorBuffStore.skillDirectory.lookup, slot.agentId))
+  }
+  // 影画的同步侦听可能重置旧等级，最终写入经过校验的草稿等级。
+  Object.assign(teamSlots[targetSlot]!, { discBuild: undefined, panelSources: undefined, skillTalentLevels: undefined }, slot)
+  nextTick(() => panelCalcSectionRef.value?.syncLivePanelFromCommitted?.())
+}
+
+function setSlotPanelActiveSource(index: number, kind: AgentPanelSourceKind) {
+  const slot = teamSlots[index]
+  const existing = slot?.panelSources
+  if (index !== activeSlot.value || !slot || !existing || !panelSourceKindsWithData(existing).includes(kind)) return
+  slot.panelSources = setActivePanelSource(existing, kind)
+  nextTick(() => panelCalcSectionRef.value?.syncLivePanelFromCommitted?.())
 }
 
 /** 加载是整队替换。存档允许少于三槽，缺席的位置和初次打开使用同一份空槽定义。 */
@@ -1951,7 +1901,7 @@ function applyTeamSlots(slots: TeamSlot[]) {
 }
 
 /** 两份面板一起深拷贝，并剥掉不进方案的内部字段（异化系数等） */
-function captureSchemeSlotPanels(panels = slotPanels): Record<string, AgentPanelSources> {
+function captureSchemeSlotPanels(panels = slotPanels.value): Record<string, AgentPanelSources> {
   const cloned = JSON.parse(JSON.stringify(panels)) as Record<string, AgentPanelSources>
   for (const sources of Object.values(cloned)) {
     for (const key of ['importedPanel', 'affixDerivedPanel'] as const) {
@@ -2033,7 +1983,7 @@ async function prepareWorkspaceState<T extends WorkspaceInput>(input: T, generat
   if (input.flowVariants === undefined && !Array.isArray(input.slots)) throw new Error('草稿缺少流程，请检查原件')
   if (!input.panelState) throw new Error('缺少面板，请检查原件')
   if (!calculatorBuffStore.skillTargetCatalogReady) throw new Error('招式目录尚未核实，请重新加载')
-  const teamIssue = teamSlotStructureIssue(input)
+  const teamIssue = teamSlotStructureIssue(input) || duplicateAgentIssue(input.teamSlots)
   if (teamIssue) throw new Error(teamIssue)
   await ensureWorkspaceEnvironment(input)
   if (disposing) throw new Error('已离开计算页，取消加载')
@@ -2118,13 +2068,16 @@ async function applyWorkingState(
     envSchemeNotice.value = ''
     panelCalcSectionRef.value?.beginRestore()
     activeSlot.value = entry.activeSlot
-    applyTeamSlots(entry.teamSlots)
+    closeSlotEditors()
+    applyTeamSlots(entry.teamSlots.map((slot: TeamSlot) => ({
+      ...slot,
+      panelSources: entry.slotPanels[slot.agentId],
+      skillTalentLevels: entry.panelState.skillTalentLevelsByAgent[slot.agentId],
+    })))
     selectedBangbooId.value = entry.selectedBangbooId
     bangbooRefine.value = entry.bangbooRefine
     // 计算方式恒为「最优词条分配」（2026-09-13 起常驻）：方案加载不再改动它。
 
-    for (const key of Object.keys(slotPanels)) delete slotPanels[key]
-    Object.assign(slotPanels, entry.slotPanels)
     flowSwitchGeneration++
     finishFlowSwitch()
     flowSwitchNotice.value = ''
@@ -2147,8 +2100,6 @@ async function applyWorkingState(
         }),
       }
       panelCalcSectionRef.value?.loadSnapshot(panelState, { isRestoreReplay, discardedCount })
-      for (const key of Object.keys(skillTalentLevelsByAgent)) delete skillTalentLevelsByAgent[key]
-      Object.assign(skillTalentLevelsByAgent, entry.panelState.skillTalentLevelsByAgent)
     }
     // 必须在换人 watch 同一轮里写回快照，不能拖到 nextTick：
     // 否则新角色的面板要等下一帧才进快照，槽位卡片与预览会先用旧角色的面板渲染一帧。
@@ -2196,7 +2147,7 @@ function captureSchemePanelState(): DamageCalcSchemePanelSnapshot | null {
   return {
     ...schemeSnapshot,
     externalPanel,
-    skillTalentLevelsByAgent: JSON.parse(JSON.stringify(skillTalentLevelsByAgent)) as Record<
+    skillTalentLevelsByAgent: JSON.parse(JSON.stringify(skillTalentLevelsByAgent.value)) as Record<
       string,
       SkillTalentLevels
     >,
@@ -2231,7 +2182,7 @@ function captureWorkingDraft(): DamageCalcWorkingDraft | null {
       ? {
           panelState: {
             ...panelState,
-            skillTalentLevelsByAgent: { ...skillTalentLevelsByAgent } as Record<
+            skillTalentLevelsByAgent: { ...skillTalentLevelsByAgent.value } as Record<
               string,
               SkillTalentLevels
             >,
@@ -2566,7 +2517,7 @@ function captureSchemeEntry(fields: {
   name: string
   folder: string
   order: number
-}, panels = slotPanels): DamageCalcHistoryEntry | null {
+}, panels = slotPanels.value): DamageCalcHistoryEntry | null {
   const panelState = captureSchemePanelState()
   if (!panelState) return null
   const entry: DamageCalcHistoryEntry = {
@@ -2624,7 +2575,7 @@ function prepareTheory(result: TheorySelection): ReturnType<PrepareTheory> {
       throw new Error('当前角色或方案已切换，请重新求解。')
   }
   checkTarget()
-  const patch = buildTheoryEquipment(result, slotPanels[agentId])
+  const patch = buildTheoryEquipment(result, teamSlots[index]?.panelSources)
   const convert = teamSlots[index]?.discBuild?.individual && patch.sources.active === 'affixDerived'
   return {
     folder, suggestedName,
@@ -2632,7 +2583,7 @@ function prepareTheory(result: TheorySelection): ReturnType<PrepareTheory> {
     apply() {
       checkTarget()
       Object.assign(teamSlots[index]!, patch.gear)
-      slotPanels[agentId] = patch.sources
+      teamSlots[index]!.panelSources = patch.sources
       skillFlowPanelSource.value = 'config'
       nextTick(() => panelCalcSectionRef.value?.syncLivePanelFromCommitted?.())
     },
@@ -2643,7 +2594,7 @@ function prepareTheory(result: TheorySelection): ReturnType<PrepareTheory> {
       if (taken(name)) throw new Error('同一目录中已有该方案，请换一个名称。')
       // 只修改快照。当前方案标识、草稿及覆盖依据继续指向编辑中的原配置。
       const entry = captureSchemeEntry({ id: '', name, folder, order: Date.now() },
-        { ...slotPanels, [agentId]: patch.sources })
+        { ...slotPanels.value, [agentId]: patch.sources })
       if (!entry) throw new Error('角色面板尚未就绪，请稍后重试。')
       Object.assign(entry.teamSlots[index]!, patch.gear)
       entry.panelState.externalPanel = resetSchemeExcludedPanelFields(resolveActivePanel(patch.sources)!)
@@ -2895,7 +2846,6 @@ function prepareEmptySchemeState() {
 
 async function applyEmptySchemeState(prepared: PreparedWorkspace) {
   await applyWorkingState(prepared)
-  for (const key of Object.keys(skillTalentLevelsByAgent)) delete skillTalentLevelsByAgent[key]
   extraGains.value = []
   enemyInput.value = defaultEnemyInput()
 }
@@ -3066,7 +3016,6 @@ function useSharedSchemePreset(preset: SharedSchemeDoc): Promise<SchemePackOutco
 watch(
   [
     teamSlots,
-    skillTalentLevelsByAgent,
     flowArchive,
     () => calculatorBuffStore.customSkills,
     flowPreparation,
@@ -3077,7 +3026,6 @@ watch(
     staggerPhase,
     extraGains,
     enemyInput,
-    slotPanels,
     multiSlotBuffSelection,
     // 环境筛选（危局 / 防卫 / 临界）也在草稿里，别只等 pagehide / 失活才落盘
     envBuffMode,
@@ -3545,6 +3493,7 @@ defineExpose({ scrollToSection, notifyWorkspaceLeave })
       </div>
     </div>
     <UnifiedPresetPicker
+      :key="slotEditorSession"
       v-model:open="teamPresetPickerOpen"
       :arcade="arcade"
       :initial-tab="presetTab"
@@ -3555,8 +3504,6 @@ defineExpose({ scrollToSection, notifyWorkspaceLeave })
       :drive-discs="driveDiscs"
       :team-slots="teamSlots"
       :active-slot="activeSlot"
-      :slot-panels="slotPanels"
-      :skill-talent-levels-by-agent="skillTalentLevelsByAgent"
       :final-panel-token="importFinalPanelToken"
       :trial-discs="trialDiscs"
       :resolve-panel-preview="resolveImportPreview"
@@ -3627,6 +3574,7 @@ defineExpose({ scrollToSection, notifyWorkspaceLeave })
       @bangboo="selectBangboo"
     />
     <TeamBuilderSection
+      :key="slotEditorSession"
       v-if="!arcade"
       :agents="agents"
       :wengines="wengines"
@@ -3634,16 +3582,12 @@ defineExpose({ scrollToSection, notifyWorkspaceLeave })
       :team-slots="teamSlots"
       :active-slot="activeSlot"
       :active-agent="activeAgent"
-      :slot-panels="slotPanels"
-      :skill-talent-levels-by-agent="skillTalentLevelsByAgent"
       :final-panel-token="importFinalPanelToken"
       :trial-discs="trialDiscs"
       :resolve-panel-preview="resolveImportPreview"
       @update:active-panel-source="setSlotPanelActiveSource"
       @select-slot="selectSlot"
-      @assign-agent="assignAgent"
       @clear-slot="clearSlot"
-      @select-wengine="selectWengine"
       @confirm-import="applyUnifiedImport"
     />
 
@@ -3879,7 +3823,6 @@ defineExpose({ scrollToSection, notifyWorkspaceLeave })
       :skill-flow-source-extra-gains="skillFlowSourceExtraGains"
       v-model:enemy-input="enemyInput"
       v-model:extra-gains="extraGains"
-      @update:slot-panels="applySlotPanelPatch"
       @update:hit-damages="hitDamages = $event"
       @update:hit-calc-results="updateFlowResults"
     />

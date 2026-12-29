@@ -58,8 +58,7 @@ try {
   view = await mountCalculatorComponent('UnifiedPresetPicker', {
     arcade: true, initialTab: 'panel', open: false, agents: [testAgent('owner')], wengines: [],
     driveDiscs: [{ id: 'set', name: '测试套装', avatar_image: '/drive_disc/test.webp', twoPieceMods: createEmptyBuffStatModifiers() }],
-    teamSlots: [slot], activeSlot: 0,
-    slotPanels: { owner: { active: 'affixDerived', affixCounts: { ...createEmptyAffixCounts(), pen: 99 } } },
+    teamSlots: [{ ...slot, panelSources: { active: 'affixDerived', affixCounts: { ...createEmptyAffixCounts(), pen: 99 } } }], activeSlot: 0,
     onConfirm: value => confirmations.push(value),
     trialDiscs: build => {
       trials.push(build.pieces.map(p => p.id))
@@ -136,13 +135,13 @@ try {
   assert.match(one('.disc-rolls').textContent, /暴击1 条/)
   await press('确认修改')
   assert.deepEqual(confirmations[0].discBuild.pieces, [{ ...pieces[0], inventory: true }])
-  assert.deepEqual(confirmations[0].affixCounts, createEmptyAffixCounts())
+  assert.deepEqual(confirmations[0].panelSources.affixCounts, createEmptyAffixCounts())
   assert.equal(JSON.stringify(pieces), original)
 
   async function reopenSummary(stat, discBuild) {
     await view.setProps({ open: false })
     const sources = { active: 'affixDerived', affixDriveDiscMainStats: { slot5MainStat: stat } }
-    await view.setProps({ teamSlots: [{ ...slot, discBuild }], slotPanels: { owner: sources }, open: true })
+    await view.setProps({ teamSlots: [{ ...slot, discBuild, panelSources: sources }], open: true })
   }
   await reopenSummary('', undefined)
   assert.equal(fifth().value, '')
@@ -157,13 +156,13 @@ try {
   await press('汇总词条')
   assert.equal(fifth().value, '冰')
   await press('确认修改')
-  assert.equal(confirmations[1].affixDriveDiscMainStats.slot5MainStat, 'dmgBonus')
+  assert.equal(confirmations[1].panelSources.affixDriveDiscMainStats.slot5MainStat, 'dmgBonus')
   assert.deepEqual(confirmations[1].discBuild, { individual: false, pieces: [], extraPairs: [], element: '冰' })
   await reopenSummary('dmgBonus', confirmations[1].discBuild)
   assert.equal(fifth().value, '冰')
   await chooseFifth('penRate')
   await press('确认修改')
-  assert.equal(confirmations[2].affixDriveDiscMainStats.slot5MainStat, 'penRate')
+  assert.equal(confirmations[2].panelSources.affixDriveDiscMainStats.slot5MainStat, 'penRate')
   assert.equal(confirmations[2].discBuild, undefined)
   assert.equal(confirmations[1].discBuild.element, '冰')
   await reopenSummary('dmgBonus', undefined)

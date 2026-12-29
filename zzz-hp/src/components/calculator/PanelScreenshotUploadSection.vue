@@ -117,12 +117,16 @@ onMounted(() => {
   window.addEventListener('focus', onWindowFocus)
 })
 
+// 两个入口共享一个序号。重选、移除或退出弹窗后，旧识别不得再改草稿。
+let recognitionSequence = 0
 onUnmounted(() => {
+  recognitionSequence++
   screenSize?.removeEventListener?.('change', syncUploadPanel)
   window.removeEventListener('focus', onWindowFocus)
 })
 
 async function onUploadPanelImage(file: File | null) {
+  const request = ++recognitionSequence
   if (panelImageUrl.value.startsWith('blob:')) {
     URL.revokeObjectURL(panelImageUrl.value)
   }
@@ -131,6 +135,7 @@ async function onUploadPanelImage(file: File | null) {
   recognitionStatus.value = ''
 
   if (!file) {
+    recognizing.value = false
     panelImageUrl.value = ''
     panelImageName.value = ''
     return
@@ -150,6 +155,7 @@ async function onUploadPanelImage(file: File | null) {
     let result: PanelScreenshotRecognition | null = null
     recognitionStatus.value = '检查云 OCR…'
     const status = await fetchPanelOcrStatus()
+    if (request !== recognitionSequence) return
     ocrStatusOk.value = status.ok !== false
     ocrConfigured.value = status.configured
     ocrIsAdmin.value = Boolean(status.isAdmin)
@@ -174,9 +180,11 @@ async function onUploadPanelImage(file: File | null) {
       recognitionStatus.value = 'OCR 识别中…'
       try {
         const ocrData = await recognizePanelViaTencentOcr(file)
+        if (request !== recognitionSequence) return
         if (ocrData.quota) ocrQuota.value = ocrData.quota
         result = recognizeFromOcrApiOutput(ocrData, catalogs)
       } catch (cloudError) {
+        if (request !== recognitionSequence) return
         const err = cloudError as Error & { code?: string; quota?: OcrQuotaInfo }
         if (err.quota) ocrQuota.value = err.quota
         if (
@@ -197,18 +205,22 @@ async function onUploadPanelImage(file: File | null) {
 
     if (!result) {
       result = await recognizePanelScreenshot(file, catalogs, (message) => {
-        recognitionStatus.value = message
+        if (request === recognitionSequence) recognitionStatus.value = message
       })
     }
 
+    if (request !== recognitionSequence) return
     recognitionResult.value = result
     emit('apply-recognition', result)
     void refreshOcrStatus()
   } catch (error) {
+    if (request !== recognitionSequence) return
     recognitionError.value = error instanceof Error ? error.message : '截图识别失败'
   } finally {
-    recognizing.value = false
-    recognitionStatus.value = ''
+    if (request === recognitionSequence) {
+      recognizing.value = false
+      recognitionStatus.value = ''
+    }
   }
 }
 
@@ -219,12 +231,14 @@ async function onUploadTencentOcrJson(event: Event) {
   recognitionError.value = ''
   recognitionStatus.value = ''
   if (!file) return
+  const request = ++recognitionSequence
 
   recognizing.value = true
   recognitionStatus.value = '解析 OCR 接口结果…'
   recognitionResult.value = null
   try {
     const text = await file.text()
+    if (request !== recognitionSequence) return
     let raw: unknown = text
     try {
       raw = JSON.parse(text) as unknown
@@ -236,14 +250,18 @@ async function onUploadTencentOcrJson(event: Event) {
       wengines: props.wengines,
       driveDiscs: props.driveDiscs,
     })
+    if (request !== recognitionSequence) return
     recognitionResult.value = result
     emit('apply-recognition', result)
   } catch (error) {
+    if (request !== recognitionSequence) return
     recognitionError.value =
       error instanceof Error ? error.message : 'OCR 结果解析失败'
   } finally {
-    recognizing.value = false
-    recognitionStatus.value = ''
+    if (request === recognitionSequence) {
+      recognizing.value = false
+      recognitionStatus.value = ''
+    }
   }
 }
 </script>
@@ -310,7 +328,7 @@ async function onUploadTencentOcrJson(event: Event) {
         @click="showRecognition = true">{{ recognitionError ? '查看错误' : '核对结果' }}</button>
       <span role="status">
         {{ recognizing ? recognitionStatus || '正在识别…' : recognitionError ? recognitionError :
-          recognitionResult ? (recognitionResult.warnings.length ? '识别完成，请核对提示' : '已填入配置预览') : '' }}
+          recognitionResult ? (recognitionResult.warnings.length ? '识别完成，请核对提示' : '识别完成，请核对配置预览') : '' }}
       </span>
     </div>
     <ArcadeLayer v-if="!arcade || showRecognition" open :inline="!arcade" icon="list" kind="sheet"
@@ -322,10 +340,10 @@ async function onUploadTencentOcrJson(event: Event) {
           识别结果
         </p>
         <ul>
-          <li>角色：{{ recognitionResult.agentName ?? '未识别' }} · {{ recognitionResult.rank }}影</li>
+          <li>角色：{{ recognitionResult.agentName ?? '未识别' }} · {{ recognitionResult.rank == null ? '影画未识别' : recognitionResult.rank + '影' }}</li>
           <li>
-            音擎：{{ recognitionResult.wengineName ?? '未识别' }} · 精{{
-              recognitionResult.wengineRefine
+            音擎：{{ recognitionResult.wengineName ?? '未识别' }} · {{
+              recognitionResult.wengineRefine == null ? '精炼未识别' : '精' + recognitionResult.wengineRefine
             }}
           </li>
           <li>

@@ -294,8 +294,7 @@ await test('词条存在缺档时仅改影画不能静默清零，补上原档�
   let received
   const view = mountVueSetup(path, { imports: await loadVueSetupImports(path),
     expose: ['selected', 'draftAffixCounts', 'confirm', 'confirmHint'],
-    props: { agents: context.agents, wengines: weapons, driveDiscs: [], teamSlots, activeSlot: 0,
-      slotPanels: partialSource, open: false, onConfirm: value => { received = value } } })
+    props: { agents: context.agents, wengines: weapons, driveDiscs: [], teamSlots: teamSlots.map(slot=>({...slot,panelSources:partialSource[slot.agentId]})), activeSlot: 0, open: false, onConfirm: value => { received = value } } })
   try {
     view.props.open = true
     await nextTick()
@@ -308,7 +307,7 @@ await test('词条存在缺档时仅改影画不能静默清零，补上原档�
     view.vm.draftAffixCounts.pen = 3
     await nextTick()
     view.vm.confirm()
-    assert.deepEqual([received.rank, received.affixCounts.pen, received.externalPanel.pen], [1, 3, 27])
+    assert.deepEqual([received.rank, received.panelSources.affixCounts.pen, received.panelSources.affixDerivedPanel.pen], [1, 3, 27])
   } finally { view.unmount() }
 })
 
@@ -379,8 +378,7 @@ await test('缺少穿透档数打开即提示并停用预览，补齐后立即�
   const path = new URL('../src/components/calculator/UnifiedPresetPicker.vue', import.meta.url)
   const view = mountVueSetup(path, { imports: await loadVueSetupImports(path),
     expose: ['draftAffixCounts', 'confirm', 'confirmHint', 'liveFinalPanel'],
-    props: { agents: context.agents, wengines: weapons, driveDiscs: [], teamSlots, activeSlot: 0,
-      slotPanels: partialSource, open: false, resolvePanelPreview: ({ externalPanel }) => ({ finalPanel: externalPanel }) } })
+    props: { agents: context.agents, wengines: weapons, driveDiscs: [], teamSlots: teamSlots.map(slot=>({...slot,panelSources:partialSource[slot.agentId]})), activeSlot: 0, open: false, resolvePanelPreview: ({ externalPanel }) => ({ finalPanel: externalPanel }) } })
   try {
     view.props.open = true
     await nextTick()
@@ -402,15 +400,15 @@ await test('角色配置不可把缺失型号默认为未装备，主动卸下�
   const input = await restorePanel(weaponComparison.panelSources, [], slot)
   const view = mountVueSetup(path, { imports: await loadVueSetupImports(path),
     expose: ['selected', 'confirm', 'confirmHint', 'liveFinalPanel', 'summary'],
-    props: { agents: context.agents, wengines: weapons, driveDiscs: [], teamSlots: input.context.teamSlots,
-      activeSlot: 0, slotPanels: input.panelSources, open: false, resolvePanelPreview: ({ externalPanel }) => ({ finalPanel: externalPanel }), onConfirm: v => { received = v } } })
+    props: { agents: context.agents, wengines: weapons, driveDiscs: [], teamSlots: input.context.teamSlots.map(slot=>({...slot,panelSources:input.panelSources[slot.agentId]})),
+      activeSlot: 0, open: false, resolvePanelPreview: ({ externalPanel }) => ({ finalPanel: externalPanel }), onConfirm: v => { received = v } } })
   try {
     view.props.open = true
     await nextTick()
     view.vm.selected.rank = 1
     await nextTick()
     view.vm.confirm()
-    assert.equal(received?.externalPanel?.atk, undefined)
+    assert.equal(received, undefined)
     assert.equal(view.vm.liveFinalPanel, null)
     assert.match(view.vm.confirmHint, /音擎/)
     assert.match(view.vm.summary.character, /missing-engine/)
@@ -418,6 +416,6 @@ await test('角色配置不可把缺失型号默认为未装备，主动卸下�
     await nextTick()
     view.vm.confirm()
     assert.equal(received.wengineId, 'none')
-    assert.equal(received.externalPanel.atk, takePanel({ ...slot, wengineId: 'none' }).atk)
+    assert.equal(received.panelSources.affixDerivedPanel.atk, takePanel({ ...slot, wengineId: 'none' }).atk)
   } finally { view.unmount() }
 })

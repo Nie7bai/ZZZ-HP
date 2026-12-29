@@ -279,7 +279,7 @@ function pickDmgBonus(tokens: OcrToken[], pageH: number): number | undefined {
   return pickPercentStat(label ?? null, tokens)
 }
 
-function detectMindscapeRank(tokens: OcrToken[], pageW: number, pageH: number): number {
+function detectMindscapeRank(tokens: OcrToken[], pageW: number, pageH: number): number | null {
   // 头像右上角角标：左侧栏偏右、属性面板上方区域
   const candidates = tokens.filter((t) => {
     if (!/^[0-6]$/.test(t.text)) return false
@@ -290,12 +290,12 @@ function detectMindscapeRank(tokens: OcrToken[], pageW: number, pageH: number): 
   if (!candidates.length) {
     // 放宽一圈
     const loose = tokens.filter((t) => {
-      if (!/^[1-6]$/.test(t.text)) return false
+      if (!/^[0-6]$/.test(t.text)) return false
       if (t.x > pageW * 0.45) return false
       if (t.y > pageH * 0.28) return false
       return true
     })
-    if (!loose.length) return 0
+    if (!loose.length) return null
     loose.sort((a, b) => a.y - b.y || b.x - a.x)
     return Number(loose[0]!.text)
   }
@@ -303,7 +303,7 @@ function detectMindscapeRank(tokens: OcrToken[], pageW: number, pageH: number): 
   return Number(candidates[0]!.text)
 }
 
-function detectRefine(tokens: OcrToken[], pageH: number): number {
+function detectRefine(tokens: OcrToken[], pageH: number): number | null {
   // ★★ / ★★★★★ 在音擎图标下
   const starTok = tokens.find((t) => /[★☆✦✧]/.test(t.text) && t.y > pageH * 0.35 && t.y < pageH * 0.5)
   if (starTok) {
@@ -315,7 +315,7 @@ function detectRefine(tokens: OcrToken[], pageH: number): number {
     const m = t.text.match(/精\s*([1-5])/)
     if (m) return Number(m[1])
   }
-  return 1
+  return null
 }
 
 function countDriveDiscs(
@@ -389,10 +389,10 @@ export function recognizeFromTencentOcrJson(
     return {
       agentId: null,
       agentName: null,
-      rank: 0,
+      rank: null,
       wengineId: null,
       wengineName: null,
-      wengineRefine: 1,
+      wengineRefine: null,
       twoPieceDriveDiscId: null,
       twoPieceDriveDiscName: null,
       fourPieceDriveDiscId: null,
@@ -453,7 +453,7 @@ export function recognizeFromTencentOcrJson(
   if (!agent) warnings.push('未能从 OCR JSON 匹配角色名')
   if (!wengine) warnings.push('未能从 OCR JSON 匹配音擎名')
   if (!discs.twoPiece && !discs.fourPiece) warnings.push('未能从 OCR JSON 统计驱动盘套装')
-  if (rank === 0) warnings.push('影画角标未在 OCR JSON 中定位到数字，已按 0 影')
+  if (rank == null) warnings.push('影画角标未在 OCR JSON 中定位到数字，保留原影画')
   if (externalPanel.penRate == null || externalPanel.pen == null || externalPanel.dmgBonus == null) {
     const missing: string[] = []
     if (externalPanel.penRate == null) missing.push('穿透率')
@@ -572,25 +572,25 @@ function pickDmgBonusFromLines(lines: string[]): number | undefined {
   return undefined
 }
 
-function detectRankFromLines(lines: string[]): number {
+function detectRankFromLines(lines: string[]): number | null {
   const agentInfo = lines.findIndex((l) => /AGENT\s*INFO/i.test(l))
   const lvIdx = lines.findIndex((l) => /^LV\.?\s*\d+/i.test(l))
   const end = lvIdx > 0 ? lvIdx : Math.min(lines.length, 40)
   const start = agentInfo >= 0 ? agentInfo : 0
   for (let i = start; i < end; i++) {
-    if (/^[1-6]$/.test(lines[i]!)) return Number(lines[i])
+    if (/^[0-6]$/.test(lines[i]!)) return Number(lines[i])
   }
-  return 0
+  return null
 }
 
-function detectRefineFromLines(lines: string[]): number {
+function detectRefineFromLines(lines: string[]): number | null {
   for (const l of lines) {
     const stars = (l.match(/[★☆✦✧]/g) ?? []).length
     if (stars >= 1 && stars <= 5) return stars
     const m = l.match(/精\s*([1-5])/)
     if (m) return Number(m[1])
   }
-  return 1
+  return null
 }
 
 function countDiscsFromLines(
@@ -631,10 +631,10 @@ export function recognizeFromPlainOcrText(
     return {
       agentId: null,
       agentName: null,
-      rank: 0,
+      rank: null,
       wengineId: null,
       wengineName: null,
-      wengineRefine: 1,
+      wengineRefine: null,
       twoPieceDriveDiscId: null,
       twoPieceDriveDiscName: null,
       fourPieceDriveDiscId: null,
@@ -703,7 +703,7 @@ export function recognizeFromPlainOcrText(
   if (!agent) warnings.push('未能从 OCR 文本匹配角色名')
   if (!wengine) warnings.push('未能从 OCR 文本匹配音擎名')
   if (!discs.twoPiece && !discs.fourPiece) warnings.push('未能从 OCR 文本统计驱动盘套装')
-  if (rank === 0) warnings.push('影画数字未在 OCR 文本中定位到，已按 0 影')
+  if (rank == null) warnings.push('影画数字未在 OCR 文本中定位到，保留原影画')
   if (externalPanel.penRate == null || externalPanel.pen == null || externalPanel.dmgBonus == null) {
     const missing: string[] = []
     if (externalPanel.penRate == null) missing.push('穿透率')

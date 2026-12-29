@@ -394,7 +394,7 @@ console.log('\n[6.1] 面板只能由「确定导入」写入：不存在自动�
   )
   check(
     '页面里写入面板的只有导入与手动切换两处',
-    (page.match(/writePanelSource\(/g) || []).length === 2 &&
+    (picker.match(/writePanelSource\(/g) || []).length === 2 &&
       (page.match(/setActivePanelSource\(/g) || []).length === 1,
   )
   check(
@@ -509,8 +509,8 @@ console.log('\n[7] 验收 5 / 8：代码审查（无来源分支、无推断逻�
 
   const page = read('components/calculator/DamageCalcPage.vue')
   check(
-    '运行时存储改用 slotPanels（每人两份来源）',
-    /const slotPanels = reactive/.test(page) && /slotPanels: captureSchemeSlotPanels\(\)/.test(page),
+    '面板保存到槽位，角色索引只从队伍生成',
+    /const slotPanels = computed/.test(page) && /slot\.panelSources/.test(page),
   )
 
   /**

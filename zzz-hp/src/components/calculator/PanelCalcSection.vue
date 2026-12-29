@@ -104,7 +104,6 @@ const extraGains = defineModel<ExtraBuffGain[]>('extraGains', { default: () => [
 
 const emit = defineEmits<{
   /** 只传变化的那些 agentId（补丁），页级按 key 合并。**当前组件内无 emit 点**，保留声明以对齐页级接线 */
-  'update:slotPanels': [patch: Record<string, AgentPanelSources>]
   'update:hitDamages': [value: Record<string, number>]
   'update:hitCalcResults': [value: Record<string, DamageCalcResult>]
 }>()

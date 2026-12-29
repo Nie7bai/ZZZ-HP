@@ -26,23 +26,24 @@ import {
   createEmptyAffixCounts, missingAffixCountKeys, normalizeBlankAffixCounts,
   createEmptyAffixDriveDiscMainStats,
   createEmptyExternalPanelDraft,
-  fillPanelStatsDefaults,
+  EXTERNAL_PANEL_INPUT_FIELDS,
   isPlaceholderExternalPanel,
   missingExternalPanelInputs,
   resolveExternalPanelDraft,
-  type AffixCounts,
   type AffixDriveDiscMainStats,
   type ExternalPanelDraft,
   type PanelCalcMode,
   type PanelStats,
 } from '@/types/calculatorPanel'
-import { AFFIX_COUNT_FIELDS, computeExternalPanelFromTeamSlot, hasAvailableWengine } from '@/utils/affixPanelCalc'
+import { AFFIX_COUNT_FIELDS, computeExternalPanelFromTeamSlot, hasAvailableAffixEquipment, hasAvailableWengine } from '@/utils/affixPanelCalc'
 import {
   describePanelSources,
   formatPanelImportedAt,
   panelOfSource,
+  writePanelSource,
+  writeAffixInputsIntoSource,
 } from '@/utils/agentPanelSources'
-import type { AgentPanelSourceKind, AgentPanelSources } from '@/types/damageCalcHistory'
+import type { AgentPanelSourceKind } from '@/types/damageCalcHistory'
 import {
   AGENT_ELEMENTS,
   AGENT_ROLES,
@@ -59,15 +60,19 @@ import {
   applyImportedConvertBaked,
   collectImportedConvertBaked,
   sumImportedConvertBaked,
+  mergeImportedConvertBaked,
 } from '@/utils/panelImportConvertBaked'
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import { CHARACTER_ATTR_OPTIONS } from '@/types/calculator'
 import {
   createDefaultSkillTalentLevels,
   fillSkillTalentLevels,
+  skillTalentLevelBoundsForRank,
+  isDefaultSkillTalentLevels,
   type SkillTalentLevels,
 } from '@/utils/skillTalentLevels'
-import { shouldResetDraftsOnAgentChange } from '@/utils/presetPickerDraftReset'
+import { configuredTeamIssue } from '@shared/schemeValidation.js'
+import { duplicateAgentIssue } from '@shared/slotConfiguration.js'
 import { resolvePresetPickerAutoFilters } from '@/utils/presetPickerAutoFilter'
 import BuffEffectPickerModal from '@/components/calculator/BuffEffectPickerModal.vue'
 import { MULTI_SLOT_BUFF_SELECTION_KEY, filterPresetBuffEffects } from '@/utils/presetBuffScope'
@@ -89,25 +94,7 @@ export type ResolvePanelPreview = (draft: {
   configurationParameters: ConvertResolveInputs['configurationParameters']
 }
 
-export type UnifiedPresetConfirmPayload = {
-  agentId: string
-  rank: number
-  wengineId: string
-  wengineRefine: number
-  discBuild?: import('@/utils/driveDiscBuild').DiscBuild
-  twoPieceDriveDiscId: string
-  fourPieceDriveDiscId: string
-  externalPanel: PanelStats
-  affixCounts: AffixCounts
-  affixDriveDiscMainStats: AffixDriveDiscMainStats
-  skillTalentLevels: SkillTalentLevels
-  /** 点确定时所在的子页决定写哪一份面板（面板导入 / 词条导入） */
-  panelSource: AgentPanelSourceKind
-  /** 面板导入那份的来历：截图识别还是手打（仅元数据） */
-  panelSourceDetail: 'screenshot' | 'manual'
-  /** 面板导入那份数字里已含的转模折算（见 `utils/panelImportConvertBaked.ts`） */
-  importedConvertBaked?: Partial<Record<CharacterAttrKey, number>>
-}
+export type UnifiedPresetConfirmPayload = TeamSlot & { targetSlot: number }
 
 const props = defineProps<{
   arcade?: boolean
@@ -118,10 +105,6 @@ const props = defineProps<{
   driveDiscs: DriveDiscBuffDoc[]
   teamSlots: TeamSlot[]
   activeSlot: number
-  /** 每个角色的两份局外面板（面板导入 / 词条导入）+ 当前激活那份 */
-  slotPanels?: Record<string, AgentPanelSources>
-  /** 每人五大类技能等级；打开/换人时回填 */
-  skillTalentLevelsByAgent?: Record<string, SkillTalentLevels | Partial<SkillTalentLevels>>
   trialDiscs?: import('@/utils/discTrial').DiscTrial
   /** 父级增益/邦布等签名：变化时重算局内预览 */
   finalPanelToken?: string
@@ -131,8 +114,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   confirm: [payload: UnifiedPresetConfirmPayload]
-  /** 手动切换某角色当前生效的那份面板（只改 active） */
-  'update:activePanelSource': [agentId: string, kind: AgentPanelSourceKind]
+  /** 手动切换本槽当前生效的那份面板（只改 active） */
+  'update:activePanelSource': [index: number, kind: AgentPanelSourceKind]
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
@@ -167,29 +150,11 @@ const draftExternalPanel = reactive<ExternalPanelDraft>(createEmptyExternalPanel
 const draftAffixCounts = reactive(createEmptyAffixCounts())
 const draftAffixMains = reactive(createEmptyAffixDriveDiscMainStats())
 const draftSkillTalentLevels = reactive<SkillTalentLevels>(createDefaultSkillTalentLevels())
-/**
- * 打开时的录入方式（用户口径 2026-09-17：两种方式**严格区分、不许默认**，「没导入过就是没有」）：
- * - 该角色**激活的是哪一份** → 就按那一份开（激活词条导入 → 词条页；激活面板导入 → 面板页）；
- * - 该角色**一份都没导入过** → **`null`（未选）**：弹窗不替他选，先显示两个入口让他选。
- *
- * 不做 localStorage 记忆：方案里本来就存了每人的两份面板 + `active`，
- * 「上次点了哪个页签」这种跨会话状态没有额外价值；真要用哪份，改激活份即可。
- */
-function entryModeForAgent(agentId: string): Extract<PanelCalcMode, 'panel' | 'affix'> | null {
-  const active = props.slotPanels?.[agentId]?.active
-  if (active === 'affixDerived') return 'affix'
-  if (active === 'imported') return 'panel'
-  return null
-}
-
-const currentAgentId = () => props.teamSlots[props.activeSlot]?.agentId || ''
-
-/** 录入方式：`null` = 这个角色还没导入过任何一份（未选，不默认） */
-const entryMode = ref<Extract<PanelCalcMode, 'panel' | 'affix'> | null>(
-  entryModeForAgent(currentAgentId()),
-)
+const editedSlot = computed(() => props.teamSlots[props.activeSlot])
+const sourceAtSlot = computed(() => editedSlot.value?.panelSources)
+const entryMode = ref<Extract<PanelCalcMode, 'panel' | 'affix'> | null>(null)
 const buildDraft = ref<DiscBuild>({ individual:false, pieces:[], extraPairs:[] })
-const individual = computed(() => entryMode.value === 'affix' && buildDraft.value.individual)
+const individual = computed(() => buildDraft.value.individual)
 const discAffixes = computed(() => summarizeDiscAffixes(buildDraft.value.pieces))
 const discInput = computed(() => {
   const draft = buildDraft.value
@@ -202,7 +167,7 @@ const discInput = computed(() => {
       affixCounts: createEmptyAffixCounts(), affixDriveDiscMainStats: discInputs(draft.pieces),
     }
   }
-  const extraPairs = fourPieceId === 'none' && entryMode.value === 'affix'
+  const extraPairs = fourPieceId === 'none'
     ? draft.extraPairs.filter(id => id && id !== twoPieceId && id !== 'none') : []
   // 旧方案或识别结果可能只记录了增伤。仅在编辑草稿中补出具体元素，保留手选值。
   const element = draftAffixMains.slot5MainStat === 'dmgBonus'
@@ -263,7 +228,7 @@ const normalizedDraftCounts = computed(() => normalizeBlankAffixCounts(discInput
 const missingWengine = computed(() => !hasAvailableWengine(selected.value.wengineId, props.wengines))
 const affixIssue = computed(() => {
   if (missingWengine.value) return '音擎 ' + selected.value.wengineId + ' 不在当前库中，请重新选择或明确卸下。'
-  if (entryMode.value !== 'affix' || individual.value) return ''
+  if (individual.value || entryMode.value !== 'affix') return ''
   const missing = missingAffixCountKeys(normalizedDraftCounts.value)
   if (!missing.length) return ''
   const labels = AFFIX_COUNT_FIELDS.filter(field => missing.includes(field.key)).map(field => field.label)
@@ -323,19 +288,24 @@ const draftConvertSourceMarks = computed((): ConvertSourceMark[] => {
  * 草稿面板里**已经含着**的转模折算（见 `utils/panelImportConvertBaked.ts`）。
  * 仅「面板导入」这条路：词条导入推导出来的面板不含折算。
  */
+const screenshotFields = ref(new Set<string>())
+const recordedFields = computed(() => {
+  const recorded = new Set(screenshotFields.value)
+  for (const { key } of EXTERNAL_PANEL_INPUT_FIELDS) {
+    if (draftExternalPanel[key] !== (sourceAtSlot.value?.importedPanel?.[key] ?? null)) recorded.add(key)
+  }
+  return recorded
+})
 const draftImportedConvertEntries = computed(() => {
-  if (entryMode.value !== 'panel') return []
   const panel = committedDraftPanel.value
   if (!panel) return []
   return collectImportedConvertBaked(draftCalcContext.value, props.activeSlot, panel, {
     skillTalentLevels: resolvedDraftLevels.value,
   })
 })
-const draftImportedConvertBaked = computed(() =>
-  entryMode.value === 'panel'
-    ? sumImportedConvertBaked(draftImportedConvertEntries.value)
-    : undefined,
-)
+const draftImportedConvertBaked = computed(() => mergeImportedConvertBaked(
+  sourceAtSlot.value, recordedFields.value, sumImportedConvertBaked(draftImportedConvertEntries.value),
+))
 
 /** 喂给局内预览的草稿面板：扣掉已含折算，再由转模加回（与导入后落库口径一致） */
 const draftPanelForCalc = computed(() => {
@@ -348,7 +318,9 @@ const draftPanelForCalc = computed(() => {
 const draftImportedConvertNotes = computed(() => {
   const labelOf = (attr: CharacterAttrKey) =>
     CHARACTER_ATTR_OPTIONS.find((option) => option.id === attr)?.label ?? attr
-  return draftImportedConvertEntries.value.map(
+  return draftImportedConvertEntries.value.filter(entry =>
+    !sourceAtSlot.value?.importedPanel || recordedFields.value.has(entry.stat),
+  ).map(
     (entry) =>
       `${entry.blockName}：${labelOf(entry.stat)}已含 ${labelOf(entry.from)} × ${formatCalcDecimal(entry.ratioPercent)}%（${formatCalcDecimal(entry.amount)}），计算时自动加回`,
   )
@@ -357,21 +329,14 @@ const draftImportedConvertNotes = computed(() => {
 function resetDraftPanelFromSlot() {
   editingDiscs.value = undefined
   const slot = props.teamSlots[props.activeSlot]
-  const agentId = selected.value.agentId || slot?.agentId || ''
-  /**
-   * 草稿只读**该角色自己存着的那份**：有就显示，没有就是空。
-   *
-   * 空是合法状态（所有者口径 2026-09-12）：没有就是没有，不拿角色基础面板、
-   * 也不拿另一份面板来顶替 —— 那些都不是用户导入过的数，填进来会让人以为「已经配好」。
-   */
-  const savedBuild = agentId === slot?.agentId ? slot?.discBuild : undefined
+  const savedBuild = slot?.discBuild
   buildDraft.value = savedBuild ? JSON.parse(JSON.stringify(savedBuild)) : { individual:false,pieces:[],extraPairs:[] }
   if (savedBuild?.individual) {
     selected.value.twoPieceId = 'none'
     selected.value.fourPieceId = 'none'
   }
-  const sources = agentId ? props.slotPanels?.[agentId] : undefined
-  // 切换角色时清空上一个人的输入。旧面板未记录的档数保持空缺，只有新配置默认零档。
+  const sources = slot?.panelSources
+  // 未记录的档数保持空缺，只有新配置默认零档。
   for (const field of AFFIX_COUNT_FIELDS) Reflect.deleteProperty(draftAffixCounts, field.key)
   Object.assign(draftAffixCounts, sources?.affixDerivedPanel ? {} : createEmptyAffixCounts(),
     sources?.affixCounts && normalizeBlankAffixCounts(sources.affixCounts))
@@ -384,18 +349,19 @@ function resetDraftPanelFromSlot() {
     draftSkillTalentLevels,
     createDefaultSkillTalentLevels(selected.value.rank),
     fillSkillTalentLevels(
-      agentId ? props.skillTalentLevelsByAgent?.[agentId] : null,
+      slot?.skillTalentLevels,
       selected.value.rank,
     ),
   )
-  const saved = agentId ? panelOfSource(props.slotPanels?.[agentId], 'imported') : undefined
+  const saved = panelOfSource(sources, 'imported')
+  screenshotFields.value = new Set()
   Object.assign(draftExternalPanel, createEmptyExternalPanelDraft(), saved ?? {})
   draftFromRecognition = false
 }
 
 /** 当前选中角色的来源一览（激活标记 + 导入时间），供面板页显示与切换 */
 const currentSlotPanelSources = computed(() =>
-  describePanelSources(selected.value.agentId ? props.slotPanels?.[selected.value.agentId] : undefined),
+  describePanelSources(sourceAtSlot.value),
 )
 /** 只列有数据的那份（§4.3）：某份从未导入过时它就不会出现在切换项里 */
 const switchablePanelSources = computed(() =>
@@ -403,30 +369,31 @@ const switchablePanelSources = computed(() =>
 )
 
 function switchActivePanelSource(kind: AgentPanelSourceKind) {
-  const agentId = selected.value.agentId
-  if (!agentId) return
-  emit('update:activePanelSource', agentId, kind)
+  if (!open.value || !editedSlot.value?.agentId) return
+  emit('update:activePanelSource', props.activeSlot, kind)
+  entryMode.value = kind === 'imported' ? 'panel' : 'affix'
 }
 
-/**
- * 打开弹窗时按槽位回填的角色 id。
- *
- * 打开时 `selected` 被整体改写（agentId 从空变成槽位角色），这次变化是「回填」而不是
- * 用户换人：紧接着执行的角色 watch 要跳过它，否则会把刚回填的草稿清掉 ——
- * 表现为刷新后第一次打开配置全空，关掉再打开才正常。
- */
-let agentIdRestoredOnOpen: string | null = null
+let openedSlot = -1
+let initialDiscs = ''
+let initialCounts = ''
+let initialMains = ''
+let applyingRecognition = false
+
+watch(() => props.activeSlot, () => {
+  if (open.value && props.activeSlot !== openedSlot) open.value = false
+})
 
 watch(open, (isOpen) => {
-  if (!isOpen) {
-    editingDiscs.value = undefined
-    // 关闭时清掉，避免标记留到下一次打开
-    agentIdRestoredOnOpen = null
-    return
-  }
-  entryMode.value = entryModeForAgent(props.teamSlots[props.activeSlot]?.agentId || '')
-  const slot = props.teamSlots[props.activeSlot]
+  editingDiscs.value = undefined
+  buffAdvancedOpen.value = false
+  confirmError.value = ''
+  openedSlot = isOpen ? props.activeSlot : -1
+  if (!isOpen) return
+  const slot = editedSlot.value
   if (!slot) return
+  const active = slot.panelSources?.active
+  entryMode.value = active === 'affixDerived' ? 'affix' : active === 'imported' ? 'panel' : null
   selected.value = {
     agentId: slot.agentId || '',
     rank: slot.rank,
@@ -451,43 +418,26 @@ watch(open, (isOpen) => {
   if (props.arcade && props.initialTab) activeTab.value = props.initialTab
   else activeTab.value = 'agent'
   activeDiscSet.value = props.initialSet ?? 'four'
-  agentIdRestoredOnOpen = selected.value.agentId || null
   resetDraftPanelFromSlot()
+  initialDiscs = discSignature()
+  initialCounts = JSON.stringify(normalizedDraftCounts.value)
+  initialMains = JSON.stringify(discInput.value.affixDriveDiscMainStats)
 })
 
+// 打开时整体替换对象。手动调影画才重置等级，换人沿用本槽的设置。
 watch(
-  () => selected.value.agentId,
-  (newId, oldId) => {
-    // 回填标记只消费一次：无论本次是否重置，都清掉它
-    const restoredOnOpen = agentIdRestoredOnOpen
-    agentIdRestoredOnOpen = null
-    if (
-      !shouldResetDraftsOnAgentChange({
-        isOpen: open.value,
-        oldAgentId: oldId,
-        newAgentId: newId,
-        agentIdRestoredOnOpen: restoredOnOpen,
-      })
-    ) {
-      return
+  () => [selected.value, selected.value.rank] as const,
+  ([selection, rank], [previous]) => {
+    if (open.value && selection === previous && !applyingRecognition) {
+      Object.assign(draftSkillTalentLevels, createDefaultSkillTalentLevels(rank))
     }
-    // 换人：只读该角色自己存着的数据（面板 / 词条数 / 4-5-6 主属性 / 技能等级）。
-    // 不塞默认值、不清空 —— 那些默认值会让人以为「面板/词条已经被填过」，
-    // 而且点确定导入时会把这些没录入过的数字写成真面板。
-    resetDraftPanelFromSlot()
-    // 录入方式也按角色重判（用户口径 2026-09-17：按角色的激活份，不是全局记忆）
-    if (open.value) entryMode.value = entryModeForAgent(newId || '')
-  },
+  }, { flush: 'sync' },
 )
 
-// 打开和换人会整体回填角色，只有编辑当前角色的影画才重置等级。
-watch(
-  () => [selected.value, selected.value.agentId, selected.value.rank] as const,
-  ([selection, agentId, rank], [previous, previousAgentId]) => {
-    if (!open.value || selection !== previous || agentId !== previousAgentId) return
-    Object.assign(draftSkillTalentLevels, createDefaultSkillTalentLevels(rank))
-  },
-)
+function discSignature() {
+  const { twoPieceDriveDiscId, fourPieceDriveDiscId, discBuild } = discInput.value
+  return JSON.stringify([twoPieceDriveDiscId, fourPieceDriveDiscId, discBuild])
+}
 
 // --- Agent tab ---
 const agentSearch = ref('')
@@ -525,10 +475,13 @@ function onAgentChip(id: string) {
   }
 }
 
+function duplicateSelection(id: string) {
+  return duplicateAgentIssue(props.teamSlots.map((slot, i) => i === openedSlot ? { agentId: id } : slot))
+}
+
 function pickAgent(id: string) {
-  if (id === selected.value.agentId) return
-  selected.value.agentId = id
-  selected.value.rank = 0
+  confirmError.value = duplicateSelection(id)
+  if (!confirmError.value) selected.value.agentId = id
 }
 
 // --- Wengine tab ---
@@ -592,8 +545,10 @@ function pickWengine(id: string) {
     selected.value.wengineRefine = 1
     return
   }
+  const firstEquip = selected.value.wengineId === 'none'
   selected.value.wengineId = id
-  if (id !== 'none') {
+  if (id === 'none') selected.value.wengineRefine = 1
+  if (firstEquip && id !== 'none') {
     const we = props.wengines.find((w) => w.id === id)
     if (we && we.rarity !== 'S') {
       selected.value.wengineRefine = 5
@@ -729,24 +684,57 @@ const summary = computed(() => {
 })
 
 function applyRecognitionToDraft(result: PanelScreenshotRecognition) {
-  if (result.agentId) selected.value.agentId = result.agentId
-  selected.value.rank = result.rank
-  if (result.wengineId) selected.value.wengineId = result.wengineId
-  selected.value.wengineRefine = result.wengineRefine
-  if (result.twoPieceDriveDiscId) selected.value.twoPieceId = result.twoPieceDriveDiscId
-  if (result.fourPieceDriveDiscId) selected.value.fourPieceId = result.fourPieceDriveDiscId
+  if (!open.value || openedSlot !== props.activeSlot) return
+  const agentId = result.agentId || selected.value.agentId
+  confirmError.value = duplicateSelection(agentId)
+  if (confirmError.value) return
+  const { twoPieceDriveDiscId: two, fourPieceDriveDiscId: four, driveDiscMainStats: mains } = result
+  const discs = discInput.value
+  const conflicts = individual.value && (
+    (two && two !== discs.twoPieceDriveDiscId) || (four && four !== discs.fourPieceDriveDiscId) ||
+    Object.entries(mains ?? {}).some(([key, value]) =>
+      value && value !== discs.affixDriveDiscMainStats[key as keyof AffixDriveDiscMainStats])
+  )
+  if (conflicts || (buildDraft.value.extraPairs.length && (four || (two && buildDraft.value.extraPairs.includes(two))))) {
+    confirmError.value = '截图与已有盘件或追加套装冲突，请先核对驱动盘。本次识别未应用。'
+    return
+  }
+  const rank = result.rank ?? selected.value.rank
+  const { min, max } = skillTalentLevelBoundsForRank(rank)
+  const defaults = !editedSlot.value?.skillTalentLevels &&
+    isDefaultSkillTalentLevels(draftSkillTalentLevels, selected.value.rank)
+  if (!defaults && Object.values(draftSkillTalentLevels).some(level => level < min || level > max)) {
+    confirmError.value = '识别的影画与手填技能等级冲突，请先调整影画或等级。本次识别未应用。'
+    return
+  }
 
-  // 只写识别到的那几项，其余留空 —— 让用户看清哪些没读出来，不是替他补个默认数
-  Object.assign(draftExternalPanel, createEmptyExternalPanelDraft(), result.externalPanel)
-
-  const mains = result.driveDiscMainStats
-  if (mains?.slot4MainStat) draftAffixMains.slot4MainStat = mains.slot4MainStat
-  if (mains?.slot5MainStat) draftAffixMains.slot5MainStat = mains.slot5MainStat
-  if (mains?.slot6MainStat) draftAffixMains.slot6MainStat = mains.slot6MainStat
-
-  draftFromRecognition = true
-  recognitionPanelSignature = JSON.stringify(draftExternalPanel)
-  activeTab.value = 'panel'
+  // 所有可能拒绝整次识别的检查都在写第一项之前完成。
+  applyingRecognition = true
+  try {
+    selected.value.agentId = agentId
+    selected.value.rank = rank
+    if (defaults) Object.assign(draftSkillTalentLevels, createDefaultSkillTalentLevels(rank))
+    if (result.wengineId) selected.value.wengineId = result.wengineId
+    if (result.wengineRefine != null) selected.value.wengineRefine = result.wengineRefine
+    if (!individual.value) {
+      if (two) selected.value.twoPieceId = two
+      if (four) selected.value.fourPieceId = four
+      if (mains?.slot4MainStat) draftAffixMains.slot4MainStat = mains.slot4MainStat
+      if (mains?.slot5MainStat) draftAffixMains.slot5MainStat = mains.slot5MainStat
+      if (mains?.slot6MainStat) draftAffixMains.slot6MainStat = mains.slot6MainStat
+    }
+    const fields = Object.entries(result.externalPanel).filter(([, value]) => Number.isFinite(value))
+    if (fields.length) {
+      Object.assign(draftExternalPanel, Object.fromEntries(fields))
+      for (const [key] of fields) screenshotFields.value.add(key)
+      entryMode.value = 'panel'
+      draftFromRecognition = true
+      recognitionPanelSignature = JSON.stringify(draftExternalPanel)
+    }
+    activeTab.value = 'panel'
+  } finally {
+    applyingRecognition = false
+  }
 }
 
 const trialResult = ref('')
@@ -756,11 +744,11 @@ watch([buildDraft, editingDiscs, selected, draftSkillTalentLevels, entryMode, ()
 function compareDraft() {
   const slot=props.teamSlots[props.activeSlot]
   const draft=selected.value
-  if (!slot?.discBuild?.individual || props.slotPanels?.[slot.agentId]?.active !== 'affixDerived') {
+  if (!slot?.discBuild?.individual || slot.panelSources?.active !== 'affixDerived') {
     trialResult.value = props.arcade ? '请先保存原有逐盘配置，再试算换盘。' : '请先确定导入原有逐盘配置，再试算换盘。'
     return
   }
-  const levels=fillSkillTalentLevels(props.skillTalentLevelsByAgent?.[slot.agentId],slot.rank)
+  const levels=fillSkillTalentLevels(slot.skillTalentLevels,slot.rank)
   if(slot.agentId!==draft.agentId||slot.wengineId!==draft.wengineId||slot.rank!==draft.rank||
     slot.wengineRefine!==draft.wengineRefine||Object.keys(levels).some(k=>levels[k as keyof SkillTalentLevels]!==draftSkillTalentLevels[k as keyof SkillTalentLevels])){
     trialResult.value='请先确定角色、影画、技能等级和音擎的改动，再单独试算换盘。'
@@ -776,7 +764,14 @@ function compareDraft() {
 }
 /** 点「确定导入」时的校验提示（空就是空：没有实际内容就不写盘、不生成面板） */
 const confirmError = ref('')
-const confirmHint = computed(() => affixIssue.value || confirmError.value)
+const confirmHint = computed(() => {
+  if (confirmError.value || affixIssue.value) return confirmError.value || affixIssue.value
+  if (entryMode.value === 'panel' && sourceAtSlot.value?.affixDerivedPanel && !individual.value &&
+      missingAffixCountKeys(normalizedDraftCounts.value).length) {
+    return '词条档数不完整。换人或换装备后需补齐档数，才能再使用词条面板。'
+  }
+  return ''
+})
 
 // 草稿补齐后提示就该消失 —— 否则会一边写着「还缺 12 项」一边已经填满
 watch(
@@ -787,53 +782,79 @@ watch(
 )
 
 function confirm() {
-  if (!selected.value.agentId) return
-  confirmError.value = ''
-  // 「没导入过就是没有」：还没选录入方式时不写盘，也不替他猜是哪一份
+  const original = editedSlot.value
+  const choice = selected.value
+  if (!open.value || !original || openedSlot !== props.activeSlot || !choice.agentId) return
+  confirmError.value = duplicateSelection(choice.agentId)
+  if (confirmError.value || discIssue.value || affixIssue.value) return
   if (entryMode.value == null) {
     confirmError.value = '先选一种录入方式：面板导入 / 词条导入'
     return
   }
-  // 限制：必须有**这次导入的内容**才写盘 —— 否则会凭空生成一份没有数据的面板
-  if (discIssue.value || affixIssue.value) return
-  let external: PanelStats
-  let panelSource: AgentPanelSourceKind
-  if (entryMode.value === 'affix') {
-    if (!individual.value) Object.assign(draftAffixCounts, normalizedDraftCounts.value)
-    // 4/5/6 主属性允许空：空就是不提供该主属性（按 0 计入），不挡写盘（所有者口径 2026-09-12）
-    external = draftAffixPanel.value
-    panelSource = 'affixDerived'
-  } else {
+  const { affixCounts, affixDriveDiscMainStats, ...equipment } = discInput.value
+  const existing = original.panelSources
+  const discChanged = discSignature() !== initialDiscs
+  const countsChanged = JSON.stringify(normalizedDraftCounts.value) !== initialCounts
+  const mainsChanged = JSON.stringify(affixDriveDiscMainStats) !== initialMains
+  const changedEquipment = choice.agentId !== original.agentId || choice.wengineId !== original.wengineId || discChanged
+  const enterPanel = entryMode.value === 'panel'
+  const recordPanel = !!recordedFields.value.size || (enterPanel && !existing?.importedPanel)
+  const changedInputMode = !!original.discBuild?.individual !== individual.value
+  const recordAffix = countsChanged || changedInputMode ||
+    (!enterPanel && (!existing?.affixDerivedPanel || (mainsChanged && !individual.value)))
+  const refreshAffix = !!existing?.affixDerivedPanel && (changedEquipment || mainsChanged)
+  const missing = !individual.value && missingAffixCountKeys(normalizedDraftCounts.value).length
+  const slot: TeamSlot = {
+    agentId: choice.agentId, rank: choice.rank, wengineId: choice.wengineId, wengineRefine: choice.wengineRefine,
+    ...equipment,
+    skillTalentLevels: original.skillTalentLevels || !isDefaultSkillTalentLevels(resolvedDraftLevels.value, choice.rank)
+      ? { ...resolvedDraftLevels.value } : undefined,
+  }
+  const canBuild = !missing && !!selectedAgent.value && hasAvailableAffixEquipment(slot, props.wengines, props.driveDiscs)
+  if (!canBuild && (recordAffix || (refreshAffix && !enterPanel))) {
+    confirmError.value = '词条面板缺少角色、装备或词条，请补齐后确认。'
+    return
+  }
+
+  let sources = existing
+  const importedAt = Date.now()
+  if (recordPanel) {
     const panel = committedDraftPanel.value
     if (!panel) {
-      // 兜底：选不到角色文档时拿不到初始面板回落（正常操作不会走到这里）
-      const missing = missingExternalPanelInputs(draftExternalPanel)
-      confirmError.value = `面板还缺 ${missing.length} 项没填：${missing
-        .map((item) => item.label)
-        .join('、')}`
+      const labels = missingExternalPanelInputs(draftExternalPanel).map(item => item.label)
+      confirmError.value = '面板还缺 ' + labels.join('、')
       return
     }
     if (isPlaceholderExternalPanel(panel)) {
-      confirmError.value = `请先填写或识别面板，再${confirmLabel.value}`
+      confirmError.value = '请先填写或识别面板，再' + confirmLabel.value
       return
     }
-    external = panel
-    panelSource = 'imported'
+    sources = writePanelSource(sources, 'imported', panel, {
+      importedAt, source: draftFromRecognition ? 'screenshot' : 'manual',
+      importedConvertBaked: draftImportedConvertBaked.value,
+    })
   }
-  emit('confirm', {
-    agentId: selected.value.agentId,
-    rank: selected.value.rank,
-    wengineId: selected.value.wengineId,
-    wengineRefine: selected.value.wengineRefine,
-    ...discInput.value,
-    discBuild: discInput.value.discBuild ? JSON.parse(JSON.stringify(discInput.value.discBuild)) : undefined,
-    externalPanel: fillPanelStatsDefaults(external),
-    skillTalentLevels: { ...resolvedDraftLevels.value },
-    panelSource,
-    panelSourceDetail: draftFromRecognition ? 'screenshot' : 'manual',
-    // 面板导入：把这份数字里已含的转模折算一并记下（取面板计算时扣掉，再由转模加回）
-    importedConvertBaked: panelSource === 'imported' ? draftImportedConvertBaked.value : undefined,
-  })
+  if (recordAffix) {
+    sources = writePanelSource(sources, 'affixDerived', draftAffixPanel.value, { importedAt, source: 'affix' })
+    if (recordPanel && enterPanel) sources.active = 'imported'
+  } else if (refreshAffix && sources) {
+    // 仅重算依赖值，不改变导入时间。缺失输入时清除失效结果，保留录入项。
+    sources = { ...sources, affixDerivedPanel: canBuild ? draftAffixPanel.value : undefined }
+    if (!canBuild && sources.active === 'affixDerived') {
+      confirmError.value = '当前词条面板无法重算，请补齐档数或先切换到面板导入。'
+      return
+    }
+  }
+  if (recordAffix || mainsChanged || (recordPanel && !sources?.affixDriveDiscMainStats)) {
+    sources = writeAffixInputsIntoSource(sources, {
+      affixCounts: recordAffix ? affixCounts : undefined, affixDriveDiscMainStats,
+    })
+  }
+  slot.panelSources = sources
+  const candidate = props.teamSlots.map((member, index) => index === openedSlot ? slot : member)
+  confirmError.value = configuredTeamIssue({ teamSlots: candidate })
+  if (confirmError.value) return
+  emit('confirm', { ...JSON.parse(JSON.stringify(slot)), targetSlot: openedSlot })
   open.value = false
 }
 

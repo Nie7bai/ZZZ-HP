@@ -6,7 +6,7 @@ import UnifiedPresetPicker, {
 import TeamSlotCard from '@/components/calculator/TeamSlotCard.vue'
 import InfoTip from '@/components/common/InfoTip.vue'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
-import type { AgentPanelSourceKind, AgentPanelSources } from '@/types/damageCalcHistory'
+import type { AgentPanelSourceKind } from '@/types/damageCalcHistory'
 import type { AgentBuffDoc, DriveDiscBuffDoc, WengineBuffDoc } from '@/types/calculator'
 import type { PanelCalcMode } from '@/types/calculatorPanel'
 
@@ -18,9 +18,6 @@ const props = defineProps<{
   activeSlot: number
   activeAgent?: AgentBuffDoc
   preferredEntryMode?: Extract<PanelCalcMode, 'panel' | 'affix'>
-  /** 每个角色的两份局外面板（面板导入 / 词条导入）+ 当前激活那份 */
-  slotPanels?: Record<string, AgentPanelSources>
-  skillTalentLevelsByAgent?: Record<string, import('@/utils/skillTalentLevels').SkillTalentLevels>
   finalPanelToken?: string
   trialDiscs?: import("@/utils/discTrial").DiscTrial
   resolvePanelPreview?: ResolvePanelPreview
@@ -28,11 +25,9 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   selectSlot: [index: number]
-  assignAgent: [agentId: string]
   clearSlot: [index: number]
-  selectWengine: [wengineId: string]
   confirmImport: [payload: UnifiedPresetConfirmPayload]
-  'update:activePanelSource': [agentId: string, kind: AgentPanelSourceKind]
+  'update:activePanelSource': [index: number, kind: AgentPanelSourceKind]
 }>()
 
 function wengineById(id: string) {
@@ -95,13 +90,11 @@ function updateSlotRefine(index: number, value: number) {
       :team-slots="teamSlots"
       :active-slot="activeSlot"
       :preferred-entry-mode="preferredEntryMode"
-      :slot-panels="slotPanels"
-      :skill-talent-levels-by-agent="skillTalentLevelsByAgent"
       :final-panel-token="finalPanelToken"
       :trial-discs="trialDiscs"
       :resolve-panel-preview="resolvePanelPreview"
       @confirm="emit('confirmImport', $event)"
-      @update:active-panel-source="(agentId, kind) => emit('update:activePanelSource', agentId, kind)"
+      @update:active-panel-source="(index, kind) => emit('update:activePanelSource', index, kind)"
     />
   </section>
 </template>

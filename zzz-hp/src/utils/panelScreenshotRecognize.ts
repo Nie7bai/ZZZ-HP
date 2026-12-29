@@ -551,7 +551,7 @@ function toHighContrast(source: HTMLCanvasElement, invert = false, threshold = 1
 async function recognizeMindscapeRank(
   canvas: HTMLCanvasElement,
   charArea: PixelRect,
-): Promise<number> {
+): Promise<number | null> {
   const candidates: PixelRect[] = [
     // 头像右上角角标（红框位置）
     {
@@ -587,7 +587,7 @@ async function recognizeMindscapeRank(
           invert: false,
         })
         const rank = detectMindscapeRank(text)
-        if (rank != null && rank >= 1 && rank <= 6) {
+        if (rank != null && rank >= 0 && rank <= 6) {
           votes.set(rank, (votes.get(rank) ?? 0) + 1)
         }
       }
@@ -603,10 +603,10 @@ async function recognizeMindscapeRank(
       bestVotes = count
     }
   }
-  return bestRank
+  return bestVotes ? bestRank : null
 }
 
-function detectRefinementStars(canvas: HTMLCanvasElement): number {
+function detectRefinementStars(canvas: HTMLCanvasElement): number | null {
   const ctx = canvas.getContext('2d')!
   const { width, height, data } = ctx.getImageData(0, 0, canvas.width, canvas.height)
   const slotCount = 5
@@ -637,7 +637,7 @@ function detectRefinementStars(canvas: HTMLCanvasElement): number {
     }
     if (total > 0 && hit / total > 0.035) lit++
   }
-  return Math.min(5, Math.max(1, lit || 1))
+  return lit || null
 }
 
 export async function recognizePanelScreenshot(
@@ -702,7 +702,7 @@ export async function recognizePanelScreenshot(
 
   // 影画：空间解析为 0 时，再跑角标专用识别（虚拟角色区对齐版面标定）
   let rank = spatial.rank
-  if (rank === 0) {
+  if (rank == null) {
     onProgress?.('补识别影画角标…')
     const mindRect = layoutRect(canvas, PANEL_LAYOUT.mindscape)
     const virtualCharArea: PixelRect = {
@@ -712,13 +712,13 @@ export async function recognizePanelScreenshot(
       h: canvas.height * 0.4,
     }
     rank = await recognizeMindscapeRank(canvas, virtualCharArea)
-    if (rank === 0) {
+    if (rank == null) {
       const badgeText = await ocrImage(cropPixels(canvas, mindRect, 8), {
         psm: '10',
         whitelist: '0123456789',
         invert: false,
       })
-      const m = badgeText.replace(/\s+/g, '').match(/[1-6]/)
+      const m = badgeText.replace(/\s+/g, '').match(/[0-6]/)
       if (m) rank = Number(m[0])
     }
   }
@@ -773,7 +773,7 @@ export async function recognizePanelScreenshot(
     rank,
     wengineId: spatial.wengineId,
     wengineName: spatial.wengineName,
-    wengineRefine: wengineRefine || spatial.wengineRefine || 1,
+    wengineRefine: wengineRefine ?? spatial.wengineRefine,
     twoPieceDriveDiscId: spatial.twoPieceDriveDiscId,
     twoPieceDriveDiscName: spatial.twoPieceDriveDiscName,
     fourPieceDriveDiscId: spatial.fourPieceDriveDiscId,
@@ -801,12 +801,12 @@ export async function recognizePanelScreenshot(
     if (result.externalPanel.dmgBonus == null) missing.push('增伤')
     warnings.push(`属性未识别：${missing.join('、')}`)
   }
-  if (result.rank === 0) {
-    warnings.push('影画角标未读到数字，已按 0 影处理')
+  if (result.rank == null) {
+    warnings.push('影画角标未读到数字，保留原影画')
   }
   // 保留空间解析自身警告中与缺字段相关的提示
   for (const w of spatial.warnings) {
-    if (!warnings.includes(w) && /未能|未识别|影画/.test(w)) warnings.push(w)
+    if (!w.includes('影画') && !warnings.includes(w) && /未能|未识别/.test(w)) warnings.push(w)
   }
 
   const mains = recognizeDriveDiscMainStatsFromOcr({ TextDetections: detections })

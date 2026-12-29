@@ -194,7 +194,7 @@ await test('手动关闭时仍能通过攻击上限，应用和另存后重新�
       staggerPhase: 'stagger', critMode: 'expected' })) }]
   const archive = normalizeSingleFlow(slots.map(({ flow }) => ({ flow })))
   const storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'loadout' })
-  const live = { teamSlots: structuredClone(input.teamSlots), slotPanels: {}, multiSlotBuffSelection: structuredClone(selection) }
+  const live = { teamSlots: structuredClone(input.teamSlots), slotPanels: {value:{}}, multiSlotBuffSelection: structuredClone(selection) }
   const ui = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), [
     'prepareTheory', 'captureSchemeEntry', 'cloneTeamSlots', 'captureSchemeSlotPanels', 'cloneDraftAsPlainJson',
     'refreshCatalogSnapshot',
@@ -224,15 +224,16 @@ await test('手动关闭时仍能通过攻击上限，应用和另存后重新�
   assert.deepEqual(live.multiSlotBuffSelection, selection)
   assert.deepEqual(saved.multiSlotBuffSelection, selection)
   for (const scheme of [{...live, slots}, saved]) {
-    const { teamSlots, slotPanels, multiSlotBuffSelection } = scheme
+    const { teamSlots, multiSlotBuffSelection } = scheme
+    const sources = teamSlots[0].panelSources ?? scheme.slotPanels.owner
     assert.equal(teamSlots[0].fourPieceDriveDiscId, hormone.fourPieceDriveDiscId)
     assert.equal(multiSlotBuffSelection.bySlot[0].enabledIds[attackEffect(hormone).id], false)
     const { hits } = resolveFlow({ slots: activeSchemeSlots(scheme), teamSlots,
       findSkill: id => id === fixture.skill.id ? fixture.skill : null })
     const runtime = createBuffCalculationRuntime(eventRuntimeInput(fixture, { contextInput: {
       ...input, teamSlots, hits, slotBuffSelections: multiSlotBuffSelection,
-      activeSlotPanels: { owner: slotPanels.owner.affixDerivedPanel },
-      driveDiscMainStats: slotPanels.owner.affixDriveDiscMainStats,
+      activeSlotPanels: { owner: sources.affixDerivedPanel },
+      driveDiscMainStats: sources.affixDriveDiscMainStats,
     } }))
     assert.equal(multiSlotBuffSelection.bySlot[0].manualTouchedIds[attackEffect(hormone).id], true)
     assert.equal(runtime.getHitDetail(hits[0]).evaluation.finalPanel.atk, expected.atk)

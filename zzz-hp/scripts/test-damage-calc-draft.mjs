@@ -537,7 +537,7 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
       serializeExtraGains: (await import('../src/utils/extraBuffCalc.ts')).serializeExtraGains,
       calculatorBuffStore: { customSkills: [] },
       reviewGainTargets: panel => panel,
-      skillTalentLevelsByAgent: reactive({}),
+      skillTalentLevelsByAgent: {value:reactive({})},
       activeHistoryId: { value: '' },
       editorBasis: null,
       activeSlot: { value: 0 },
@@ -556,7 +556,7 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
       teamSlots: reactive([
         { agentId: 'a', rank: 0, wengineId: 'w', wengineRefine: 1, twoPieceDriveDiscId: 'none', fourPieceDriveDiscId: 'none' },
       ]),
-      slotPanels: reactive({}),
+      slotPanels: {value:reactive({})},
       resetSchemeExcludedPanelFields,
     },
   )

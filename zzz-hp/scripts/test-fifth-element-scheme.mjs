@@ -57,7 +57,8 @@ const entries = createGameAffixLibraryEntries().filter(e => [
 const settings = { entries, extraCost: 1, searchPreset: 'fine', maxTotalRolls: 8,
   fourId: byName('星之碑'), twoId: byName('啄木鸟电音') }
 const teamSlots = structuredClone(f.teamSlots)
-const slotPanels = {}
+const slotPanels = {get value() {return {owner:teamSlots[0].panelSources}}}
+const { configuredTeamIssue } = await import('@shared/schemeValidation.js')
 const ref = value => ({ value })
 const flowArchive = ref(normalizeSingleFlow(initial.map(({flow}) => ({flow}))))
 const flowPreparation = ref(initial.map(slot => slot.prepared))
@@ -67,7 +68,7 @@ const page = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPa
   ['prepareTheory', 'applyUnifiedImport', 'prepareSlotPanels', 'applyTeamSlots', 'cloneTeamSlots',
     'captureSchemeEntry', 'captureSchemeSlotPanels', 'cloneDraftAsPlainJson', 'refreshCatalogSnapshot'], {
     calculatorBuffStore: {customSkills:[]}, reviewGainTargets: panel => panel,
-    teamSlots, slotPanels, flowArchive, flowPreparation,
+    teamSlots, slotPanels, configuredTeamIssue, showWorkspaceNotice: assert.fail, flowArchive, flowPreparation,
     agents: ref(f.agents), wengines: ref([]), driveDiscs: ref(discs),
     activeSlot: ref(0), activeAgent: ref(agent), selectedBangbooId: ref('none'), bangbooRefine: ref(1),
     activeHistoryId: ref(''), schemeList: ref([]), skillFlowPanelSource: ref('config'), panelCalcMode: ref('optimal'),
@@ -89,7 +90,7 @@ const page = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPa
   })
 
 function calculate(slots = initial) {
-  const src = slotPanels.owner
+  const src = teamSlots[0].panelSources
   const { hits } = resolveFlow({ teamSlots, slots, findSkill: id => id === skill.id ? skill : null })
   assert.equal(hits.length, elements.length)
   const runtime = createBuffCalculationRuntime({ ...args, contextInput: {
@@ -112,8 +113,7 @@ async function reopen(id) {
   const team = page.cloneTeamSlots(entry.teamSlots)
   const restored = page.prepareSlotPanels(entry.slotPanels, team)
   page.applyTeamSlots(team)
-  for (const key of Object.keys(slotPanels)) delete slotPanels[key]
-  Object.assign(slotPanels, restored)
+  teamSlots[0].panelSources = restored.owner
   assert.equal(JSON.stringify(entry), original)
   return entry
 }
@@ -121,7 +121,7 @@ async function reconfirm(expected) {
   let confirmed = 0
   const view = await mountCalculatorComponent('UnifiedPresetPicker', {
     arcade: true, initialTab: 'panel', open: false, agents: f.agents, wengines: [], driveDiscs: discs,
-    teamSlots, activeSlot: 0, slotPanels,
+    teamSlots, activeSlot: 0,
     onConfirm: value => {
       assert.equal(value.discBuild.element, expected)
       page.applyUnifiedImport(value)
