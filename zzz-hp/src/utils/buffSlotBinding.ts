@@ -21,11 +21,28 @@ export function createBuffSlotScope(team: Team) {
   }
 }
 
+export function singleBuffTargetSlot(item: SlotTarget, team: Team, selection?: RecipientSelection | null): number | null {
+  const selected = recipientSlot(item.effect, selection, team, item.providerSlot)
+  return selected != null && item.applicableSlots.includes(selected) ? selected : null
+}
+
 /** 手动指定只收窄绑定范围。行禁用、招式条件和实际贡献由求值阶段决定。 */
 export function buffRecipientSlots(item: SlotTarget, team: Team, selection?: RecipientSelection | null): number[] {
   if (item.effect.applyTarget !== 'single') return item.applicableSlots
-  const selected = recipientSlot(item.effect, selection, team, item.providerSlot)
-  return selected != null && item.applicableSlots.includes(selected) ? [selected] : []
+  const selected = singleBuffTargetSlot(item, team, selection)
+  return selected == null ? [] : [selected]
+}
+
+/** 只记录已通过身份和范围校验的选择。共用一组选择的不同效果也各自检查队友限制。 */
+export function bindSingleBuffRecipients(items: readonly SlotTarget[], team: Team, selection: RecipientSelection) {
+  const slots: Record<string, number> = Object.create(null)
+  if (!selection.singleRecipients) return slots
+  for (const item of items) {
+    if (item.effect.applyTarget !== 'single') continue
+    const slot = singleBuffTargetSlot(item, team, selection)
+    if (slot != null) slots[item.effect.id] = slot
+  }
+  return slots
 }
 
 export function isBuffEnabledForSlot(

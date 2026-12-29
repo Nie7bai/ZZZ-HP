@@ -1,5 +1,5 @@
 import { recipientSlot, type RecipientSelection } from './singleBuffRecipient'
-import { buffRecipientSlots, createBuffSlotScope, isBuffEnabledForSlot } from './buffSlotBinding'
+import { bindSingleBuffRecipients, createBuffSlotScope, isBuffEnabledForSlot, singleBuffTargetSlot } from './buffSlotBinding'
 import { additionalPairs, type DiscBuild } from './driveDiscBuild'
 import { isElementalPairBonus, projectDiscElement } from './discElementBonus'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
@@ -321,7 +321,7 @@ export function resolveLoadoutSelection(
 export function bindPanelBuffSelections(ctx: PanelCalcContext): PanelCalcContext {
   const { slotBuffSelections, teamSlots } = ctx
   if (!slotBuffSelections) return ctx
-  const build = buildBuffCatalog({ ...ctx, environmentBuffs: ctx.environmentBuffs ?? [], extraGains: [] })
+  const build = buildBuffCatalog({ ...ctx, environmentBuffs: ctx.environmentBuffs ?? [], extraGains: ctx.extraGains ?? [] })
   const bySlot: Record<number, BuffSelectionState | null> = {}
   teamSlots.forEach((slot, index) => {
     if (!slot.agentId) return
@@ -330,7 +330,10 @@ export function bindPanelBuffSelections(ctx: PanelCalcContext): PanelCalcContext
   })
   return {
     ...ctx, buffSelection: bySlot[ctx.mainSlotIndex],
-    boundBuffSelections: { teamSlots, slotBuffSelections, bySlot },
+    boundBuffSelections: {
+      teamSlots, slotBuffSelections, bySlot, catalogIdentity: build.identity,
+      singleTargets: bindSingleBuffRecipients(build.entries, teamSlots, slotBuffSelections.team),
+    },
   }
 }
 
@@ -573,6 +576,8 @@ export interface PanelCalcContext {
     teamSlots: TeamSlot[]
     slotBuffSelections: MultiSlotBuffSelection
     bySlot: Readonly<Record<number, BuffSelectionState | null>>
+    catalogIdentity: object
+    singleTargets: Readonly<Record<string, number>>
   }
   /** 环境等级与当前受益槽的转模属性分开保存，避免跨槽读取后者的等级。 */
   agentLevel?: number
@@ -1958,6 +1963,8 @@ export interface BuffBuildConfig {
 }
 
 export interface BuffBuild {
+  /** 只标识这一版目录。主数据原地修订后重建，即使配置键相同也必须重新验证人选。 */
+  readonly identity: object
   /** 所有来源的效果实例，含额外增益。 */
   entries: CollectedEffect[]
   /** 槽位视图复用同一条效果，不复制开关或转模结果。 */
@@ -2034,7 +2041,7 @@ export function buildBuffCatalog(config: BuffBuildConfig): BuffBuild {
       entriesBySlot[slot]?.push(own ? item : (teammate ??= applyTeammateView(item)))
     }
   }
-  const build: BuffBuild = { entries, entriesBySlot, key }
+  const build: BuffBuild = { identity: Object.freeze({}), entries, entriesBySlot, key }
   // 淘汰策略沿用现有行为：超限删最旧
   if (buffBuildCache.size > BUFF_CATALOG_CACHE_LIMIT) {
     const oldest = buffBuildCache.keys().next().value
@@ -2099,18 +2106,31 @@ export function selectEntriesForSlot(input: {
   restrictToSlotIndex?: number | null
   excludeBangboo?: boolean
   effectSourcePolicy?: PanelCalcContext['effectSourcePolicy']
-  recipient?: Pick<PanelCalcContext, 'teamSlots' | 'buffSelection'>
+  recipient?: Pick<PanelCalcContext, 'teamSlots' | 'buffSelection' | 'boundBuffSelections'>
 }, excluded?: ExcludedEffect[]): CollectedEffect[] {
   const restrict = input.restrictToSlotIndex ?? null
+  const { recipient, slotIndex } = input
+  const bound = recipient?.boundBuffSelections
+  // 队伍可能原地换人，试算也可能临时覆盖选择。两者均与快照相符时才复用。
+  const singleTargets = bound && bound.catalogIdentity === input.build.identity &&
+    bound.bySlot[slotIndex] === recipient?.buffSelection &&
+    bound.slotBuffSelections.team.singleRecipients === recipient?.buffSelection?.singleRecipients
+    ? bound.singleTargets : undefined
   const out: CollectedEffect[] = []
-  for (const item of input.build.entriesBySlot[input.slotIndex] ?? []) {
-    const sourceExcluded = !isEffectSourceAllowed(item, input.slotIndex, input.effectSourcePolicy) ||
+  for (const item of input.build.entriesBySlot[slotIndex] ?? []) {
+    if (recipient && item.effect.applyTarget === 'single') {
+      const target = singleTargets
+        ? singleTargets[item.effect.id]
+        : singleBuffTargetSlot(item, recipient.teamSlots, recipient.buffSelection)
+      if (target !== slotIndex) {
+        excluded?.push({ item, reason: 'target-mismatch' })
+        continue
+      }
+    }
+    const sourceExcluded = !isEffectSourceAllowed(item, slotIndex, input.effectSourcePolicy) ||
       (restrict != null && item.providerSlot != null && item.providerSlot !== restrict) ||
       ((restrict != null || input.excludeBangboo) && item.sourceKey.startsWith('bangboo'))
-    if (input.recipient && item.effect.applyTarget === 'single' &&
-        !buffRecipientSlots(item, input.recipient.teamSlots, input.recipient.buffSelection).includes(input.slotIndex)) {
-      excluded?.push({ item, reason: 'target-mismatch' })
-    } else if (sourceExcluded) excluded?.push({ item, reason: 'source-excluded' })
+    if (sourceExcluded) excluded?.push({ item, reason: 'source-excluded' })
     else if (input.rowBuffOverride?.disabledEffectIds?.includes(item.effect.id)) excluded?.push({ item, reason: 'disabled' })
     else out.push(item)
   }
