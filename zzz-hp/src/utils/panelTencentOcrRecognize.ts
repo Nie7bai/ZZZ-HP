@@ -1,7 +1,7 @@
 import type { AgentBuffDoc, DriveDiscBuffDoc, WengineBuffDoc } from '@/types/calculator'
 import type { PanelStats } from '@/types/calculatorPanel'
 import type { PanelScreenshotRecognition } from '@/types/panelScreenshot'
-import { recognizeDriveDiscMainStatsFromOcrApiOutput } from '@/utils/driveDiscMainStatRecognize'
+import { recognizeDriveDiscMainStatsFromOcrApiOutput, splitPlainOcrRegions } from '@/utils/driveDiscMainStatRecognize'
 
 /** 腾讯云 OCR TextDetection（含位置） */
 export interface TencentOcrDetection {
@@ -645,11 +645,9 @@ export function recognizeFromPlainOcrText(
     }
   }
 
-  const discStart = lines.findIndex(
-    (l) => /驱动盘有效|自由蓝调\[|法厄同|沧浪行歌\[|折枝剑歌\[/.test(l) || /\[\d\]/.test(l),
-  )
-  const panelLines =
-    discStart > 8 ? lines.slice(0, discStart) : lines.slice(0, Math.min(lines.length, 55))
+  const { character, discs: discText } = splitPlainOcrRegions(text)
+  const characterLines = discText ? splitOcrLines(character) : lines
+  const panelLines = discText ? characterLines : lines.slice(0, 55)
 
   const externalPanel: Partial<PanelStats> = {}
   const hp = pickTotalNearLabel(panelLines, ['生命值'], ['攻击力'])
@@ -685,9 +683,7 @@ export function recognizeFromPlainOcrText(
 
   let wengine: { id: string; name: string } | null = null
   let wengineRaw: string | null = null
-  const wengineScanEnd = discStart > 0 ? discStart : lines.length
-  for (let i = 0; i < wengineScanEnd; i++) {
-    const line = lines[i]!
+  for (const line of characterLines) {
     if (line.length < 2 || line.length > 12) continue
     if (/驱动盘|攻击力百分比|UID|AGENT|LV\./.test(line)) continue
     const hit = findBestName(line, catalogs.wengines)
@@ -698,7 +694,7 @@ export function recognizeFromPlainOcrText(
   }
 
   const rank = detectRankFromLines(panelLines)
-  const wengineRefine = detectRefineFromLines(lines)
+  const wengineRefine = detectRefineFromLines(characterLines)
   const discs = countDiscsFromLines(lines, catalogs.driveDiscs)
 
   if (!agent) warnings.push('未能从 OCR 文本匹配角色名')

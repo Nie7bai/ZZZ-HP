@@ -2,6 +2,7 @@ import type { DamageCalcTeamSlotSnapshot } from '@/types/damageCalcHistory'
 import { normalizeAffixDriveDiscMainStats, fillPanelStatsDefaults, resetSchemeExcludedPanelFields } from '@/types/calculatorPanel'
 import { missingStoredPanelInputs } from '@shared/slotConfiguration.js'
 import { inspectSavedAffixPanel } from './affixPanelCalc'
+import { resolveActivePanelSourceKind } from './agentPanelSources'
 import { discInputs, restoreFifthElement } from './driveDiscBuild'
 import { backfillImportedConvertBaked, type ImportedConvertBakedBackfillInput } from './panelImportConvertBaked'
 import { fillSkillTalentLevels } from './skillTalentLevels'
@@ -46,7 +47,7 @@ export function restoreSlotConfiguration(
       continue
     }
     // 旧版直录换装备不会刷新备用的词条缓存。生效中的原配装仍须通过试算一致性校验。
-    if (checked.mismatch && sources.active === 'affixDerived') {
+    if (checked.mismatch && resolveActivePanelSourceKind(sources) !== 'imported') {
       notices.push(label + '与当前配装不一致，保留原值，请核对装备和词条后重新确认。')
       continue
     }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
+import { createDefaultExternalPanel, createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
 import { createEmptyAgentBasePanel, createEmptyWengineAdvancedStats } from '../src/utils/calculatorUi.ts'
 import { applyPanelDeltas } from '../src/utils/affixLibrary.ts'
 import { buildAllocationRows } from '../src/utils/affixOptimizer.ts'
@@ -57,8 +57,11 @@ assert.deepEqual(restored, computed)
 assert.equal(roundedPanel.def, 2873.38, '只恢复副本，原记录不变')
 const inconsistent = { ...roundedPanel, critDmg: computed.critDmg + 0.0001 }
 assert.equal(restoreAffixPanelPrecision(inputs, inconsistent), inconsistent, '另一项不符时不修正任何字段')
-{
-  const sources = { active:'affixDerived', affixDerivedPanel:inconsistent, ...inputs.overrideAffix }
+for (const selected of [
+  { active:'affixDerived' }, { active:'imported' },
+  { active:'imported', importedPanel:createDefaultExternalPanel() },
+]) {
+  const sources = { ...selected, affixDerivedPanel:inconsistent, ...inputs.overrideAffix }
   const notices = restoreSlotConfiguration([{ ...slot, panelSources:sources }], inputs)
   assert.match(notices.join(),/槽位 1.*不一致.*保留原值.*核对/)
   assert.equal(sources.affixDerivedPanel.critDmg,inconsistent.critDmg)

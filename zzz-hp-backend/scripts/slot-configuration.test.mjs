@@ -25,6 +25,9 @@ test('新格式拒绝混存、空槽配置、非法面板、越界技能，允�
   assert.equal(check(valid), '')
   assert.equal(check({ ...valid, panelSources:{active:'imported',importedPanel:{...stats,directDmgMult:undefined}} }), '')
   for (const key of ['importedPanel', 'affixDerivedPanel']) {
+    for (const empty of [{},{impact:null},{energyRegen:null,anomalyControl:null}]) {
+      assert.match(check({ ...valid, panelSources:{...panels(),[key]:empty} }), /槽位 1.*(直录|词条)面板缺少生命值.*攻击力.*精通/)
+    }
     assert.match(check({ ...valid, panelSources:{...panels(),[key]:{hp:2250}} }), /槽位 1.*攻击力.*暴击率/)
     for (const missing of Object.keys(stats)) {
       assert.match(check({ ...valid, panelSources:{...panels(),[key]:{...stats,[missing]:undefined}} }), /槽位 1.*缺少/)

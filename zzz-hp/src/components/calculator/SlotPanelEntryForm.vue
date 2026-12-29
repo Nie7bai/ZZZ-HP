@@ -87,7 +87,10 @@ const affixCounts = defineModel<AffixCounts>('affixCounts', { required: true })
 const affixDriveDiscMainStats = defineModel<AffixDriveDiscMainStats>('affixDriveDiscMainStats', {
   required: true,
 })
-const emit = defineEmits<{ 'update:discElement': [element: AgentElement | undefined] }>()
+const emit = defineEmits<{
+  'update:discElement': [element: AgentElement | undefined]
+  'pending-input': []
+}>()
 const skillTalentLevels = defineModel<SkillTalentLevels>('skillTalentLevels', {
   default: () => createDefaultSkillTalentLevels(),
 })
@@ -330,6 +333,7 @@ const visibleFinalFields = computed(() => {
             :max="talentBounds.max"
             step="1"
             :disabled="disabled"
+            @input="emit('pending-input')"
             @change="onTalentLevelInput(key, ($event.target as HTMLInputElement).value)"
           />
         </label>
@@ -405,6 +409,7 @@ const visibleFinalFields = computed(() => {
           <span>{{ field.label }}（{{ field.unitLabel }}）</span>
           <input
             v-model.lazy.number="affixCounts[field.key]"
+            @input="emit('pending-input')"
             type="number"
             min="0"
             step="1"

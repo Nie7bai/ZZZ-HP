@@ -42,6 +42,19 @@ for (const text of ['穿透值\n0', 'LV.60\n穿透值\n0', 'AGENT INFO\n穿透�
 }
 assert.equal(ocr('AGENT INFO\n3\nLV.60').rank, 3)
 assert.equal(ocr('LV.60\n驱动盘\n[6] 能量自动回复 60%').driveDiscMainStats.slot6MainStat,'energyRegen')
+for (const text of ['驱动盘\n[1]\n穿透值 18', '驱动盘\n3号 防御力 60', '[2] 攻击力 316']) {
+  const parsed=ocr(text)
+  assert.equal(parsed.driveDiscMainStats,undefined)
+  assert.deepEqual(parsed.externalPanel,{})
+}
+for (const text of ['驱动盘\n[4] 暴击率 24%', '[1] 生命值 2200 [4] 暴击率 24%', '1号 生命值 2200 4号 暴击率 24%']) {
+  const parsed=ocr(text)
+  assert.deepEqual(parsed.driveDiscMainStats,{slot4MainStat:'critRate'})
+  assert.deepEqual(parsed.externalPanel,{})
+}
+const mixed = ocr('11号\n穿透值\n0 驱动盘 [3] 防御力 60 [4] 暴击率 24% [6] 能量自动回复 60%')
+assert.deepEqual(mixed.externalPanel,{pen:0})
+assert.deepEqual(mixed.driveDiscMainStats,{slot4MainStat:'critRate',slot6MainStat:'energyRegen'})
 
 for (const arcade of [false, true]) {
   const saved=[]
@@ -205,6 +218,16 @@ for (const arcade of [false, true]) {
     const afterScreenshot = saved.pop()
     assert.deepEqual(afterScreenshot.discBuild,detailed.discBuild)
     assert.equal(afterScreenshot.panelSources.importedPanel.atk,2650)
+    await reopen(summary)
+    vm.switchActivePanelSource('affixDerived')
+    const originalCrit = vm.draftExternalPanel.critRate
+    vm.applyRecognitionToDraft(ocr('驱动盘\n[4] 暴击率 24%'))
+    assert.equal(vm.entryMode,'affix')
+    assert.equal(vm.draftExternalPanel.critRate,originalCrit)
+    vm.confirm()
+    const onlyDisc = saved.pop()
+    assert.equal(onlyDisc.panelSources.affixDriveDiscMainStats.slot4MainStat,'critRate')
+    assert.equal(onlyDisc.panelSources.importedPanel.critRate,originalCrit)
     const autoLevels = structuredClone(summary)
     delete autoLevels.skillTalentLevels
     await reopen(autoLevels)

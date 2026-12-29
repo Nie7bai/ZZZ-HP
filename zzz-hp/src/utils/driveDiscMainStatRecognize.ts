@@ -275,46 +275,36 @@ export function recognizeDriveDiscMainStatsFromOcr(
   return result
 }
 
-/** 纯文本兜底：按 [4]/[5]/[6] 或「4号」分段识别 */
+// 不能把角色名「11号」或小数末位当成盘号。角色与盘件按同一处边界分开。
+const discSlotMarker = /\[([1-6])\]|(?<![\d.])([1-6])\s*号/g
+
+export function splitPlainOcrRegions(text: string) {
+  const title = text.search(/驱动盘|法厄同/)
+  const marker = text.search(discSlotMarker)
+  const start = title < 0 ? marker : marker < 0 ? title : Math.min(title, marker)
+  return start < 0
+    ? { character: text, discs: '' }
+    : { character: text.slice(0, start), discs: text.slice(start) }
+}
+
+/** 纯文本按全部盘号划分，1～3 号盘只提供分界。 */
 export function recognizeDriveDiscMainStatsFromPlainText(
   text: string,
 ): Partial<AffixDriveDiscMainStats> {
-  const lines = text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean)
-  if (!lines.length) return {}
-
-  const chunks: { slot: 4 | 5 | 6; text: string }[] = []
-  let current: 4 | 5 | 6 | null = null
-  let buf: string[] = []
-
-  const flush = () => {
-    if (current && buf.length) chunks.push({ slot: current, text: buf.join(' ') })
-    buf = []
-  }
-
-  for (const line of lines) {
-    const marker = line.match(/\[([1-6])\]/) || line.match(/([1-6])\s*号/)
-    if (marker) {
-      flush()
-      const slot = Number(marker[1])
-      current = slot === 4 || slot === 5 || slot === 6 ? slot : null
-    }
-    if (current) buf.push(line.replace(/LV\.?\s*\d+/gi, ''))
-  }
-  flush()
-
+  const { discs } = splitPlainOcrRegions(text)
+  if (!discs) return {}
+  const discText = discs.replace(/LV\.?\s*\d+/gi, '').replace(/\s+/g, ' ')
+  const markers = [...discText.matchAll(discSlotMarker)]
   const result: Partial<AffixDriveDiscMainStats> = {}
-  for (const chunk of chunks) {
-    Object.assign(result, matchCellMain(chunk.text, chunk.slot))
+  for (const [index, match] of markers.entries()) {
+    const slot = Number(match[1] ?? match[2])
+    if (slot !== 4 && slot !== 5 && slot !== 6) continue
+    const value = discText.slice(match.index + match[0].length, markers[index + 1]?.index)
+    Object.assign(result, matchCellMain(value, slot))
   }
 
   // 无槽位标记时：整段驱动盘文本里按选项分值匹配不互相覆盖的唯一高分项（弱兜底）
-  if (!chunks.length) {
-    const discStart = lines.findIndex((l) => /驱动盘/.test(l))
-    if (discStart < 0) return result
-    const discText = lines.slice(discStart).join(' ').replace(/LV\.?\s*\d+/gi, '')
+  if (!markers.length && discText.includes('驱动盘')) {
     const s4 = pickBestOption(discText, SLOT4, 4)
     const s5 = pickBestOption(discText, SLOT5, 5)
     const s6 = pickBestOption(discText, SLOT6, 6)

@@ -9,7 +9,12 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { disposeStatsDomHarness, mountCalculatorComponent } from './_skillFlowStatsDomHarness.mjs'
+import { testAgent } from './_effectPipelineHarness.mjs'
+import { createDefaultSkillTalentLevels } from '../src/utils/skillTalentLevels.ts'
 import {
+  createEmptyAffixCounts,
+  createEmptyAffixDriveDiscMainStats,
   createEmptyExternalPanelDraft,
   EXTERNAL_PANEL_INPUT_FIELDS,
   missingExternalPanelInputs,
@@ -187,6 +192,33 @@ check(
   resolveExternalPanelDraft(empty) === null && resolveExternalPanelDraft(oneMissing) === null,
 )
 check('不带 fallback、填齐 → 照常解析', resolveExternalPanelDraft(full) !== null)
+
+// 两类输入都要等 change 才写模型，输入期间先通知父层丢弃迟到的识别结果。
+let edits = 0
+let form
+try {
+  form = await mountCalculatorComponent('SlotPanelEntryForm', {
+    agents: [testAgent('A')], wengines: [], driveDiscs: [],
+    agentId: 'A', agentRank: 3, wengineId: 'none', twoPieceId: 'none', fourPieceId: 'none',
+    calcMode: 'affix',
+    affixCounts: createEmptyAffixCounts(),
+    affixDriveDiscMainStats: createEmptyAffixDriveDiscMainStats(),
+    skillTalentLevels: createDefaultSkillTalentLevels(3),
+    onPendingInput: () => { edits++ },
+  })
+  const count = form.one('.field-hint').parentElement.querySelector('input')
+  count.value = '8'
+  count.dispatchEvent(new window.Event('input', { bubbles: true }))
+  check('词条还未失焦就通知识别失效，模型仍未提交', edits === 1 &&
+    Object.values(form.state.affixCounts).every(value => value === 0))
+  const talent = form.one('.grid.five input')
+  talent.value = '9'
+  talent.dispatchEvent(new window.Event('input', { bubbles: true }))
+  check('技能等级还未失焦就通知识别失效', edits === 2)
+} finally {
+  form?.unmount()
+  await disposeStatsDomHarness()
+}
 
 console.log(`\n结果：${passed} PASS / ${failed} FAIL`)
 if (failed > 0) process.exitCode = 1

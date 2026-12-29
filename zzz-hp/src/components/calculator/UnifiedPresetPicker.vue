@@ -1207,6 +1207,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
               </div>
               <SlotPanelEntryForm
                 :arcade="arcade"
+                @pending-input="draftRevision++"
                 :external-panel="draftExternalPanel"
                 @update:external-panel="Object.assign(draftExternalPanel, $event)"
                 :affix-counts="draftAffixCounts"
