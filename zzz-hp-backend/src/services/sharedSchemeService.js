@@ -54,6 +54,7 @@ const MAX_SCHEME_BYTES = 1024 * 1024
 const MAX_NAME_LENGTH = 120
 const MAX_FOLDER_LENGTH = 255
 const MAX_DESCRIPTION_LENGTH = 500
+const MAX_RECOVERY_REASON_LENGTH = 500
 
 let ensured = false
 let recoveryTableReady = false
@@ -65,6 +66,14 @@ function invalid(message) {
 function readString(value, maxLength = 0) {
   const text = typeof value === 'string' ? value.trim() : ''
   return maxLength > 0 ? text.slice(0, maxLength) : text
+}
+
+// 长编号可能挤掉末尾的错误说明。只缩短摘要，原始方案和依赖另行保存。
+function recoveryReason(value) {
+  const text = readString(value)
+  if (text.length <= MAX_RECOVERY_REASON_LENGTH) return text
+  const tailLength = Math.floor(MAX_RECOVERY_REASON_LENGTH / 2)
+  return (text.slice(0, MAX_RECOVERY_REASON_LENGTH - tailLength - 1) + '…' + text.slice(-tailLength)).toWellFormed()
 }
 
 function parseJson(value, fallback) {
@@ -148,10 +157,10 @@ function projectCheckedSharedPayload(entry, presets) {
     const report = inspectLocalScheme(structuredClone(entry), presets.definitions, { publish: true })
     const payload = prepareCurrentSkillTargetDocument(report.entry, '共用方案')
     return { payload, dependencies: {}, notices: report.notices,
-      reason: report.reason ? readString('部分流程已隔离：' + report.reason, 500) : '' }
+      reason: report.reason ? recoveryReason('部分流程已隔离：' + report.reason) : '' }
   } catch (error) {
     if (!(error instanceof CalculatorInputError)) throw error
-    return { reason: readString(error.message, 500) || '方案或依赖校验失败' }
+    return { reason: recoveryReason(error.message) || '方案或依赖校验失败' }
   }
 }
 
@@ -161,7 +170,7 @@ async function inspectStoredSchemes(db, rows) {
     const dependencies = row.dependencies_json ?? row.dependencies
     const raw = parseJson(payload, payload)
     const originalDependencies = parseJson(dependencies, dependencies)
-    const reason = storedSchemeIssue(row, raw, originalDependencies)
+    const reason = recoveryReason(storedSchemeIssue(row, raw, originalDependencies))
     return { row, raw, originalDependencies, reason }
   })
   const entries = originals.filter(s => !s.reason).map(s => s.raw)
@@ -250,7 +259,7 @@ async function ensureRecoveryTable() {
       id CHAR(64) NOT NULL PRIMARY KEY,
       source_key TEXT NOT NULL,
       name VARCHAR(120) NOT NULL,
-      reason VARCHAR(500) NOT NULL,
+      reason VARCHAR(${MAX_RECOVERY_REASON_LENGTH}) NOT NULL,
       raw_record JSON NOT NULL,
       dependencies JSON NOT NULL,
       first_seen_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -297,7 +306,7 @@ async function writeRecoveryRow(conn, item) {
   await conn.query(
     `INSERT INTO ${RECOVERY_TABLE} (id, source_key, name, reason, raw_record, dependencies)
      VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE id = VALUES(id)`,
-    [item.id, item.sourceKey, item.name, item.reason, JSON.stringify(item.raw), JSON.stringify(item.dependencies)],
+    [item.id, item.sourceKey, item.name, recoveryReason(item.reason), JSON.stringify(item.raw), JSON.stringify(item.dependencies)],
   )
 }
 
@@ -418,7 +427,7 @@ async function planUpgrade(db, tables, version, locked) {
   const unassigned = []
   const conflict = await hasUpgradeTarget(db, locked) ? '新版共用库或恢复表已有数据，未覆盖现有记录' : ''
   for (const row of recovered) {
-    const record = archivedScheme(prefix + 'recovery/' + row.id, row, {}, readString(row.reason, 500) || '旧版恢复资料')
+    const record = archivedScheme(prefix + 'recovery/' + row.id, row, {}, recoveryReason(row.reason) || '旧版恢复资料')
     archive.push(record)
     assignments.push({ source: 'recovery', oldId: row.id, recoveryId: record.id })
   }
@@ -456,7 +465,7 @@ async function planUpgrade(db, tables, version, locked) {
       rows.push({ ...row, id, payload })
     } catch (error) {
       if (!(error instanceof CalculatorInputError)) throw error
-      const reason = readString(error.message, 500) || '无法无损升级'
+      const reason = recoveryReason(error.message) || '无法无损升级'
       const record = archivedScheme(prefix + row.id, row, {}, reason)
       archive.push(record)
       rejected.push({ oldId: row.id, name: row.name, reason, recoveryId: record.id })

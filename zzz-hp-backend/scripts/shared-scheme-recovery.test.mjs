@@ -84,6 +84,7 @@ function fakeDb(t, { failArchive = false, legacyBad = true, namedCollision = fal
         if (failArchive) throw new Error('模拟留档写入失败')
         if (namedCollision) trace.push('archive old')
         const [id, source_key, name, reason, raw_record_json, dependencies_json] = args
+        assert.ok(reason.length <= 500, '恢复表的原因不能超过 500 字符')
         pendingArchive.set(id, { id, source_key, name, reason, raw_record_json, dependencies_json })
         return [[]]
       }
@@ -161,6 +162,26 @@ test('现行库的固定倍率损坏时不查该方案独有的招式，管理�
   assert.deepEqual((await readSharedSchemeRecovery(quarantined[0].id)).entries[0].raw, broken)
   assert.ok(!pool.query.mock.calls.some(call => /FROM calculator_skills/.test(call.arguments[0])))
 })
+
+for (const mode of ['merge','replace']) {
+  test(mode + ' 覆盖超长招式编号的坏倍率方案时只缩短隔离原因，正常写入并保留原件', async t => {
+    const { seed } = fakeDb(t, { legacyBad:false })
+    const key = sharedSchemeId('', '旧方案')
+    const broken = { ...good('旧方案'), customSkills:[{ ...bSkill, id:'long-' + 'x'.repeat(505), baseMult:{} }] }
+    seed(key, broken, {})
+    const replacement = good('旧方案')
+    const result = await importSharedSchemes(pack({ replacement }), { mode })
+    assert.deepEqual(result.ids, [key])
+    assert.deepEqual((await listSharedSchemes()).find(row => row.id === key).payload, replacement)
+    const { quarantined } = await listAdminSharedSchemes()
+    assert.equal(quarantined.length, 1)
+    assert.equal(quarantined[0].sourceKey, key)
+    assert.match(quarantined[0].reason, /long-.*固定倍率/)
+    const [original] = (await readSharedSchemeRecovery(quarantined[0].id)).entries
+    assert.deepEqual(original.raw, broken)
+    assert.deepEqual(original.dependencies, {})
+  })
+}
 
 test('存量共用方案复制故障直接上报，不能把健康记录列为隔离或当作旧坏行覆盖', async t => {
   const {seed,trace} = fakeDb(t, {legacyBad:false})
