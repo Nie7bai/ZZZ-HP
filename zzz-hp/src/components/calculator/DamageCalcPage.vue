@@ -142,8 +142,8 @@ import {
   type FlowBuffEffectTextOptions,
   resolveRowBeneficiarySlots,
 } from '@/utils/flowBuffTable'
-import { pruneRecipients, recipientSlot } from '@/utils/singleBuffRecipient'
-import { isEffectEnabled } from '@/utils/buffEffect'
+import { pruneRecipients } from '@/utils/singleBuffRecipient'
+import { isBuffEnabledForSlot } from '@/utils/buffSlotBinding'
 import { isEnvironmentBuffSourceKey } from '@/utils/buffEffect'
 import { buildDefaultBuffSelection, collectAllBuffEffects, compactEnvironmentSelections, excludeExtraGainEntries, createEmptyMultiSlotBuffSelection, getBuffEffectEnabled, mergeDefaultBuffSelectionIntoMulti, resolveLoadoutSelection, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, slotHasPanelConvertEffect, syncEnvironmentEffectEnabled, syncTeamProfessionAutoEnabled, toTeammateView, type MultiSlotBuffSelection, type ConvertResolveInputs, type ResolvedEffectParameters, type BuffSelectionState } from '@/utils/panelBuffCalc'
 import { computeExternalPanelFromTeamSlot, restoreAffixPanelPrecision } from '@/utils/affixPanelCalc'
@@ -1477,10 +1477,8 @@ const buffEnabledCount = computed(() => {
   if (!resolved) return 0
   const slot = mainSlotIndex.value
   const selected = new Set<string>()
-  for (const { effect, providerSlot } of buffEffectsByMainSlot.value[slot] ?? []) {
-    if (effect.extraGain || !isEffectEnabled(effect, resolved)) continue
-    if (effect.applyTarget === 'single' && recipientSlot(effect, resolved, teamSlots, providerSlot) !== slot) continue
-    selected.add(effect.id)
+  for (const item of buffEffectsByMainSlot.value[slot] ?? []) {
+    if (!item.effect.extraGain && isBuffEnabledForSlot(item, slot, teamSlots, resolved)) selected.add(item.effect.id)
   }
   return selected.size
 })

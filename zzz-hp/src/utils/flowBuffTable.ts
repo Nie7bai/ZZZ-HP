@@ -13,14 +13,15 @@
  * - 行级以**减法**为主（勾选）：与全局一致的不写；叠层可按行改层数
  *   没有禁用项和层数例外时全部继承
  */
-import { recipientSlot, type RecipientSelection } from '@/utils/singleBuffRecipient'
+import type { RecipientSelection } from '@/utils/singleBuffRecipient'
+import { buffRecipientSlots, isBuffEnabledForSlot } from './buffSlotBinding'
 import type { FlowBuffOverride, FlowEntry } from '@/types/damageCalcHistory'
 import type { ResolvedHit } from '@/utils/resolvedHit'
-import { formatBuffEffectResultText, isEffectEnabled } from '@/utils/buffEffect'
+import { formatBuffEffectResultText } from '@/utils/buffEffect'
 import {
   getBuffEffectStacks,
   resolveLoadoutSelection,
-  resolveCollectedEffectSourceSlot,
+  parseSourceKeySlotIndex,
   type CollectedEffect,
 } from '@/utils/panelBuffCalc'
 import { BUFF_STAT_FIELDS, buffStatFieldLabel } from '@/utils/calculatorUi'
@@ -293,7 +294,8 @@ export function buildFlowBuffTableColumns(input: {
   const slotCount = input.slotLabels.length
   const groups = new Map<string, FlowBuffTableColumn[]>()
   for (const item of input.items ?? []) {
-    const slotIndex = resolveCollectedEffectSourceSlot(item)
+    // 缺少提供者的展示条目仍可按来源键分组。受益范围和转模取值不从标签推断。
+    const slotIndex = item.providerSlot ?? parseSourceKeySlotIndex(item.sourceKey)
     const isExtra = item.sourceKey.startsWith('extra-')
     const groupKey = isExtra
       ? 'extra'
@@ -312,15 +314,13 @@ export function buildFlowBuffTableColumns(input: {
     const fullLabel = blockName || sourceLabel || '未命名增益'
     // 列头名字按类型给（音擎要带名字、能力块去前缀、其余原样），全名进悬停卡片
     const label = columnLabelOf(item.sourceKey, fullLabel, blockName, providerName)
-    const single = item.effect.applyTarget === 'single'
-    const beneficiarySlot = single
-      ? recipientSlot(item.effect, input.recipientSelection, input.teamSlots ?? [], item.providerSlot)
-      : item.applicableSlots.length === 1 ? item.applicableSlots[0] : null
+    const recipients = buffRecipientSlots(item, input.teamSlots ?? [], input.recipientSelection)
+    const unassigned = item.effect.applyTarget === 'single' && !recipients.length
     const teammatesOnly = item.effect.applyTarget === 'teammates'
-    const beneficiarySlots = single && beneficiarySlot == null ? [] : teammatesOnly
-      ? item.applicableSlots
-      : item.effect.applyTarget === 'team' || beneficiarySlot == null ? null : [beneficiarySlot]
-    const beneficiaryLabel = single && beneficiarySlot == null ? '未指定' : teammatesOnly
+    const beneficiarySlot = recipients.length === 1 ? recipients[0] : null
+    const beneficiarySlots = item.effect.applyTarget === 'team' ||
+      (item.effect.applyTarget === 'self' && recipients.length > 1) ? null : recipients
+    const beneficiaryLabel = unassigned ? '未指定' : teammatesOnly
       ? '仅队友'
       : beneficiarySlot == null || beneficiarySlots == null
         ? '全队'
@@ -456,8 +456,8 @@ export function enabledFlowEffectsBySlot(
     if (!slot.agentId) return
     const options = resolveLoadoutSelection(context, index, items)
     const ids = new Set<string>()
-    for (const { effect, applicableSlots } of items) {
-      if (applicableSlots.includes(index) && isEffectEnabled(effect, options)) ids.add(effect.id)
+    for (const item of items) {
+      if (isBuffEnabledForSlot(item, index, context.teamSlots, options)) ids.add(item.effect.id)
     }
     enabled.set(index, ids)
   })

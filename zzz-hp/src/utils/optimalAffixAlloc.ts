@@ -75,7 +75,7 @@ import {
 import { mergeIntrinsicMultipliersOverrides, normalizeIntrinsicMultipliers } from '@/utils/skillIntrinsicMultipliers'
 import { isEffectEnabled } from '@/utils/buffEffect'
 import { resolveRowBeneficiarySlots } from '@/utils/flowBuffTable'
-import { recipientSlot } from '@/utils/singleBuffRecipient'
+import { isBuffEnabledForSlot } from './buffSlotBinding'
 import {
   collectAllBuffEffects,
   computeFinalPanel,
@@ -1223,10 +1223,9 @@ export function resolveContextConfigurationParameters(
     const byEffect: Record<string, ResolvedEffectParameters> = {}
     configurationBySlot[index] = byEffect
     const candidates = collectEventCandidateEffects(context)
-    for (const item of [...candidates.items, ...candidates.excluded.map(entry => entry.item)]) {
+    const displayable = candidates.excluded.filter(entry => !hit || entry.reason !== 'target-mismatch')
+    for (const item of [...candidates.items, ...displayable.map(entry => entry.item)]) {
       const { effect } = item
-      if (hit && effect.applyTarget === 'single' &&
-          recipientSlot(effect, context.buffSelection, teamSlots, item.providerSlot) !== index) continue
       const params = resolveCollectedEffectParameters(item, context)
       byEffect[effect.id] = params
       const group = candidatesByEffect.get(effect.id) ?? []
@@ -1314,7 +1313,7 @@ function hasCrossSlotPanelConversion(ctx: OptimalEvalContext): boolean {
         const { effect } = item
         return resolveCollectedEffectSourceSlot(item) === mainIndex &&
           effect.kind === 'convert' && effect.convert != null &&
-          isEffectEnabled(effect, selection)
+          isBuffEnabledForSlot(item, index, ctx.panelContext.teamSlots, selection)
       })
   })
 }

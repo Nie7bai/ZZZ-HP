@@ -1,0 +1,38 @@
+import type { BuffApplyTarget } from '@/types/calculator'
+import type { BuffSelectionState, CollectedEffect } from './panelBuffCalc'
+import { isEffectEnabled } from './buffEffect'
+import { recipientSlot, type RecipientSelection } from './singleBuffRecipient'
+
+type Team = readonly { agentId?: string | null }[]
+type SlotTarget = Pick<CollectedEffect, 'effect' | 'applicableSlots' | 'providerSlot'>
+
+/** 目录只绑定潜在受益槽位。未指定人选的单角色增益仍须能从选择器中找到。 */
+export function createBuffSlotScope(team: Team) {
+  const all = team.map((_, index) => index)
+  const occupied = all.filter(index => team[index]?.agentId)
+  return (target: BuffApplyTarget, ownSlot: number | null): number[] => {
+    switch (target) {
+      case 'single': return occupied
+      case 'teammates': return ownSlot == null ? [] : occupied.filter(index => index !== ownSlot)
+      case 'team': return all
+      case 'self': return ownSlot == null ? all : [ownSlot]
+      default: return []
+    }
+  }
+}
+
+/** 手动指定只收窄绑定范围。行禁用、招式条件和实际贡献由求值阶段决定。 */
+export function buffRecipientSlots(item: SlotTarget, team: Team, selection?: RecipientSelection | null): number[] {
+  if (item.effect.applyTarget !== 'single') return item.applicableSlots
+  const selected = recipientSlot(item.effect, selection, team, item.providerSlot)
+  return selected != null && item.applicableSlots.includes(selected) ? [selected] : []
+}
+
+export function isBuffEnabledForSlot(
+  item: SlotTarget,
+  slot: number,
+  team: Team,
+  selection?: BuffSelectionState | null,
+): boolean {
+  return buffRecipientSlots(item, team, selection).includes(slot) && isEffectEnabled(item.effect, selection)
+}

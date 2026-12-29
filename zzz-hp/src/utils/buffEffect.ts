@@ -740,8 +740,8 @@ export function resolveEffectsToMods(
   effects: BuffEffect[],
   options: {
     applyTarget?: BuffApplyTarget
-    /** 当前结算角色同时吃 self + team */
-    applyTargets?: readonly BuffApplyTarget[]
+    /** 目录已按受益槽过滤。独立求值的原始效果包仍需指定适用范围。 */
+    applyTargets?: readonly BuffApplyTarget[] | 'bound'
     ctx?: SkillCalcContext | null
     element?: string
     /** 队伍 Buff 的受益角色属性（通常为当前结算主 C；流明不作等价替换） */
@@ -757,7 +757,6 @@ export function resolveEffectsToMods(
     /** 跳过转模效果（用于先叠非转模再算转模） */
     skipConvert?: boolean
     selection?: ({ enabledIds?: Record<string, boolean> } & RecipientSelection) | null
-    matchesSingleRecipient?: (effect: BuffEffect) => boolean
     /** 队内某职业人数；有人数条件的效果必须传入，否则带条件效果一律不结算 */
     resolveTeamProfessionCount?: (profession: string) => number
     /** 提供者以外的队伍槽位中该职业的人数。缺少队伍上下文时，带条件的效果不生效。 */
@@ -773,7 +772,7 @@ export function resolveEffectsToMods(
      * 前置排除（行级禁用 / 来源政策排除）：命中时只报告状态，不解析参数、不匹配、不运算。
      * 由候选集合的判定方给出，避免外层另造记录或把已排除项送回运算。
      */
-    excludedByEffectId?: Readonly<Record<string, 'disabled' | 'source-excluded'>>
+    excludedByEffectId?: Readonly<Record<string, 'disabled' | 'source-excluded' | 'target-mismatch'>>
   } = {},
 ): BuffStatModifiers {
   let total = emptyMods()
@@ -804,18 +803,14 @@ export function resolveEffectsToMods(
       continue
     }
     // 判定顺序与改造前逐条一致：目标 → 启用 → 上下文 → 元素 → 职业人数 → 受益职业 → 阶段
-    if (effect.applyTarget === 'single' && !options.matchesSingleRecipient?.(effect)) {
-      emit('target-mismatch')
-      continue
-    }
-    if (options.applyTargets?.length) {
-      if (!options.applyTargets.includes(effect.applyTarget)) {
+    if (options.applyTargets !== 'bound') {
+      // 没有槽位绑定的独立调用不能推断单人目标。
+      const matches = options.applyTargets?.length ? options.applyTargets.includes(effect.applyTarget)
+        : !options.applyTarget || effect.applyTarget === options.applyTarget
+      if (!matches || effect.applyTarget === 'single') {
         emit('target-mismatch')
         continue
       }
-    } else if (options.applyTarget && effect.applyTarget !== options.applyTarget) {
-      emit('target-mismatch')
-      continue
     }
     if (!isEffectEnabled(effect, options.selection)) {
       emit('not-enabled')

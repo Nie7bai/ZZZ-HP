@@ -12,6 +12,10 @@
 
 有角色提供者的增益可选择「自身」「全队」或「仅队友」。「仅队友」按槽位排除提供者，其他已上阵队友各自检查招式和伤害类型等条件。同一段原文对自身和队友有不同限制时，分别录为两条效果。
 
+每份队伍配置按来源收集效果，建立受益槽位索引。槽位共享同一条效果的身份和设置。提供者、转模取值来源与受益者分别记录。切换编辑槽位只改变查看视角。换人、换装或使用另一份试算配置时，按新配置取得绑定，不把派生索引写入方案。
+
+单角色增益在指定人选前仍可在选择器中查看和配置。流程列、已启用列表、事件配置、面板结算和转模依赖只认当前有效受益人。未指定、已清空或提供者、受益者与选择时不符时均不生效。按行禁用后仍能查看配置值，详情区分人选不符、来源受限和行禁用。招式条件、层数、转模值与同一加成的去重按事件求值。
+
 额外 Buff 是用户直接配置的临时增益，配置完成后直接进入全局设置，不经过「选择 Buff」再次启用或调整。它与管理侧增益平级，不具有更高的计算优先级。
 
 两者只允许存在界面布局及以下已经确认的差异：
@@ -132,7 +136,7 @@
 - [DamageCalcPage.vue](../../zzz-hp/src/components/calculator/DamageCalcPage.vue)：全局状态、选择器入口和流程文本输入。
 - [SkillFlowSection.vue](../../zzz-hp/src/components/calculator/SkillFlowSection.vue)：两个行级入口及其配置写回。
 - [flowBuffTable.ts](../../zzz-hp/src/utils/flowBuffTable.ts) 生成单元格状态和展示文本。[flowBuffEditing.ts](../../zzz-hp/src/utils/flowBuffEditing.ts) 统一写回行级开关。
-- [panelBuffCalc.ts](../../zzz-hp/src/utils/panelBuffCalc.ts)：效果收集、`rowBuffSelectionOverlay`、贡献来源和面板计算。
+- [buffSlotBinding.ts](../../zzz-hp/src/utils/buffSlotBinding.ts) 统一受益范围、当前人选与槽位启用判断。[panelBuffCalc.ts](../../zzz-hp/src/utils/panelBuffCalc.ts) 按槽位建立和读取目录，处理行覆盖、贡献来源和面板计算。
 - [buffEffect.ts](../../zzz-hp/src/utils/buffEffect.ts)：统一条件匹配及 `resolveConvertValue`。
 - [skillFlowCalculation.ts](../../zzz-hp/src/utils/skillFlowCalculation.ts)：事件数值与详情的共同求值入口。
 
