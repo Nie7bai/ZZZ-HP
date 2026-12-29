@@ -213,9 +213,8 @@ try {
     setBuffEffectEnabled(selection, 1, id, 'self', false)
     setBuffEffectEnabled(selection, 0, id, 'team', true)
     const draft = {
-      customSkills:[f.skill], loadedSchemeId: '', savedAt: 1, teamSlots: f.teamSlots, activeSlot: 0,
+      customSkills:[f.skill], loadedSchemeId: '', savedAt: 1, teamSlots: f.teamSlots.map(slot=>({...slot, panelSources: { active:'imported', importedPanel:f.panels[slot.agentId] }})), activeSlot: 0,
       selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'optimal', multiSlotBuffSelection: selection,
-      slotPanels: Object.fromEntries(Object.entries(f.panels).map(([key, panel]) => [key, { active: 'imported', importedPanel: panel }])),
       panelState: {enemyInput: f.context.enemyInput}, preparation: [[]],
       slots: [{
         flow: ['first', 'next'].map(id => ({ id, ownerAgentId: 'owner', skillId: f.skill.id, skillSource: 'custom', count: 1, staggerPhase: 'normal' })) }],

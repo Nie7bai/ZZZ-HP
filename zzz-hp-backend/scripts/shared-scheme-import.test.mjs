@@ -10,7 +10,7 @@ import {
 function packWith(schemes, extra = {}) {
   return {
     type: 'zzz-hp-schemes',
-    version: 8,
+    version: 9,
     schemes: Object.fromEntries(Object.entries(schemes).map(([key, entry]) => [key, {
       id: key, teamSlots: [{agentId:'owner'}], panelState: {}, savedAt: 1,
       customSkills: extra.customSkills ?? [
@@ -74,8 +74,8 @@ test('共用方案：同目录同名条目 id 不冲突', () => {
 })
 
 test('共用方案：非方案库导出包直接拒绝', () => {
-  assert.throws(() => buildSharedSchemeRows({ type: 'other',version:8, schemes: {} }), /不兼容/)
-  assert.throws(() => buildSharedSchemeRows({ type: 'zzz-hp-schemes',version:8, schemes: {} }), /没有方案/)
+  assert.throws(() => buildSharedSchemeRows({ type: 'other',version:9, schemes: {} }), /不兼容/)
+  assert.throws(() => buildSharedSchemeRows({ type: 'zzz-hp-schemes',version:9, schemes: {} }), /没有方案/)
 })
 
 test('共用方案：sharedSchemeId 对目录/名称稳定', () => {
@@ -116,21 +116,21 @@ function spyOnImportTransaction(t, { failOnInsert = 0 } = {}) {
     async beginTransaction() { calls.push('begin') },
     async query(sql, params) {
       if (/^SELECT .* FROM calculator_(skills|skill_groups) WHERE id IN/.test(sql)) return [[]]
-      if (/\bFROM calculator_shared_scheme_v8 FOR UPDATE\s*$/.test(sql)) {
+      if (/\bFROM calculator_shared_scheme_v9 FOR UPDATE\s*$/.test(sql)) {
         calls.push('lock old schemes')
-        return [[{ id: 'old',format_version:8, name: 'old', payload_json: '{"customSkills":[],"id":"old","name":"old","slots":[],"teamSlots":[],"panelState":{},"savedAt":1}' }]]
+        return [[{ id: 'old',format_version:9, name: 'old', payload_json: '{"customSkills":[],"id":"old","name":"old","slots":[],"teamSlots":[],"panelState":{},"savedAt":1}' }]]
       }
-      if (/FROM calculator_shared_scheme_v8 WHERE id IN \(\?, \?\) FOR UPDATE/.test(sql)) {
+      if (/FROM calculator_shared_scheme_v9 WHERE id IN \(\?, \?\) FOR UPDATE/.test(sql)) {
         assert.deepEqual(params, [...params].sort())
         assert.equal(new Set(params).size, 2)
         calls.push('lock merge targets')
         return [[]]
       }
-      if (/^DELETE FROM calculator_shared_scheme_v8$/.test(sql.trim())) {
+      if (/^DELETE FROM calculator_shared_scheme_v9$/.test(sql.trim())) {
         calls.push('delete old schemes')
         return [{ affectedRows: 1 }]
       }
-      assert.match(sql, /^INSERT INTO calculator_shared_scheme_v8/)
+      assert.match(sql, /^INSERT INTO calculator_shared_scheme_v9/)
       const name = params[1]
       calls.push(`insert ${name}`)
       if (++inserts === failOnInsert) throw problem
@@ -141,7 +141,7 @@ function spyOnImportTransaction(t, { failOnInsert = 0 } = {}) {
     release() { calls.push('release') },
   }
   t.mock.method(pool, 'query', async (sql) => {
-    assert.match(sql, /CREATE TABLE IF NOT EXISTS calculator_shared_scheme_v8/,
+    assert.match(sql, /CREATE TABLE IF NOT EXISTS calculator_shared_scheme_v9/,
       '只有建表预检查可以使用连接池；写入必须使用同一事务连接')
     return [[]]
   })
@@ -190,7 +190,7 @@ test('共用多流程方案：非当前套的依赖一同收集，隔离原文�
   }
   const { rows, skipped, quarantined } = buildSharedSchemeRows(packWith({
     '/测试': { name: '测试', flowVariants },
-  }, { version: 8 }))
+  }, { version: 9 }))
   assert.equal(skipped, 0)
   assert.deepEqual(rows[0].payload.flowVariants, { activeId: 'a', variants: flowVariants.variants.slice(0, 2) })
   assert.deepEqual(quarantined[0].raw.flowVariants, flowVariants)

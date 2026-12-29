@@ -1,9 +1,13 @@
 import { duplicateAgentIssue } from './slotConfiguration.js'
 import {
-  configuredTeamIssue, inspectLocalScheme, isSchemeRecord, schemeEnvelopeIssue, schemeStructureIssue,
+  SCHEME_PACK_VERSION, teamSlotStructureIssue, inspectLocalScheme, isSchemeRecord, schemeEnvelopeIssue, legacySchemeStructureIssue,
 } from './schemeValidation.js'
 
-export const SLOT_CONFIGURATION_VERSION = 9
+// 旧发布编号由旧表生成。升级后仍可识别同一来源，是否复用另由方案内容比较决定。
+export function upgradedPresetId(id) {
+  return typeof id === 'string' && /^schv[78]-[a-zA-Z0-9_-]{1,52}$/.test(id)
+    ? 'schv' + SCHEME_PACK_VERSION + '-' + id : undefined
+}
 
 function sourceTable(raw, name) {
   if (raw === undefined) return {}
@@ -21,12 +25,15 @@ function mergeLegacyField(sources, key, value) {
 
 /** 原件先按旧版规则检查。离队记录只留在原件，不能分配给空槽或同名角色。 */
 function convertEntry(raw, notices) {
-  const issue = schemeStructureIssue(raw)
+  const issue = legacySchemeStructureIssue(raw)
   if (issue) throw new Error(issue)
   const duplicate = duplicateAgentIssue(raw.teamSlots)
   if (duplicate) throw new Error(duplicate)
 
   const entry = structuredClone(raw)
+  if (entry.origin === 'preset' && entry.sharedPresetId) {
+    entry.sharedPresetId = upgradedPresetId(entry.sharedPresetId) ?? entry.sharedPresetId
+  }
   const panels = sourceTable(entry.slotPanels, '角色面板')
   const legacy = sourceTable(entry.anomalySlotPanels, '旧面板')
   const levels = sourceTable(entry.panelState.skillTalentLevelsByAgent, '技能等级')
@@ -49,7 +56,7 @@ function convertEntry(raw, notices) {
   delete entry.slotPanels
   delete entry.anomalySlotPanels
   delete entry.panelState.skillTalentLevelsByAgent
-  const problem = configuredTeamIssue(entry)
+  const problem = teamSlotStructureIssue(entry)
   if (problem) throw new Error(problem)
   if (unmatched.size) notices.push('离队角色的配置仅保留在原件中 ' + [...unmatched].join('、'))
   return entry
@@ -75,7 +82,7 @@ export function convertV8SchemePack(input, { presetSkills = [] } = {}) {
       const report = inspectLocalScheme(entry, presetSkills)
       if (report.blockingReason) throw new Error(report.blockingReason)
       schemes[key] = report.entry
-      for (const change of changes) notices.push(key + ' ' + change)
+      for (const change of [...changes, ...report.notices]) notices.push(key + ' ' + change)
     } catch (error) {
       if (error.constructor !== Error) throw error
       const reason = error.message
@@ -83,7 +90,7 @@ export function convertV8SchemePack(input, { presetSkills = [] } = {}) {
       notices.push(key + ' 保留原件待处理 ' + reason)
     }
   }
-  const pack = { ...input, version: SLOT_CONFIGURATION_VERSION, schemes }
+  const pack = { ...input, version: SCHEME_PACK_VERSION, schemes }
   if (pack.currentId && !Object.hasOwn(schemes, pack.currentId)) pack.currentId = null
   return { pack, notices, rejected }
 }

@@ -17,11 +17,8 @@ import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.
 import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 import { resolveActivePanel, writePanelSource, writeAffixInputsIntoSource } from '../src/utils/agentPanelSources.ts'
-import { restoreFifthElement } from '../src/utils/driveDiscBuild.ts'
-import { restoreAffixPanelPrecision } from '../src/utils/affixPanelCalc.ts'
-import { createEmptyAffixCounts, normalizeAffixDriveDiscMainStats, fillPanelStatsDefaults,
-  resetSchemeExcludedPanelFields } from '../src/types/calculatorPanel.ts'
-import { fillSkillTalentLevels, isDefaultSkillTalentLevels } from '../src/utils/skillTalentLevels.ts'
+import { restoreSlotConfiguration } from '../src/utils/restoreSlotConfiguration.ts'
+import { resetSchemeExcludedPanelFields } from '../src/types/calculatorPanel.ts'
 import { activeFlowVariant, normalizeSingleFlow } from '../src/utils/skillFlowVariants.ts'
 import { createCalculatorStorage, CalculatorV4WriteRejectedError, StorageVersionConflictError } from '../src/utils/calculatorStorage.ts'
 import { catalogNameConflictType, catalogExpectedFromSnapshot, createCatalogSchemeV4, readCatalogSnapshot } from '../src/utils/damageCalcCatalog.ts'
@@ -57,18 +54,17 @@ const entries = createGameAffixLibraryEntries().filter(e => [
 const settings = { entries, extraCost: 1, searchPreset: 'fine', maxTotalRolls: 8,
   fourId: byName('星之碑'), twoId: byName('啄木鸟电音') }
 const teamSlots = structuredClone(f.teamSlots)
-const slotPanels = {get value() {return {owner:teamSlots[0].panelSources}}}
-const { configuredTeamIssue } = await import('@shared/schemeValidation.js')
+const { teamSlotStructureIssue } = await import('@shared/schemeValidation.js')
 const ref = value => ({ value })
 const flowArchive = ref(normalizeSingleFlow(initial.map(({flow}) => ({flow}))))
 const flowPreparation = ref(initial.map(slot => slot.prepared))
 const catalogSnapshot = ref(await readCatalogSnapshot(storage))
 let savedId
 const page = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
-  ['prepareTheory', 'applyUnifiedImport', 'prepareSlotPanels', 'applyTeamSlots', 'cloneTeamSlots',
-    'captureSchemeEntry', 'captureSchemeSlotPanels', 'cloneDraftAsPlainJson', 'refreshCatalogSnapshot'], {
+  ['prepareTheory', 'applyUnifiedImport', 'applyTeamSlots', 'cloneTeamSlots',
+    'captureSchemeEntry', 'cloneDraftAsPlainJson', 'refreshCatalogSnapshot'], {
     calculatorBuffStore: {customSkills:[]}, reviewGainTargets: panel => panel,
-    teamSlots, slotPanels, configuredTeamIssue, showWorkspaceNotice: assert.fail, flowArchive, flowPreparation,
+    teamSlots, workspaceGeneration:ref(1), teamSlotStructureIssue, showWorkspaceNotice: assert.fail, flowArchive, flowPreparation,
     agents: ref(f.agents), wengines: ref([]), driveDiscs: ref(discs),
     activeSlot: ref(0), activeAgent: ref(agent), selectedBangbooId: ref('none'), bangbooRefine: ref(1),
     activeHistoryId: ref(''), schemeList: ref([]), skillFlowPanelSource: ref('config'), panelCalcMode: ref('optimal'),
@@ -84,9 +80,8 @@ const page = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPa
     captureSchemeEnvironmentState: () => ({}), staggerPhase: ref('stagger'), multiSlotBuffSelection: { team: { enabledIds: {}, stacksByEffectId: {} }, bySlot: {} },
     canEditWorkspace: () => true,
     panelCalcSectionRef: ref(null), buffPickerSlotOptions: ref([]), skillTalentLevelsByAgent: {}, nextTick,
-    createEmptyAffixCounts, normalizeAffixDriveDiscMainStats, fillPanelStatsDefaults, resetSchemeExcludedPanelFields,
-    restoreFifthElement, restoreAffixPanelPrecision, resolveActivePanel, writePanelSource, writeAffixInputsIntoSource,
-    fillSkillTalentLevels, isDefaultSkillTalentLevels, theoryModeNames, buildTheoryEquipment, describeStorageFailure: String,
+    resetSchemeExcludedPanelFields, resolveActivePanel, writePanelSource, writeAffixInputsIntoSource,
+    theoryModeNames, buildTheoryEquipment, describeStorageFailure: String,
   })
 
 function calculate(slots = initial) {
@@ -111,9 +106,8 @@ async function reopen(id) {
   const { entry } = await storage.readScheme(id)
   const original = JSON.stringify(entry)
   const team = page.cloneTeamSlots(entry.teamSlots)
-  const restored = page.prepareSlotPanels(entry.slotPanels, team)
+  restoreSlotConfiguration(team, { agents:f.agents, wengines:[], driveDiscs:discs })
   page.applyTeamSlots(team)
-  teamSlots[0].panelSources = restored.owner
   assert.equal(JSON.stringify(entry), original)
   return entry
 }
@@ -159,10 +153,10 @@ try {
     const { counts, panelDeltas, valuePerCount, extraGains } = best.values
     const solved = evaluateAffixCounts(best.ctx, counts, panelDeltas, valuePerCount, extraGains)
     assert.equal(solved.grandTotal, best.total)
-    const before = JSON.stringify({ teamSlots, slotPanels })
+    const before = JSON.stringify(teamSlots)
     const plan = page.prepareTheory({ ...best, mode: 'rebuild', index: 0, agentId: 'owner', after: best.panels.after })
     await plan.saveAs('五号盘' + expected)
-    assert.equal(JSON.stringify({ teamSlots, slotPanels }), before, '另存不得改动当前配置')
+    assert.equal(JSON.stringify(teamSlots), before, '另存不得改动当前配置')
     plan.apply()
     await nextTick()
     const applied = calculate(slots)
@@ -176,7 +170,7 @@ try {
     assert.deepEqual(calculate(slots), applied)
     const entry = await reopen(savedId)
     assert.equal(entry.teamSlots[0].discBuild.element, expected)
-    assert.equal(entry.slotPanels.owner.affixDriveDiscMainStats.slot5MainStat, 'dmgBonus')
+    assert.equal(entry.teamSlots[0].panelSources.affixDriveDiscMainStats.slot5MainStat, 'dmgBonus')
     const savedSlots = activeFlowVariant(entry.flowVariants).slots
     assert.deepEqual(calculate(savedSlots), applied)
     await reconfirm(expected)

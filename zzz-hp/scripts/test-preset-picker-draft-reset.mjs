@@ -36,7 +36,7 @@ for (const arcade of [false, true]) {
       onConfirm: slot => saved.push(slot) },
     imports,
     expose:['selected','draftSkillTalentLevels','draftExternalPanel','draftAffixCounts','entryMode','draftPanelForCalc',
-      'pickAgent','pickWengine','applyRecognitionToDraft','confirm','confirmError','draftAffixPanel','open'],
+      'affixIssue','pickAgent','pickWengine','applyRecognitionToDraft','confirm','confirmError','draftAffixPanel','open'],
   })
   const reopen = async slot => {
     props.open = false
@@ -112,6 +112,25 @@ for (const arcade of [false, true]) {
     vm.confirm()
     assert.match(vm.confirmError,/B.*1.*2/)
     assert.equal(saved.length,5)
+    props.teamSlots[1].agentId='C'
+    for (const counts of [undefined, {critRate:8}]) {
+      const prior = structuredClone(b)
+      prior.panelSources.affixCounts = counts
+      await reopen(prior)
+      vm.pickAgent('A')
+      vm.confirm()
+      const replaced = saved.pop()
+      assert.equal(replaced.agentId, 'A')
+      assert.equal(replaced.panelSources.importedPanel.atk,2500)
+      assert.equal(replaced.panelSources.affixDerivedPanel,undefined)
+      assert.deepEqual(replaced.panelSources.affixCounts,counts ?? {})
+      await reopen(replaced)
+      vm.entryMode='affix'
+      assert.match(vm.affixIssue,/不完整/)
+      assert.equal(vm.draftAffixCounts.pen,undefined)
+      vm.confirm()
+      assert.equal(saved.length,5)
+    }
     props.activeSlot = 1
     await nextTick()
     vm.confirm()

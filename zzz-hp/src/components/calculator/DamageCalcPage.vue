@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { reserveFlowId } from '@/utils/flowIds'
 import { reviewGainTargets } from '@shared/skillFlowArchive.js'
-import { duplicateAgentIssue } from '@shared/slotConfiguration.js'
-import { configuredTeamIssue, inspectLocalScheme, teamSlotStructureIssue } from '@shared/schemeValidation.js'
+import { inspectLocalScheme, teamSlotStructureIssue } from '@shared/schemeValidation.js'
 import { normalizeExtraGains, serializeExtraGains } from '@/utils/extraBuffCalc'
 import type { InventoryBridge } from '@/utils/inventoryOptimizer'
 import { applyDiscTeam, compareEquippedDiscs, type DiscTrial } from '@/utils/discTrial'
 import { buildTheoryEquipment, type PrepareTheory, type TheorySelection } from '@/utils/theoryEquipment'
 import { theoryModeNames } from '@/utils/theoryLoadout'
-import { additionalPairs, restoreFifthElement } from '@/utils/driveDiscBuild'
+import { additionalPairs } from '@/utils/driveDiscBuild'
 import { discCatalogKey } from '@/components/calculator/discDisplay'
 import {
   computed,
@@ -65,8 +64,8 @@ import UnifiedPresetPicker, {
 import type { DamageCalcSectionId } from '@/constants/damageCalcNav'
 import type {
   AgentPanelSourceKind,
-  AgentPanelSources,
   DamageCalcHistoryEntry,
+  DamageCalcTeamSlotSnapshot,
   DamageCalcSchemePanelSnapshot,
   DamageCalcWorkingDraft,
   FlowBuffOverride,
@@ -88,8 +87,6 @@ import type {
 } from '@/types/calculator'
 import {
   createDefaultSkillTalentLevels,
-  fillSkillTalentLevels,
-  type SkillTalentLevels,
 } from '@/utils/skillTalentLevels'
 import type { DefenseSeason } from '@/types/defense'
 import type { PhaseData } from '@/types/history'
@@ -146,7 +143,7 @@ import { pruneRecipients } from '@/utils/singleBuffRecipient'
 import { isBuffEnabledForSlot } from '@/utils/buffSlotBinding'
 import { isEnvironmentBuffSourceKey } from '@/utils/buffEffect'
 import { buildDefaultBuffSelection, collectAllBuffEffects, compactEnvironmentSelections, excludeExtraGainEntries, createEmptyMultiSlotBuffSelection, getBuffEffectEnabled, mergeDefaultBuffSelectionIntoMulti, resolveLoadoutSelection, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, slotHasPanelConvertEffect, syncEnvironmentEffectEnabled, syncTeamProfessionAutoEnabled, toTeammateView, type MultiSlotBuffSelection, type ConvertResolveInputs, type ResolvedEffectParameters, type BuffSelectionState } from '@/utils/panelBuffCalc'
-import { computeExternalPanelFromTeamSlot, restoreAffixPanelPrecision } from '@/utils/affixPanelCalc'
+import { computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
 import { withBaseSharpenForDisplay } from '@/utils/teamPanelPreview'
 import { MULTI_SLOT_BUFF_SELECTION_KEY } from '@/utils/presetBuffScope'
 import {
@@ -155,13 +152,12 @@ import {
   type SchemeEnvironmentBuffApplyResult,
 } from '@/utils/schemeEnvironmentBuff'
 import {
-  schemeSlotPanels,
   panelSourceKindsWithData,
   resolveActivePanel,
   resolveActivePanelSourceKind,
   setActivePanelSource,
 } from '@/utils/agentPanelSources'
-import { backfillImportedConvertBaked } from '@/utils/panelImportConvertBaked'
+import { restoreSlotConfiguration } from '@/utils/restoreSlotConfiguration'
 import {
   listCrisisEnvironmentBuffs,
   listDefenseEnvironmentBuffs,
@@ -193,18 +189,9 @@ import { captureComparisonSkills, type FixedDamageComparisonInputs } from '@/uti
 import { snapshotCalculationInput } from '@/utils/reactiveUnwrap'
 import { buffMasterDataVersion } from '@/utils/panelBuffCalc'
 
-export interface TeamSlot {
-  panelSources?: AgentPanelSources
-  skillTalentLevels?: SkillTalentLevels
+export interface TeamSlot extends DamageCalcTeamSlotSnapshot {
   /** 只供运行时识别手填面板，存档从激活来源恢复。 */
   usesImportedPanel?: boolean
-  agentId: string
-  rank: number
-  wengineId: string
-  wengineRefine: number
-  discBuild?: import('@/utils/driveDiscBuild').DiscBuild
-  twoPieceDriveDiscId: string
-  fourPieceDriveDiscId: string
 }
 
 const calculatorBuffStore = useCalculatorBuffStore()
@@ -1527,12 +1514,7 @@ const inventoryBridge = computed<InventoryBridge>(() => ({
   source: discCalculationSource,
   apply(assignments) {
     const {input,sync}=discCalculationSource()
-    const panels = { ...slotPanels.value }
-    applyDiscTeam(input.contextInput, panels, assignments, sync)
-    for (const { index } of assignments) {
-      const slot = teamSlots[index]!
-      slot.panelSources = panels[slot.agentId]
-    }
+    applyDiscTeam(input.contextInput, assignments, sync)
     nextTick(()=>panelCalcSectionRef.value?.syncLivePanelFromCommitted?.())
   },
 }))
@@ -1854,7 +1836,7 @@ function applyUnifiedImport({ targetSlot, ...slot }: UnifiedPresetConfirmPayload
     showWorkspaceNotice('工作区或槽位已变化，请重新编辑。')
     return
   }
-  const issue = configuredTeamIssue({
+  const issue = teamSlotStructureIssue({
     teamSlots: teamSlots.map((member, index) => index === targetSlot ? slot : member),
   })
   if (issue) {
@@ -1867,7 +1849,8 @@ function applyUnifiedImport({ targetSlot, ...slot }: UnifiedPresetConfirmPayload
       resolvePreparedSkill(item, calculatorBuffStore.skillDirectory.lookup, slot.agentId))
   }
   // 影画的同步侦听可能重置旧等级，最终写入经过校验的草稿等级。
-  Object.assign(teamSlots[targetSlot]!, { discBuild: undefined, panelSources: undefined, skillTalentLevels: undefined }, slot)
+  const { skillTalentLevels, ...configuration } = slot
+  Object.assign(teamSlots[targetSlot]!, { discBuild: undefined, panelSources: undefined }, configuration, { skillTalentLevels })
   nextTick(() => panelCalcSectionRef.value?.syncLivePanelFromCommitted?.())
 }
 
@@ -1883,7 +1866,16 @@ function setSlotPanelActiveSource(index: number, kind: AgentPanelSourceKind) {
 function cloneTeamSlots(slots: DamageCalcHistoryEntry['teamSlots']): TeamSlot[] {
   return Array.from({ length: 3 }, (_, index) => {
     const slot = slots[index]
+    const panelSources = slot?.panelSources && cloneDraftAsPlainJson(slot.panelSources)
+    if (panelSources) {
+      for (const key of ['importedPanel', 'affixDerivedPanel'] as const) {
+        const panel = panelSources[key]
+        if (panel) panelSources[key] = resetSchemeExcludedPanelFields(panel)
+      }
+    }
     return {
+      panelSources,
+      skillTalentLevels: slot?.skillTalentLevels && { ...slot.skillTalentLevels },
       rank: slot?.rank ?? 0,
       wengineId: slot?.wengineId ?? 'none',
       wengineRefine: slot?.wengineRefine ?? 1,
@@ -1898,44 +1890,6 @@ function cloneTeamSlots(slots: DamageCalcHistoryEntry['teamSlots']): TeamSlot[] 
 
 function applyTeamSlots(slots: TeamSlot[]) {
   teamSlots.forEach((target, index) => Object.assign(target, slots[index]))
-}
-
-/** 两份面板一起深拷贝，并剥掉不进方案的内部字段（异化系数等） */
-function captureSchemeSlotPanels(panels = slotPanels.value): Record<string, AgentPanelSources> {
-  const cloned = JSON.parse(JSON.stringify(panels)) as Record<string, AgentPanelSources>
-  for (const sources of Object.values(cloned)) {
-    for (const key of ['importedPanel', 'affixDerivedPanel'] as const) {
-      const panel = sources[key]
-      if (panel) sources[key] = resetSchemeExcludedPanelFields(panel)
-    }
-  }
-  return cloned
-}
-
-function prepareSlotPanels(panels: Record<string, AgentPanelSources>, team: TeamSlot[]) {
-  const cloned = JSON.parse(JSON.stringify(panels)) as Record<string, AgentPanelSources>
-  for (const sources of Object.values(cloned)) {
-    for (const key of ['importedPanel', 'affixDerivedPanel'] as const) {
-      const panel = sources[key]
-      if (panel) sources[key] = resetSchemeExcludedPanelFields(fillPanelStatsDefaults(panel))
-    }
-    if (sources.affixDriveDiscMainStats || (sources.affixDerivedPanel && sources.affixCounts)) {
-      sources.affixDriveDiscMainStats = normalizeAffixDriveDiscMainStats(sources.affixDriveDiscMainStats)
-    }
-  }
-  for (const slot of team) {
-    const sources = cloned[slot.agentId]
-    if (sources?.affixDerivedPanel) {
-      const owner = agents.value.find(agent => agent.id === slot.agentId)
-      slot.discBuild = restoreFifthElement(slot.discBuild, sources.affixDriveDiscMainStats?.slot5MainStat, owner?.element)
-    }
-    if (!sources?.affixDerivedPanel) continue
-    sources.affixDerivedPanel = restoreAffixPanelPrecision({
-      slot, agents: agents.value, wengines: wengines.value, driveDiscs: driveDiscs.value,
-      overrideAffix: { affixCounts: sources.affixCounts, affixDriveDiscMainStats: normalizeAffixDriveDiscMainStats(sources.affixDriveDiscMainStats) },
-    }, sources.affixDerivedPanel)
-  }
-  return cloned
 }
 
 function describeEnvironmentRestore(
@@ -1983,25 +1937,13 @@ async function prepareWorkspaceState<T extends WorkspaceInput>(input: T, generat
   if (input.flowVariants === undefined && !Array.isArray(input.slots)) throw new Error('草稿缺少流程，请检查原件')
   if (!input.panelState) throw new Error('缺少面板，请检查原件')
   if (!calculatorBuffStore.skillTargetCatalogReady) throw new Error('招式目录尚未核实，请重新加载')
-  const teamIssue = teamSlotStructureIssue(input) || duplicateAgentIssue(input.teamSlots)
+  const teamIssue = teamSlotStructureIssue(input)
   if (teamIssue) throw new Error(teamIssue)
   await ensureWorkspaceEnvironment(input)
   if (disposing) throw new Error('已离开计算页，取消加载')
   const { slots, ...entry } = input
-  delete entry.anomalySlotPanels
   const team = cloneTeamSlots(entry.teamSlots)
-  const levels = Object.fromEntries(Object.entries(input.panelState?.skillTalentLevelsByAgent ?? {}).map(
-    ([agentId, values]) => [agentId, fillSkillTalentLevels(values, team.find(slot => slot.agentId === agentId)?.rank ?? 0)],
-  ))
-  // 旧面板补足转模和默认属性，五号位的属性同步写入本次构造的队伍副本。
-  const panels = prepareSlotPanels(backfillImportedConvertBaked({
-    slotPanels: schemeSlotPanels(input),
-    teamSlots: team,
-    agents: agents.value,
-    wengines: wengines.value,
-    driveDiscs: driveDiscs.value,
-    skillTalentLevelsByAgent: input.panelState?.skillTalentLevelsByAgent,
-  }), team)
+  restoreSlotConfiguration(team, { agents: agents.value, wengines: wengines.value, driveDiscs: driveDiscs.value })
   const selection = cloneDraftAsPlainJson(input.multiSlotBuffSelection ?? createEmptyMultiSlotBuffSelection())
   pruneRecipients(selection.team, team)
   compactEnvironmentSelections(selection)
@@ -2025,9 +1967,8 @@ async function prepareWorkspaceState<T extends WorkspaceInput>(input: T, generat
     activeSlot: entry.activeSlot ?? 0,
     teamSlots: team,
     panelCalcMode: panelCalcMode.value,
-    panelState: { ...panelState, skillTalentLevelsByAgent: levels },
+    panelState,
     flowVariants: inspected.editableArchive as SkillFlowVariantArchive,
-    slotPanels: panels,
     preparation: inspected.entry.preparation as SharedPreparation,
     staggerPhase: input.staggerPhase ?? 'stagger',
     multiSlotBuffSelection: selection,
@@ -2069,11 +2010,7 @@ async function applyWorkingState(
     panelCalcSectionRef.value?.beginRestore()
     activeSlot.value = entry.activeSlot
     closeSlotEditors()
-    applyTeamSlots(entry.teamSlots.map((slot: TeamSlot) => ({
-      ...slot,
-      panelSources: entry.slotPanels[slot.agentId],
-      skillTalentLevels: entry.panelState.skillTalentLevelsByAgent[slot.agentId],
-    })))
+    applyTeamSlots(entry.teamSlots)
     selectedBangbooId.value = entry.selectedBangbooId
     bangbooRefine.value = entry.bangbooRefine
     // 计算方式恒为「最优词条分配」（2026-09-13 起常驻）：方案加载不再改动它。
@@ -2147,10 +2084,6 @@ function captureSchemePanelState(): DamageCalcSchemePanelSnapshot | null {
   return {
     ...schemeSnapshot,
     externalPanel,
-    skillTalentLevelsByAgent: JSON.parse(JSON.stringify(skillTalentLevelsByAgent.value)) as Record<
-      string,
-      SkillTalentLevels
-    >,
   }
 }
 
@@ -2178,18 +2111,7 @@ function captureWorkingDraft(): DamageCalcWorkingDraft | null {
     panelCalcMode: panelCalcMode.value,
     // 取不到快照时**不带这个键**（不是写 null）：只沿用同一份草稿的面板，
     // 避免卸载 / 页面隐藏瞬间把「敌方与环境 / 额外 Buff」抹成默认。
-    ...(panelState
-      ? {
-          panelState: {
-            ...panelState,
-            skillTalentLevelsByAgent: { ...skillTalentLevelsByAgent.value } as Record<
-              string,
-              SkillTalentLevels
-            >,
-          },
-        }
-      : {}),
-    slotPanels: captureSchemeSlotPanels(),
+    ...(panelState ? { panelState } : {}),
     flowVariants: flowArchive.value,
     preparation: flowPreparation.value,
     staggerPhase: staggerPhase.value,
@@ -2432,7 +2354,15 @@ async function restoreWorkingState(): Promise<void> {
       }
       if (draftReadFailed.value) await ensureWorkspaceCatalog()
       const snapshot = await getDefaultCalculatorStorage().readRestoreSnapshot()
-      if (snapshot.isolatedDraftReason) isolatedDraftNotice.value = snapshot.isolatedDraftReason
+      if (snapshot.isolatedDraftReason) {
+        isolatedDraftNotice.value = snapshot.isolatedDraftReason
+        // 本次读取停在原件隔离提示。由用户重读或明确选择方案，不能把来源方案当成已恢复的草稿。
+        unlinkWorkspace()
+        savedDraftRevision = snapshot.draftRevision
+        workspaceState.value = 'unread'
+        draftSaveWarning.value = '工作草稿已隔离，自动保存暂停。请重试读取正式方案或仅另存副本。' + snapshot.isolatedDraftReason
+        return { ok: false, message: draftSaveWarning.value }
+      }
       await restoreSnapshot(snapshot)
     } catch (error) {
       await reportWorkspaceReadFailure(error)
@@ -2517,7 +2447,7 @@ function captureSchemeEntry(fields: {
   name: string
   folder: string
   order: number
-}, panels = slotPanels.value): DamageCalcHistoryEntry | null {
+}): DamageCalcHistoryEntry | null {
   const panelState = captureSchemePanelState()
   if (!panelState) return null
   const entry: DamageCalcHistoryEntry = {
@@ -2531,7 +2461,6 @@ function captureSchemeEntry(fields: {
     bangbooRefine: bangbooRefine.value,
     panelCalcMode: panelCalcMode.value,
     panelState,
-    slotPanels: captureSchemeSlotPanels(panels),
     flowVariants: flowArchive.value,
     preparation: flowPreparation.value,
     staggerPhase: staggerPhase.value,
@@ -2558,6 +2487,8 @@ function prepareTheory(result: TheorySelection): ReturnType<PrepareTheory> {
   const { index, agentId, mode } = result
   const originalId = activeHistoryId.value
   const originalDirectory = calculatorBuffStore.skillDirectory
+  const originalGeneration = workspaceGeneration.value
+  const originalTeam = JSON.stringify(teamSlots)
   const original = schemeList.value.find(row => row.id === originalId)
   const folder = original?.folder ?? ''
   const baseName = original?.name || activeAgent.value?.name || '配装'
@@ -2571,8 +2502,10 @@ function prepareTheory(result: TheorySelection): ReturnType<PrepareTheory> {
   function checkTarget() {
     if (!canEditWorkspace())
       throw new Error('工作区正在切换，请稍后再试。')
-    if (originalDirectory !== calculatorBuffStore.skillDirectory || originalId !== activeHistoryId.value || activeSlot.value !== index || teamSlots[index]?.agentId !== agentId)
-      throw new Error('当前角色或方案已切换，请重新求解。')
+    if (originalGeneration !== workspaceGeneration.value || originalTeam !== JSON.stringify(teamSlots) ||
+        originalDirectory !== calculatorBuffStore.skillDirectory || originalId !== activeHistoryId.value ||
+        activeSlot.value !== index || teamSlots[index]?.agentId !== agentId)
+      throw new Error('队伍配置或方案已切换，请重新求解。')
   }
   checkTarget()
   const patch = buildTheoryEquipment(result, teamSlots[index]?.panelSources)
@@ -2593,10 +2526,9 @@ function prepareTheory(result: TheorySelection): ReturnType<PrepareTheory> {
       if (!snapshot) throw new Error('方案目录尚未就绪，请刷新目录后重试。')
       if (taken(name)) throw new Error('同一目录中已有该方案，请换一个名称。')
       // 只修改快照。当前方案标识、草稿及覆盖依据继续指向编辑中的原配置。
-      const entry = captureSchemeEntry({ id: '', name, folder, order: Date.now() },
-        { ...slotPanels.value, [agentId]: patch.sources })
+      const entry = captureSchemeEntry({ id: '', name, folder, order: Date.now() })
       if (!entry) throw new Error('角色面板尚未就绪，请稍后重试。')
-      Object.assign(entry.teamSlots[index]!, patch.gear)
+      Object.assign(entry.teamSlots[index]!, patch.gear, { panelSources: cloneDraftAsPlainJson(patch.sources) })
       entry.panelState.externalPanel = resetSchemeExcludedPanelFields(resolveActivePanel(patch.sources)!)
       try {
         await createCatalogSchemeV4({
@@ -2822,7 +2754,6 @@ function defaultEnemyInput(): DamageEnemyInput {
 function emptySchemePanelState(): DamageCalcSchemePanelSnapshot {
   return {
     externalPanel: resetSchemeExcludedPanelFields(createDefaultExternalPanel()),
-    skillTalentLevelsByAgent: {},
     extraGains: [],
     enemyInput: defaultEnemyInput(),
   }
@@ -2836,7 +2767,6 @@ function prepareEmptySchemeState() {
     selectedBangbooId: 'none',
     bangbooRefine: 1,
     panelCalcMode: 'panel',
-    slotPanels: {},
     slots: emptyFlowSlots(),
     staggerPhase: 'stagger',
     multiSlotBuffSelection: createEmptyMultiSlotBuffSelection(),

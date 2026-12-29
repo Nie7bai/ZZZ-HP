@@ -48,11 +48,11 @@ try {
           cap: 2, enabledByDefault: true, target: 'gain:critRate', sortOrder: 1 }],
       })
     }
-    if (String(url).endsWith('/api/shared-schemes/v8/admin/originals')) {
-      return ok({ tables: { calculator_shared_scheme_v7: [{ id: 'legacy' }] }, revision: '', archived: false,
+    if (String(url).endsWith('/api/shared-schemes/v9/admin/originals')) {
+      return ok({ sourceVersion:7, tables: { calculator_shared_scheme_v7: [{ id: 'legacy' }] }, revision: '', archived: false,
         preview: { imported: 1, recoveryCount: 0, unassigned: [], rejected: [], notices: [], conflict: '目标非空' } })
     }
-    if (String(url).endsWith('/api/shared-schemes/v8/admin')) {
+    if (String(url).endsWith('/api/shared-schemes/v9/admin')) {
       return ok({ schemes: [
         { id: 'root', name: '根目录方案', enabled: true },
         { id: 'a', name: '常规', folder: '/队伍/深层', enabled: true },

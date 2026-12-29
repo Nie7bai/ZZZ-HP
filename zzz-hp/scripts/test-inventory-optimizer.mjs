@@ -200,15 +200,17 @@ const { createCalculatorStorage } = await import('../src/utils/calculatorStorage
 const { buildDamageCalcHistoryPack, importDamageCalcHistoryIntoStorage } = await import('../src/utils/damageCalcHistory.ts')
 const { resolveActivePanel } = await import('../src/utils/agentPanelSources.ts')
 const ctx = input.contextInput
-const panels = Object.fromEntries(
-  agents.map(({ id }) => [id, { active: 'affixDerived', affixDerivedPanel: ctx.activeSlotPanels[id] }]),
-)
 const originalGear = ctx.teamSlots.map((s) => [s.wengineId, s.wengineRefine])
-assert.throws(() => applyDiscTeam(ctx, { ...panels, third: undefined }, top.assignments, request.sync))
-assert.equal(JSON.stringify(ctx.teamSlots), before)
-applyDiscTeam(ctx, panels, top.assignments, request.sync)
+for (const slot of ctx.teamSlots) {
+  if (slot.agentId !== 'third') slot.panelSources = { active: 'affixDerived', affixDerivedPanel: ctx.activeSlotPanels[slot.agentId] }
+}
+const beforeInvalid = structuredClone(ctx.teamSlots)
+assert.throws(() => applyDiscTeam(ctx, top.assignments, request.sync), /重新求解/)
+assert.deepEqual(ctx.teamSlots, beforeInvalid)
+ctx.teamSlots.find(slot=>slot.agentId==='third').panelSources = { active:'affixDerived', affixDerivedPanel:ctx.activeSlotPanels.third }
+applyDiscTeam(ctx, top.assignments, request.sync)
 const entry = {
-  id: 'joint', name: 'test', savedAt: 123, teamSlots: ctx.teamSlots, panelState: {}, slotPanels: panels,
+  id: 'joint', name: 'test', savedAt: 123, teamSlots: ctx.teamSlots, panelState: {},
   slots: [{ flow: f.hits.map(hit => ({ id: hit.id, skillId: f.skill.id, skillSource: 'preset', count: hit.count, ownerAgentId: 'owner' })) }],
 }
 const pack = buildDamageCalcHistoryPack({
@@ -227,7 +229,7 @@ assert.deepEqual(
   reopened.teamSlots.map((s) => [s.wengineId, s.wengineRefine]),
   originalGear,
 )
-const restored = reopened.slotPanels
+const restored = Object.fromEntries(reopened.teamSlots.map(slot=>[slot.agentId,slot.panelSources]))
 const final = createBuffCalculationRuntime({
   ...input,
   contextInput: {

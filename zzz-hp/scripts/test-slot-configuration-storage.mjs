@@ -1,0 +1,222 @@
+import assert from 'node:assert/strict'
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
+import { CALCULATOR_STORAGE_SCHEMA, createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
+import { checkCalculatorStorage, readOriginalStores, V7_DATABASE, V8_DATABASE } from '../src/utils/calculatorStorageMigration.ts'
+import { originalForDownload, previewBrowserUpgrade, readUpgradeHistory, upgradeFile } from '../src/utils/calculatorV6Upgrade.ts'
+import { importDamageCalcHistoryIntoStorage, previewSchemeImport, useSharedSchemeIntoStorage, exportDamageCalcHistoryFromStorage } from '../src/utils/damageCalcHistory.ts'
+import { businessContent, resolveDraftWriteMode } from '../src/utils/draftWriteMode.ts'
+import { seedCalculatorStorage } from './_seedCalculatorStorage.mjs'
+
+const current = CALCULATOR_STORAGE_SCHEMA.databaseName
+const panels = {
+  active: 'imported', importedPanel: { atk: 2500, critRate: 60, mutationCoeff: 0, mutationCoeffFactor: 100 }, importedConvertBaked: { critRate: 12 },
+  affixDerivedPanel: { atk: 2200, mutationCoeff: 0, mutationCoeffFactor: 100 }, affixCounts: { critRate: 12 }, provenance: { importedAt: 10 },
+}
+const levels = { basic: 9, assist: 11 }
+const ancient = {
+  id: 'a', name: '甲', folder: '', order: 0, savedAt: 2, slots: [{ flow: [] }], customSkills: [],
+  teamSlots: [{ agentId: 'A', rank: 3 }, {}, { agentId: 'B' }],
+  slotPanels: { A: panels, LEFT: { importedPanel: { atk: 1999 }, active: 'imported' } },
+  panelState: { skillTalentLevelsByAgent: { A: levels, LEFT: { basic: 9 } } },
+}
+const duplicate = [{agentId: 'A'}, {}, {agentId: 'A'}]
+const conflict = { ...ancient, id: 'b', name: '乙', teamSlots: duplicate }
+const packet = (version, rows) => ({
+  version, type:'zzz-hp-schemes', exportedAt: 1, dirs:{}, currentId:null,
+  schemes:Object.fromEntries(rows.map(entry => ['s:/' + entry.name, { ...entry, id: 's:/' + entry.name }])),
+})
+const options = () => {
+  const factory = new IDBFactory()
+  return { factory, storage: createCalculatorStorage({ factory }), presetSkills: [] }
+}
+async function database(factory, name, onCreate, change) {
+  const open = factory.open(name, 1)
+  open.onupgradeneeded = () => onCreate(open.result)
+  await new Promise((resolve, reject) => { open.onsuccess = resolve; open.onerror = reject })
+  const db = open.result
+  try {
+    if (change) {
+      const tx = db.transaction([...db.objectStoreNames], 'readwrite')
+      change(tx)
+      await new Promise((resolve,reject) => { tx.oncomplete = resolve; tx.onabort = reject })
+    }
+  } finally { db.close() }
+}
+const mutate = (factory, name, change) => database(factory, name, () => assert.fail(name), change)
+const raw = (factory, name = current) => readOriginalStores(factory, undefined, name)
+async function oldDB(factory, { rows = [ancient], draft = false, receipt, version = 8 } = {}) {
+  await database(factory, version === 7 ? V7_DATABASE : V8_DATABASE, db => {
+    const put = (name, keyPath, ...rows) => {
+      const store = db.createObjectStore(name, { keyPath })
+      for (const record of rows) store.add(record)
+    }
+    put('directories', 'id', { id: 'root', parentId: null, name: '' })
+    put('schemes', 'id', ...rows.map(entry => ({ id:entry.id, entry, parentId:'root', revision:1 })))
+    put('schemeList', 'id', ...rows.map(({ id }) => ({ id, parentId:'root' })))
+    put('meta', 'key', {key:'schemePackVersion', value:version}, {key:'currentSchemeId', value:rows[0]?.id ?? null},
+      ...(receipt ? [receipt] : []))
+    put('schemeQuarantine', 'id')
+    put('schemeQuarantineList', 'id')
+    put('draft', 'part', {part:'meta', revision:1}, ...(draft ? [{part:'body', body:{...ancient}}] : []))
+    if (version === 7) {
+      put('customGroups', 'id')
+      put('customSkills', 'id')
+    }
+  })
+}
+
+const file = packet(8, [ancient, conflict])
+const {converted, history} = upgradeFile(file, [])
+const fresh = converted.schemes['s:/甲']
+assert.equal(converted.version, 9)
+assert.deepEqual(fresh.teamSlots[0], { ...ancient.teamSlots[0], panelSources: panels, skillTalentLevels: levels })
+assert.equal(JSON.stringify(converted).includes('LEFT'), false)
+assert.deepEqual(JSON.parse(history).original, file)
+assert.match(JSON.parse(history).rejected[0].reason, /角色 A .*1、3/)
+assert.throws(() => upgradeFile(packet(8,[conflict]), []), /没有可用方案.*乙.*1、3/)
+const changed = structuredClone(fresh)
+changed.teamSlots[0].panelSources.provenance.importedAt++
+changed.activeSlot = 2
+assert.equal(businessContent(changed), businessContent(fresh))
+changed.teamSlots[0].skillTalentLevels.basic++
+assert.notEqual(businessContent(changed), businessContent(fresh))
+assert.equal(resolveDraftWriteMode(changed,fresh), 'body-only')
+assert.equal(resolveDraftWriteMode({...fresh, slots:[]}, fresh), 'slots-only')
+
+for (const merge of [false, true]) {
+  const opts = options()
+  const {factory, storage} = opts
+  await oldDB(factory, { rows:[ancient,conflict] })
+  const original = await raw(factory,V8_DATABASE)
+  if (merge) await seedCalculatorStorage(storage, { data: {store:{},draft:changed} })
+  const preview = await previewBrowserUpgrade(opts)
+  assert.equal(preview.merge, merge)
+  assert.equal(preview.count, 1)
+  assert.match(preview.notices.join(' '), /乙.*重复.*1、3/)
+  assert.equal(JSON.parse(preview.history).rejected[0].entry.slotPanels.A.importedPanel.atk, 2500)
+  const before = await raw(factory)
+  const add = IDBObjectStore.prototype.add
+  try {
+    IDBObjectStore.prototype.add = function (...args) {
+      if (this.name === 'meta' && args[0].key === 'upgrade-v8') throw new DOMException('注入配额不足', 'QuotaExceededError')
+      return add.apply(this,args)
+    }
+    await assert.rejects(preview.commit)
+  } finally { IDBObjectStore.prototype.add = add }
+  assert.deepEqual(await raw(factory), before)
+  await preview.commit()
+  const after = await raw(factory)
+  await assert.rejects(preview.commit)
+  await assert.rejects(() => previewBrowserUpgrade(opts), /已执行/)
+  assert.deepEqual(await raw(factory),after)
+  assert.deepEqual(await raw(factory,V8_DATABASE),original)
+  storage.close()
+  const reopened = createCalculatorStorage({factory})
+  assert.equal(await originalForDownload(8,reopened,factory), preview.backup)
+  const snapshot = await reopened.readFullSnapshot()
+  const [entry] = Object.values(snapshot.store.schemes)
+  assert.deepEqual(entry.teamSlots, fresh.teamSlots)
+  assert.equal(snapshot.currentSchemeId, merge ? null : entry.id)
+  assert.equal(snapshot.draft?.teamSlots[0].skillTalentLevels.basic, merge ? 10 : undefined)
+  assert.equal(snapshot.schemeList[0].teamSlots[0].panelSources, undefined)
+  reopened.close()
+}
+
+{
+  const opts = options()
+  const {factory, storage} = opts
+  await oldDB(factory, {version:7, rows:[]})
+  const backup = await originalForDownload(7,storage,factory)
+  const receipt = {key:'upgrade-v7', backup, history:'{"previous":7}'}
+  await oldDB(factory,{receipt})
+  await mutate(factory,V7_DATABASE,tx => tx.objectStore('meta').put({key:'storeRevision',value:3}))
+  for (const after of [false,true]) {
+    if (after) await (await previewBrowserUpgrade(opts)).commit()
+    assert.equal(await originalForDownload(7,storage,factory),backup)
+    assert.equal(await readUpgradeHistory(7,storage,factory),receipt.history)
+    assert.doesNotMatch((await checkCalculatorStorage({...opts,getLegacyItem:()=>null})).notice,/检测到 v7/)
+    await assert.rejects(() => previewBrowserUpgrade({...opts,version:7}),/已执行/)
+  }
+  assert.deepEqual(await storage.readUpgradeArchive(7), receipt)
+  storage.close()
+}
+
+for (const sample of ['draft', 'invalid', 'changed']) {
+  const opts = options()
+  await oldDB(opts.factory, { draft:sample==='draft', rows:sample==='invalid'?[conflict]:[ancient] })
+  await opts.storage.readVersion()
+  const before = await raw(opts.factory)
+  if (sample === 'changed') {
+    const preview = await previewBrowserUpgrade(opts)
+    await mutate(opts.factory,V8_DATABASE,tx => tx.objectStore('meta').put({key:'storeRevision',value:2}))
+    await assert.rejects(preview.commit,/原库已变化/)
+  } else {
+    await assert.rejects(() => previewBrowserUpgrade(opts), sample === 'draft' ? /草稿/ : /没有可用方案.*1、3/)
+    assert.match(await originalForDownload(8,opts.storage,opts.factory),/slotPanels/)
+  }
+  assert.deepEqual(await raw(opts.factory),before)
+  opts.storage.close()
+}
+
+async function populated() {
+  const {factory, storage} = options()
+  await seedCalculatorStorage(storage, { data: { store:{schemes:{key:fresh}}, loadedSchemeId:'key',
+    draft:{ ...changed, loadedSchemeId:'key' } } })
+  const exported = JSON.parse(await exportDamageCalcHistoryFromStorage({storage}))
+  assert.equal(exported.version,9)
+  assert.deepEqual(exported.schemes['s:/甲'].teamSlots,fresh.teamSlots)
+  return {factory, storage}
+}
+
+{
+  const {factory,storage} = await populated()
+  const [stored] = (await raw(factory)).stores.schemes.values
+  stored.entry.teamSlots = duplicate
+  await mutate(factory,current, tx => tx.objectStore('schemes').put(stored))
+  const damaged = await raw(factory)
+  const json = JSON.stringify(packet(9,[fresh,{...fresh,name:'外部冲突',teamSlots:duplicate}]))
+  for (const mode of ['replace','merge']) {
+    for (const op of [previewSchemeImport,importDamageCalcHistoryIntoStorage]) {
+      const result = await op(json,{storage,mode})
+      assert.match(result.errors.join(' '), /外部冲突.*角色 A .*1、3/)
+      assert.deepEqual(await raw(factory), damaged)
+    }
+  }
+  await storage.readSchemeSnapshot()
+  const [record] = (await raw(factory)).stores.schemeQuarantine.values
+  assert.match(record.detail,/角色 A .*1、3/)
+  assert.deepEqual(record.raw,{ id:stored.id, revision:stored.revision, entry:{...stored.entry,folder:''} })
+  storage.close()
+}
+
+{
+  const {factory,storage} = await populated()
+  const [body] = (await raw(factory)).stores.draft.values.filter(row => row.part==='body')
+  body.body.teamSlots = duplicate
+  await mutate(factory,current, tx => tx.objectStore('draft').put(body))
+  const before = await raw(factory)
+  const restored = await storage.readRestoreSnapshot()
+  assert.match(restored.isolatedDraftReason,/角色 A .*1、3/)
+  assert.equal(restored.draft, null)
+  const after = await raw(factory)
+  assert.deepEqual(after.stores.schemes,before.stores.schemes)
+  assert.deepEqual(after.stores.schemeQuarantine.values[0].raw,['body','slots','meta'].map(part=>before.stores.draft.values.find(row=>row.part===part)))
+  storage.close()
+}
+
+{
+  const { storage } = options()
+  const previous = { ...ancient, origin:'preset', sharedPresetId:'schv8-0123456789abcdef' }
+  const data = upgradeFile(packet(8,[previous]), []).converted
+  const imported = await importDamageCalcHistoryIntoStorage(JSON.stringify(data),{storage,mode:'replace'})
+  assert.deepEqual(imported.errors,[])
+  const preset = {version:9, id:'schv9-schv8-0123456789abcdef', name:'甲', folder:'', payload:fresh}
+  const result = await useSharedSchemeIntoStorage(preset,{storage})
+  assert.equal(result.reusedExisting,true)
+  const second = await useSharedSchemeIntoStorage({...preset,payload:changed},{storage})
+  assert.equal(second.reusedExisting,false)
+  assert.equal((await storage.readSchemeList()).length,2)
+  storage.close()
+}
+
+console.log('槽位配置升级、过滤冲突、备份与事务重开通过')

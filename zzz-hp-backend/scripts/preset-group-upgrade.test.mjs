@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import pool from '../src/config/db.js'
 import { upsertSkillGroup, deleteSkillGroup } from '../src/services/skillGroupService.js'
-import { readOriginalSharedSchemes, upgradeV7SharedSchemes, listSharedSchemes } from '../src/services/sharedSchemeService.js'
+import { readOriginalSharedSchemes, upgradeSharedSchemes, listSharedSchemes } from '../src/services/sharedSchemeService.js'
 
 const first = { skillId: 'a', count: 1, order: 0, includeInFlow: true }
 const group = { name: '预设', agentId: 'a', members: [first] }
@@ -59,7 +59,7 @@ test('同时创建两个同名预设，使用独立编号且不覆盖', async t 
   assert.ok(writes.every(sql => sql.startsWith('INSERT') && !sql.includes('DUPLICATE')))
 })
 
-function upgradeFixture(t) {
+function upgradeFixture(t, version = 7) {
   const source = [0, 1].map(enabled => ({
     id: 'scheme' + enabled, name: '同名', folder: '/旧', description: '说明',
     sort_order: 17 - enabled, enabled, format_version: 7,
@@ -79,22 +79,22 @@ function upgradeFixture(t) {
     const sql = (request.sql ?? request).trim()
     const target = staged ?? db.target
     if (sql.startsWith('CREATE TABLE')) {
-      assert.match(sql, /calculator_shared_scheme_v8/)
+      assert.match(sql, /calculator_shared_scheme_v9/)
       return [[]]
     }
     if (sql.startsWith('SELECT')) {
-      if (sql.includes('FROM calculator_shared_scheme_v7_recovery')) return [db.oldRecovery]
-      if (sql.includes('FROM calculator_shared_scheme_v7 ')) return [source]
-      if (sql.includes('FROM calculator_shared_scheme_v8_v7_backup')) return [target.backup]
-      if (sql.includes('FROM calculator_shared_scheme_v8_recovery')) return [target.recovery]
-      if (sql.includes('FROM calculator_shared_scheme_v8')) {
+      if (sql.includes('FROM calculator_shared_scheme_v' + version + '_recovery')) return [db.oldRecovery]
+      if (sql.includes('FROM calculator_shared_scheme_v' + version + ' ')) return [source]
+      if (sql.includes('FROM calculator_shared_scheme_v9_upgrade_backup')) return [target.backup]
+      if (sql.includes('FROM calculator_shared_scheme_v9_recovery')) return [target.recovery]
+      if (sql.includes('FROM calculator_shared_scheme_v9')) {
         return [target.live.filter(row => !sql.includes('AND enabled = 1') || row.enabled)]
       }
       return [[]]
     }
     assert.ok(staged)
-    assert.match(sql, /^INSERT INTO calculator_shared_scheme_v8/)
-    if (sql.includes('_v7_backup')) {
+    assert.match(sql, /^INSERT INTO calculator_shared_scheme_v9/)
+    if (sql.includes('_upgrade_backup')) {
       if (db.fail === '备份') throw Error('备份失败')
       staged.backup.push({ snapshot: args[0] })
     } else if (sql.includes('_recovery')) {
@@ -122,20 +122,20 @@ test('v7 来源、恢复表或目标变化均阻止升级，备份、主表和�
   const db = upgradeFixture(t)
   const { revision } = await readOriginalSharedSchemes()
   db.source[0].sort_order++
-  await assert.rejects(upgradeV7SharedSchemes(revision), /变化/)
+  await assert.rejects(upgradeSharedSchemes(revision, 7), /变化/)
   db.source[0].sort_order--
   db.oldRecovery.push({ id: 'new' })
-  await assert.rejects(upgradeV7SharedSchemes(revision), /变化/)
+  await assert.rejects(upgradeSharedSchemes(revision, 7), /变化/)
   db.oldRecovery.pop()
   for (const rows of [db.target.recovery, db.target.live]) {
     rows.push({ id: 'new' })
     assert.equal((await readOriginalSharedSchemes()).revision, '')
-    await assert.rejects(upgradeV7SharedSchemes(revision), /未覆盖/)
+    await assert.rejects(upgradeSharedSchemes(revision, 7), /未覆盖/)
     rows.pop()
   }
   for (const issue of ['备份', '第二条', '恢复']) {
     db.fail = issue
-    await assert.rejects(upgradeV7SharedSchemes(revision), new RegExp(issue + '失败'))
+    await assert.rejects(upgradeSharedSchemes(revision, 7), new RegExp(issue + '失败'))
     assert.deepEqual(db.target, { live: [], recovery: [], backup: [] })
   }
   assert.equal(db.rollback, 7)
@@ -147,7 +147,7 @@ test('升级不分配旧共享定义，保留旧编号映射、停用、排序�
   const { preview, revision } = await readOriginalSharedSchemes()
   assert.equal(preview.imported, 2, JSON.stringify(preview.rejected))
   assert.equal(preview.unassigned.length, 4)
-  assert.deepEqual(await upgradeV7SharedSchemes(revision), preview)
+  assert.deepEqual(await upgradeSharedSchemes(revision, 7), preview)
   assert.deepEqual(db.source, original)
   assert.deepEqual(db.target.recovery.map(item => item.raw), db.oldRecovery)
   const records = await listSharedSchemes({ enabledOnly: false })
@@ -160,7 +160,7 @@ test('升级不分配旧共享定义，保留旧编号映射、停用、排序�
     assert.notEqual(row.id, mapping.oldId)
     assert.equal(row.sortOrder, original[index].sort_order)
     assert.equal(row.name, original[index].name)
-    assert.equal(row.version, 8)
+    assert.equal(row.version, 9)
     assert.equal(row.enabled, !!index)
     assert.deepEqual(row.dependencies, {})
     assert.deepEqual(row.payload.customSkills, [])
@@ -171,7 +171,7 @@ test('升级不分配旧共享定义，保留旧编号映射、停用、排序�
   assert.equal(backup.archived, true)
   assert.deepEqual(backup.tables.calculator_shared_scheme_v7, original)
   assert.equal(backup.tables.calculator_shared_scheme_v7_recovery[0].raw_record, '{"id":9007199254740993}')
-  await assert.rejects(upgradeV7SharedSchemes(revision), /已确认/)
+  await assert.rejects(upgradeSharedSchemes(revision, 7), /已确认/)
   assert.deepEqual(await listSharedSchemes({ enabledOnly: false }), records)
 })
 
@@ -185,7 +185,7 @@ test('旧库无法解析的方案列明拒绝原因并随恢复资料留档，�
   assert.equal(preview.recoveryCount, 2)
   assert.equal(preview.rejected[0].oldId, db.source[1].id)
   assert.match(preview.rejected[0].reason, /旧自建招式 local/)
-  await upgradeV7SharedSchemes(revision)
+  await upgradeSharedSchemes(revision, 7)
   assert.equal(db.target.live.length, 1)
   assert.deepEqual(db.target.recovery.find(item => item.id === preview.rejected[0].recoveryId).raw, db.source[1])
 })
@@ -214,4 +214,45 @@ test('空表导入保留原组 ID，多组失败整批回滚', async t => {
   assert.equal(rows.size, 0)
   await importCalculatorBuffSnapshot({ skillGroups: skillGroups.slice(0,1) })
   assert.deepEqual([...rows.keys()], ['first'])
+})
+
+test('v8 共用升级按槽转换、保留开关与排序，重复角色留档，预览绑定来源和修订', async t => {
+  const db = upgradeFixture(t, 8)
+  for (const [index,row] of db.source.entries()) {
+    const payload = JSON.parse(row.payload)
+    payload.customSkills = []
+    payload.teamSlots = [{agentId:'a'}, {}, {agentId:index ? 'b' : 'a'}]
+    payload.slotPanels = { a:{active:'imported',importedPanel:{atk:2500}} }
+    payload.panelState.skillTalentLevelsByAgent = { b:{ basic:4 } }
+    if (index) row.id = 'schv8-0123456789abcdef'
+    row.format_version=8
+    row.dependencies='{}'
+    row.payload=JSON.stringify(payload)
+  }
+  const original = structuredClone(db.source)
+  const { revision, preview, sourceVersion } = await readOriginalSharedSchemes()
+  assert.equal(sourceVersion,8)
+  assert.equal(preview.imported,1, JSON.stringify(preview.rejected))
+  assert.match(preview.rejected[0].reason,/a.*1.*3/)
+  await assert.rejects(upgradeSharedSchemes(revision,7),/变化/)
+  db.source[1].enabled=0
+  await assert.rejects(upgradeSharedSchemes(revision,8),/变化/)
+  db.source[1].enabled=1
+  db.fail='恢复'
+  await assert.rejects(upgradeSharedSchemes(revision,8),/恢复失败/)
+  assert.deepEqual(db.target,{live:[],recovery:[],backup:[]})
+  db.fail=''
+  await upgradeSharedSchemes(revision,8)
+  const [record]=await listSharedSchemes()
+  assert.equal(record.id, 'schv9-schv8-0123456789abcdef')
+  assert.equal(record.payload.teamSlots[0].panelSources.importedPanel.atk,2500)
+  assert.equal(record.payload.teamSlots[2].skillTalentLevels.basic,4)
+  assert.equal(record.payload.slotPanels,undefined)
+  assert.equal(record.sortOrder,original[1].sort_order)
+  assert.equal(db.target.recovery.length,2)
+  assert.deepEqual(db.source,original)
+  db.source[1].name='事后修改'
+  const fixed=await readOriginalSharedSchemes()
+  assert.equal(fixed.sourceVersion,8)
+  assert.deepEqual(fixed.tables.calculator_shared_scheme_v8,original)
 })

@@ -52,9 +52,9 @@ function mockPublication(t, officialIds = []) {
   return rows
 }
 
-test('v8 空方案也在正文保留空列表', async t => {
+test('v9 空方案也在正文保留空列表', async t => {
   mockPublication(t)
-  await importSharedSchemes({ ...pack(scheme('A', [])), version: 8 })
+  await importSharedSchemes({ ...pack(scheme('A', [])), version: 9 })
   assert.deepEqual((await listSharedSchemes())[0].payload.customSkills, [])
 })
 

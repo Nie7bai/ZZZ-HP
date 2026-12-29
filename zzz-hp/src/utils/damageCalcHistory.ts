@@ -34,9 +34,6 @@ import {
   normalizeAffixDriveDiscMainStats, normalizeBlankAffixCounts,
   resetSchemeExcludedPanelFields,
 } from '@/types/calculatorPanel'
-import {
-  schemeSlotPanels,
-} from '@/utils/agentPanelSources'
 
 const schemeKeyToPath = (key: string) => key.startsWith('s:/') ? key.slice(2) : key
 
@@ -224,19 +221,7 @@ function sanitizeSchemePanelLike(panel: unknown) {
   return resetSchemeExcludedPanelFields(panel as Record<string, unknown>)
 }
 
-function sanitizeSchemeAnomalySlotPanels(
-  panels: DamageCalcHistoryEntry['anomalySlotPanels'],
-): DamageCalcHistoryEntry['anomalySlotPanels'] {
-  if (!panels || typeof panels !== 'object') return panels
-  const next: NonNullable<DamageCalcHistoryEntry['anomalySlotPanels']> = {}
-  for (const [agentId, panel] of Object.entries(panels)) {
-    const sanitized = sanitizeSchemePanelLike(panel)
-    if (sanitized) next[agentId] = sanitized as unknown as PanelStats
-  }
-  return next
-}
-
-/** 单份来源记录的白名单清洗；两份面板都空则整条丢弃 */
+/** 单槽来源记录的白名单清洗。缺少计算结果时仍要保留词条输入。 */
 function sanitizeAgentPanelSources(value: unknown): AgentPanelSources | null {
   if (!value || typeof value !== 'object') return null
   const raw = value as Partial<AgentPanelSources> & Record<string, unknown>
@@ -267,40 +252,6 @@ function sanitizeAgentPanelSources(value: unknown): AgentPanelSources | null {
   return next
 }
 
-function sanitizeSchemeSlotPanels(
-  panels: DamageCalcHistoryEntry['slotPanels'],
-): Record<string, AgentPanelSources> | undefined {
-  if (!panels || typeof panels !== 'object') return undefined
-  const next: Record<string, AgentPanelSources> = {}
-  for (const [agentId, sources] of Object.entries(panels)) {
-    const sanitized = sanitizeAgentPanelSources(sources)
-    if (sanitized) next[agentId] = sanitized
-  }
-  return next
-}
-
-/**
- * 老结构 → 双面板（`dev-docs/calculator/affixes/affix-calc-manual.md` §1.1、§1.7）。
- *
- * 老方案只有一份面板，归位规则**只读** `panelCalcMode`：
- * `affix` → 词条导入那份；其他 → 面板导入那份。不扫描、不校验、不标注「旧数据」。
- * 槽位上的词条数与 4/5/6 主属性一并搬进该来源记录，随后清掉老字段。
- */
-export function materializeSchemePanels(entry: DamageCalcHistoryEntry): void {
-  const sources = schemeSlotPanels(entry)
-  // 预检和正式导入可能共用输入，迁出旧字段时只替换当前副本中的槽位。
-  entry.teamSlots = (entry.teamSlots ?? []).map(slot => {
-    if (!slot?.agentId || (!slot.affixCounts && !slot.affixDriveDiscMainStats)) return slot
-    const rest = { ...slot }
-    delete rest.affixCounts
-    delete rest.affixDriveDiscMainStats
-    return rest
-  })
-  if (Object.keys(sources).length) entry.slotPanels = sources
-  else delete entry.slotPanels
-  delete entry.anomalySlotPanels
-}
-
 /**
  * 方案白名单适配层：
  * - 保留：队伍、词条数、主属性、额外 Buff 增益、敌方配置、准备/流程、各角色录入面板
@@ -313,9 +264,14 @@ export function materializeSchemePanels(entry: DamageCalcHistoryEntry): void {
 function sanitizeSchemeEntry(entry: DamageCalcHistoryEntry): DamageCalcHistoryEntry {
   const next = normalizeStoredFlows(entry)
   next.panelState = sanitizeSchemePanelState(next.panelState) ?? next.panelState
-  next.slotPanels = sanitizeSchemeSlotPanels(next.slotPanels)
-  next.anomalySlotPanels = sanitizeSchemeAnomalySlotPanels(next.anomalySlotPanels)
-  materializeSchemePanels(next)
+  next.teamSlots = next.teamSlots.map(slot => {
+    if (!slot.panelSources) return slot
+    const panelSources = sanitizeAgentPanelSources(slot.panelSources)
+    const clean = { ...slot }
+    if (panelSources) clean.panelSources = panelSources
+    else delete clean.panelSources
+    return clean
+  })
   return next
 }
 
@@ -805,9 +761,12 @@ async function runSchemeImport(
   const issue = schemePackFormatError(root)
   if (issue) return emptyImportResult([issue], mode)
   const storage = options.storage ?? getDefaultCalculatorStorage()
+  const presetSkills = options.presetSkills ?? storage.presetSkillsForExport()
+  // 先验外部文件。读取本机快照可能隔离损坏的旧记录。
+  const parsed = prepareImportPack(root as DamageCalcHistoryExport, mode, presetSkills)
+  if ('error' in parsed) return parsed.error
   const checksDraft = mode === 'replace' || !!options.transformBatch
   const snapshot = await storage.readSchemeSnapshot({ checkRevision: checksDraft })
-  const presetSkills = options.presetSkills ?? storage.presetSkillsForExport()
   if ((preview || options.expected?.presetSnapshot !== undefined) && options.expected) {
     const seen = options.expected
     if (seen.storeRevision != null && seen.storeRevision !== snapshot.storeRevision)
@@ -822,8 +781,6 @@ async function runSchemeImport(
       return emptyImportResult(['招式目录已变化，请刷新后重新选择文件核对'], mode)
     }
   }
-  const parsed = prepareImportPack(root as DamageCalcHistoryExport, mode, presetSkills)
-  if ('error' in parsed) return parsed.error
   if (mode === 'merge') {
     const prepared = prepareIncomingMerge(parsed, snapshot, options.transformBatch ? 'upgrade' : 'file')
     if (snapshot.isolationWarning) prepared.report.isolationWarning = snapshot.isolationWarning

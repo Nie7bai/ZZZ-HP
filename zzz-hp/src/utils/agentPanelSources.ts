@@ -297,6 +297,7 @@ export interface SchemePanelShape {
   panelCalcMode?: string | null
   teamSlots?: Array<{
     agentId?: string
+    panelSources?: AgentPanelSources
     affixCounts?: AgentPanelSources['affixCounts']
     affixDriveDiscMainStats?: AgentPanelSources['affixDriveDiscMainStats']
   }> | null
@@ -305,6 +306,11 @@ export interface SchemePanelShape {
 /** 方案（新结构或老结构）→ 双来源记录。老结构按 `panelCalcMode` 归位。 */
 export function schemeSlotPanels(scheme: SchemePanelShape | null | undefined): Record<string, AgentPanelSources> {
   if (!scheme) return {}
+  if (scheme.teamSlots?.some(slot => slot?.panelSources)) {
+    return Object.fromEntries(scheme.teamSlots.flatMap(slot =>
+      slot?.agentId && slot.panelSources ? [[slot.agentId, slot.panelSources]] : [],
+    ))
+  }
   return migrateLegacyPanelsToSources({
     slotPanels: scheme.slotPanels,
     legacyPanels: scheme.anomalySlotPanels,

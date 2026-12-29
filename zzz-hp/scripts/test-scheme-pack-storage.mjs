@@ -78,13 +78,12 @@ function scheme(name, extra = {}) {
     name,
     customSkills: extra.customSkills ?? [],
     savedAt: extra.savedAt ?? 1,
-    teamSlots: [teamSlot('alice')],
+    teamSlots: [{...teamSlot('alice'), ...(extra.panelSources && {panelSources:extra.panelSources})}],
     activeSlot: 0,
     selectedBangbooId: 'none',
     bangbooRefine: 1,
     panelCalcMode: 'panel',
     panelState: extra.panelState ?? {},
-    ...(extra.slotPanels ? { slotPanels: extra.slotPanels } : {}),
     folder,
     order: extra.order ?? 0,
     preparation: extra.preparation ?? [],
@@ -110,7 +109,7 @@ const draft = (over = {}) => ({
 function pack(extra = {}) {
   const body = {
     type: 'zzz-hp-schemes',
-    version: 8,
+    version: 9,
     exportedAt: 1,
     dirs: extra.dirs ?? {},
     schemes: extra.schemes ?? {},
@@ -154,10 +153,10 @@ console.log('[1] 覆盖导入：整库替换、清空草稿与当前方案')
       's:/新/包方案': scheme('包方案', {
         folder: '/新',
         customSkills: [skill('in-skill')],
-        slotPanels: { alice: { active: 'imported',
+        panelSources: { active: 'imported',
           importedPanel: { atk: 2200, impact: null, energyRegen: 0, anomalyControl: null },
           affixDerivedPanel: { atk: 2300, impact: 141.6, energyRegen: null, anomalyControl: 0 },
-        } },
+        },
         preparation: [[{ id: 'p1', skillId: 'in-skill', skillSource: 'custom' }]],
       }),
     },
@@ -176,7 +175,7 @@ console.log('[1] 覆盖导入：整库替换、清空草稿与当前方案')
   const restored = makeStorage()
   const exported = await exportDamageCalcHistoryFromStorage({ storage })
   const merged = await importDamageCalcHistoryIntoStorage(exported, { mode: 'merge', storage: restored })
-  const panels = byPath(await restored.readFullSnapshot(), 's:/新/包方案')?.slotPanels?.alice
+  const panels = byPath(await restored.readFullSnapshot(), 's:/新/包方案')?.teamSlots[0]?.panelSources
   check('覆盖导入、导出、合并后保留未知、0 和小数', !merged.errors.length &&
     panels?.importedPanel?.impact === null && panels.importedPanel.energyRegen === 0 &&
     panels.importedPanel.anomalyControl === null && panels.affixDerivedPanel?.impact === 141.6 &&
@@ -220,8 +219,8 @@ console.log('[2c] 非空损坏包或缺少方案列表不得清空 IndexedDB')
   const files = [
     ['全部损坏的方案条目', pack({ schemes: { 's:/坏条目': null } })],
     ['全部损坏的旧格式条目', JSON.stringify([null])],
-    ['缺少方案列表', JSON.stringify({ type: 'zzz-hp-schemes', version: 8 })],
-    ['方案列表不是对象', JSON.stringify({ type: 'zzz-hp-schemes', version: 8, schemes: 5 })],
+    ['缺少方案列表', JSON.stringify({ type: 'zzz-hp-schemes', version: 9 })],
+    ['方案列表不是对象', JSON.stringify({ type: 'zzz-hp-schemes', version: 9, schemes: 5 })],
   ]
   for (const [name, file] of files) {
     const storage = makeStorage()
@@ -532,7 +531,7 @@ console.log('[7] 导出：选择范围含目录与依赖，导回同口径（整
   check('夹具按现行导入归一化落库', seeded.errors.length === 0, JSON.stringify(seeded.errors))
 
   const full = JSON.parse(await exportDamageCalcHistoryFromStorage({ storage: source }))
-  check('导出类型与版本', full.type === 'zzz-hp-schemes' && full.version === 8)
+  check('导出类型与版本', full.type === 'zzz-hp-schemes' && full.version === 9)
   check('导出含全部方案', Object.keys(full.schemes).sort().join(',') === 's:/乙/乙方案,s:/甲/甲方案')
   check('导出仅在对应正文含招式', full.schemes['s:/甲/甲方案'].customSkills.length === 1 && full.schemes['s:/乙/乙方案'].customSkills.length === 0)
   check('导出当前方案', full.currentId === 's:/乙/乙方案')
@@ -584,7 +583,7 @@ console.log('[7] 导出：选择范围含目录与依赖，导回同口径（整
 
 for (const agentId of ['yixuan', 'ellen']) {
   const storage = makeStorage()
-  const preset = { version: 8,
+  const preset = { version: 9,
     id: 'old-preset', name: '旧版共用',
     payload: { ...scheme('旧版共用'), customSkills: [{ ...skill('old-public', { agentId }), damageType: 'direct' }], teamSlots: [teamSlot(agentId)], slots: [{
       flow: [{ id: 'r', ownerAgentId: agentId, skillId: 'old-public', skillSource: 'custom', count: 1 }],
@@ -601,7 +600,7 @@ for (const agentId of ['yixuan', 'ellen']) {
   const storage = makeStorage()
   const payload = scheme('无内部编号')
   delete payload.id
-  const preset = { version: 8, id: 'server-only', name: payload.name, folder: '/公开', payload }
+  const preset = { version: 9, id: 'server-only', name: payload.name, folder: '/公开', payload }
   const first = await useSharedSchemeIntoStorage(preset, { storage })
   const next = await useSharedSchemeIntoStorage(preset, { storage })
   const snap = await storage.readFullSnapshot()
@@ -617,7 +616,7 @@ console.log('[8] 共用方案：标记与选中随正文同次提交，重复使
 {
   const storage = makeStorage()
   await seed(storage, { schemes: { 's:/本机': scheme('本机') } })
-  const preset = { version: 8,
+  const preset = { version: 9,
     id: 'preset-1',
     name: '共享方案',
     folder: '/共享',
@@ -679,7 +678,7 @@ console.log('[9] 同名预设：由本份完整内容匹配决定选中项')
     draft: draft({ loadedSchemeId: legacyId }),
   })
   const localId = byPath(await storage.readFullSnapshot(), legacyId).id
-  const preset = { version: 8,
+  const preset = { version: 9,
     id: 'preset-same-name',
     name: '本机同名',
     folder: '',
@@ -776,7 +775,7 @@ for (const pending of [false, true]) {
     check('非布尔待补不能在导入后意外生效', invalid.errors.length && isDeepStrictEqual(before, await conflict.readFullSnapshot()))
     conflict.close()
     const shared = makeStorage()
-    const use = await useSharedSchemeIntoStorage({ version: 8, id: 'shared-mixed', name: entry.name,
+    const use = await useSharedSchemeIntoStorage({ version: 9, id: 'shared-mixed', name: entry.name,
       folder: '', payload: entry, dependencies: {} }, { storage: shared })
     const used = await shared.readFullSnapshot()
     check('共用方案与文件合并一致', use.loadedId && isDeepStrictEqual(targets(used.store.schemes[use.loadedId]), targets(stored)))

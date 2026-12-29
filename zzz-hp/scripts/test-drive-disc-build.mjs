@@ -167,26 +167,27 @@ const entry = {
   customSkills: [], id: '/disc',
   name: 'disc',
   savedAt: 1,
-  teamSlots: [{ agentId: 'owner', ...selection, discBuild }],
   activeSlot: 0,
   panelState: {},
   slots: [{ flow: [] }],
-  slotPanels: {
-    owner: {
+  teamSlots: [{ agentId: 'owner', ...selection, discBuild,
+    panelSources: {
       active: 'affixDerived',
       affixDerivedPanel: calc(pieces),
       affixCounts: createEmptyAffixCounts(),
       affixDriveDiscMainStats: discInputs(pieces),
     },
-  },
+  }],
 }
+const { schemeStructureIssue } = await import('@shared/schemeValidation.js')
+assert.equal(schemeStructureIssue(entry), '')
 assert.equal(isUsableScheme(entry), true)
 const bad = structuredClone(entry)
 bad.teamSlots[0].discBuild.pieces[0].level = 30
 assert.equal(isUsableScheme(bad), false)
 const pack = JSON.stringify({
   type: 'zzz-hp-schemes',
-  version: 8,
+  version: 9,
   exportedAt: 1,
   dirs: {},
   schemes: { 's:/disc': { ...entry, customSkills: [] } },
@@ -203,7 +204,7 @@ const saved = JSON.parse(await exportDamageCalcHistoryFromStorage({ storage: res
   's:/disc'
 ]
 assert.deepEqual(saved.teamSlots[0].discBuild, discBuild)
-assert.deepEqual(saved.slotPanels.owner.affixDriveDiscMainStats, discInputs(pieces))
+assert.deepEqual(saved.teamSlots[0].panelSources.affixDriveDiscMainStats, discInputs(pieces))
 await storage.saveWorkingDraftV4({
   expectedDraftRevision: (await storage.readWorkingDraft()).revision,
   draft: entry,
@@ -213,7 +214,6 @@ assert.deepEqual((await storage.readWorkingDraft()).draft.teamSlots[0].discBuild
 const mixed = JSON.parse(pack)
 mixed.schemes['s:/broken'] = { ...bad, id: '/broken', name: 'broken' }
 const old = { ...entry, name: 'old', id: '/old', teamSlots: [{ agentId: 'owner' }] }
-delete old.slotPanels
 mixed.schemes['s:/old'] = old
 const target = store()
 const result = await importDamageCalcHistoryIntoStorage(JSON.stringify(mixed), {

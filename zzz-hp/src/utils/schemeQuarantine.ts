@@ -57,13 +57,14 @@ export function makeQuarantineRecord(input: {
   skillGroups?: unknown
 }): SchemeQuarantineRecord {
   const entry = input.entry ?? input.raw
+  const detail = input.detail || (input.reason === 'invalid-record' && schemeStructureIssue(entry))
   return {
     id: input.id,
     sourceKey: input.sourceKey,
     source: input.source,
     name: (isSchemeRecord(entry) && typeof entry.name === 'string' && entry.name.trim()) || input.sourceKey,
     reason: input.reason,
-    ...(input.detail && { detail: input.detail }),
+    ...(detail && { detail }),
     raw: input.raw,
     dependencies: collectRecoveryDependencies(input, entry),
   }

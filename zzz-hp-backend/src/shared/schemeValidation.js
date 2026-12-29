@@ -6,12 +6,12 @@ import { validSlotDiscs, uniqueEquippedDiscs } from './driveDiscRules.js'
 
 export const isSchemeRecord = value => value != null && typeof value === 'object' && !Array.isArray(value)
 
-export const SCHEME_PACK_VERSION = 8
+export const SCHEME_PACK_VERSION = 9
 export const INCOMPATIBLE_SCHEME = '不兼容，请按新版规范自行重建'
 
 export function schemeVersionIssue(version, source = '方案文件') {
   if (version === SCHEME_PACK_VERSION) return ''
-  if (version === 7) return source + '（版本 7）请从方案库「更多」升级副本，原件保留。'
+  if (version === 7 || version === 8) return source + '（版本 ' + version + '）请从方案库「更多」升级副本，原件保留。'
   if (version === 6) return `${source}（版本 6）与新版不兼容。请从方案库「更多」转换 v6 文件副本，原件保留在原位置。`
   const label = version == null ? '未标版本' : '版本 ' + String(version)
   return `${source}（${label}）${INCOMPATIBLE_SCHEME}。原件保留在原位置。`
@@ -159,7 +159,7 @@ export function selectionStructureIssue(value) {
 }
 
 /** 工作区有三个槽位。空数组和短队伍合法，损坏的容器及槽位不能被补成空队。 */
-export function teamSlotStructureIssue({ teamSlots: slots, activeSlot }) {
+function legacyTeamIssue({ teamSlots: slots, activeSlot }) {
   if (activeSlot !== undefined && (!Number.isInteger(activeSlot) || activeSlot < 0 || activeSlot > 2)) return '查看槽位无效'
   if (!Array.isArray(slots) || slots.length > 3 || invalidObjects(Array.from(slots))) return '队伍槽位格式无效'
   if (slots.some(slot => slot.agentId != null && typeof slot.agentId !== 'string')) return '队伍槽位的角色编号格式无效'
@@ -167,22 +167,34 @@ export function teamSlotStructureIssue({ teamSlots: slots, activeSlot }) {
   return ''
 }
 
-export function configuredTeamIssue(entry) {
-  return teamSlotStructureIssue(entry) || slotConfigurationIssue(entry)
+export function teamSlotStructureIssue(entry) {
+  return legacyTeamIssue(entry) || slotConfigurationIssue(entry)
 }
 
 /** 正式写入和外部方案共用正文校验。本机编号及目录由事务分配。 */
-export function schemeContentIssue(value) {
+function contentIssue(value, checkTeam) {
   if (!isSchemeRecord(value)) return '方案记录不是对象'
   const retired = retiredExecutionField(value)
   if (retired) return '含旧字段 ' + retired + '，' + INCOMPATIBLE_SCHEME
-  return selectionStructureIssue(value) || teamSlotStructureIssue(value) ||
+  return selectionStructureIssue(value) || checkTeam(value) ||
     (value.panelState === undefined ? '面板配置格式无效' : '')
 }
 
-/** 方案外层只在这里定义。多流程按套隔离，单流程允许省略空数组。 */
+export function schemeContentIssue(value) {
+  return contentIssue(value, teamSlotStructureIssue)
+}
+
+export function legacySchemeStructureIssue(value) {
+  return structureIssue(value, legacyTeamIssue)
+}
+
 export function schemeStructureIssue(value) {
-  const issue = schemeContentIssue(value)
+  return structureIssue(value, teamSlotStructureIssue)
+}
+
+/** 方案外层只在这里定义。多流程按套隔离，单流程允许省略空数组。 */
+function structureIssue(value, checkTeam) {
+  const issue = contentIssue(value, checkTeam)
   if (issue) return issue
   if (typeof value.id !== 'string' || typeof value.name !== 'string') return '方案编号或名称格式无效'
   if (!Number.isFinite(value.savedAt)) return '方案保存时间无效'

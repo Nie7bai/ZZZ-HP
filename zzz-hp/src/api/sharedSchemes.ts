@@ -155,6 +155,7 @@ interface SharedUpgradePreview {
 }
 
 export interface SharedSchemeOriginals {
+  sourceVersion: 7 | 8
   reason: string
   revision: string
   tables: Record<string, unknown[]>
@@ -162,15 +163,15 @@ export interface SharedSchemeOriginals {
   preview: SharedUpgradePreview
 }
 
-export async function fetchOriginalSharedSchemes() {
+export async function fetchOriginalSharedSchemes(version?: 7 | 8) {
   return requestJson<SharedSchemeOriginals>(
-    `/api/shared-schemes/v${SCHEME_PACK_VERSION}/admin/originals`, {}, { admin: true })
+    `/api/shared-schemes/v${SCHEME_PACK_VERSION}/admin/originals` + (version ? `?version=${version}` : ''), {}, { admin: true })
 }
 
-export function upgradeV7SharedSchemes(revision: string) {
+export function upgradeSharedSchemes(revision: string, sourceVersion: 7 | 8) {
   return requestJson<SharedUpgradePreview>(
-    `/api/shared-schemes/v${SCHEME_PACK_VERSION}/admin/upgrade-v7`,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision }) },
+    `/api/shared-schemes/v${SCHEME_PACK_VERSION}/admin/upgrade`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, sourceVersion }) },
     { admin: true },
   )
 }

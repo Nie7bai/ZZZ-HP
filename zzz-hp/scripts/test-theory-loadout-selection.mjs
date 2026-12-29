@@ -194,13 +194,13 @@ await test('手动关闭时仍能通过攻击上限，应用和另存后重新�
       staggerPhase: 'stagger', critMode: 'expected' })) }]
   const archive = normalizeSingleFlow(slots.map(({ flow }) => ({ flow })))
   const storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'loadout' })
-  const live = { teamSlots: structuredClone(input.teamSlots), slotPanels: {value:{}}, multiSlotBuffSelection: structuredClone(selection) }
+  const live = { teamSlots: structuredClone(input.teamSlots), multiSlotBuffSelection: structuredClone(selection) }
   const ui = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), [
-    'prepareTheory', 'captureSchemeEntry', 'cloneTeamSlots', 'captureSchemeSlotPanels', 'cloneDraftAsPlainJson',
+    'prepareTheory', 'captureSchemeEntry', 'cloneTeamSlots', 'cloneDraftAsPlainJson',
     'refreshCatalogSnapshot',
   ], {
     calculatorBuffStore: {customSkills:[fixture.skill]}, reviewGainTargets: panel => panel,
-    ...live, flowArchive: ref(archive), flowPreparation: ref(slots.map(slot => slot.prepared)), normalizeFlowVariantArchive,
+    ...live, workspaceGeneration:ref(1), flowArchive: ref(archive), flowPreparation: ref(slots.map(slot => slot.prepared)), normalizeFlowVariantArchive,
     agents: ref(fixture.agents), activeAgent: ref(fixture.agents[0]), activeSlot: ref(0), activeHistoryId: ref(''),
     schemeList: ref([]), skillFlowPanelSource: ref('config'), panelCalcMode: ref('optimal'),
     selectedBangbooId: ref('none'), bangbooRefine: ref(1), staggerPhase: ref('stagger'),
@@ -213,6 +213,14 @@ await test('手动关闭时仍能通过攻击上限，应用和另存后重新�
     nextTick, resetSchemeExcludedPanelFields, resolveActivePanel, theoryModeNames, buildTheoryEquipment,
   })
   const plan = ui.prepareTheory({ ...found, mode: 'rebuild', index: 0, agentId: 'owner', after: found.panels.after })
+  // 同槽换走又换回，角色编号相同，但新配装不能被旧的试算或另存覆盖。
+  live.teamSlots[0].agentId = 'other'
+  assert.throws(plan.apply,/重新求解/)
+  live.teamSlots[0].agentId = 'owner'
+  live.teamSlots[0].rank++
+  await assert.rejects(plan.saveAs('过期结果'),/重新求解/)
+  assert.throws(plan.apply,/重新求解/)
+  live.teamSlots[0].rank--
   await plan.saveAs('重建配装')
   assert.deepEqual(live.teamSlots, before)
   assert.deepEqual(live.multiSlotBuffSelection, selection)
@@ -225,7 +233,7 @@ await test('手动关闭时仍能通过攻击上限，应用和另存后重新�
   assert.deepEqual(saved.multiSlotBuffSelection, selection)
   for (const scheme of [{...live, slots}, saved]) {
     const { teamSlots, multiSlotBuffSelection } = scheme
-    const sources = teamSlots[0].panelSources ?? scheme.slotPanels.owner
+    const sources = teamSlots[0].panelSources
     assert.equal(teamSlots[0].fourPieceDriveDiscId, hormone.fourPieceDriveDiscId)
     assert.equal(multiSlotBuffSelection.bySlot[0].enabledIds[attackEffect(hormone).id], false)
     const { hits } = resolveFlow({ slots: activeSchemeSlots(scheme), teamSlots,

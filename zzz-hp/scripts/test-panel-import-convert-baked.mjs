@@ -116,10 +116,9 @@ check('按属性汇总', near(baked.critRate, 52.5) && Object.keys(baked).length
   const amount = levels => collectImportedConvertBaked(ctx, 0, gamePanel(), { skillTalentLevels: levels })[0].amount
   check('手填等级按 7 级折算', near(amount({ special: 7 }), 24))
   check('缺省等级按三影上限 14 级折算', near(amount(), 34.5))
-  const restored = backfillImportedConvertBaked({
-    ...ctx, slotPanels: { sunbringer: { ...createAgentPanelSources(), importedPanel: gamePanel(), active: 'imported' } },
-  })
-  check('方案补录折算使用相同等级', near(restored.sunbringer.importedConvertBaked?.critRate, 34.5))
+  ctx.teamSlots[0].panelSources = { ...createAgentPanelSources(), importedPanel: gamePanel(), active: 'imported' }
+  const restored = backfillImportedConvertBaked(ctx, 0)
+  check('方案补录折算使用相同等级', near(restored.importedConvertBaked?.critRate, 34.5))
 }
 
 // ===================== 2. 取面板时扣减 =====================
@@ -269,31 +268,20 @@ check('写入时记录折算', near(written.importedConvertBaked?.critRate, 52.5
 const rewritten = writePanelSource(written, 'imported', gamePanel({ critRate: 90 }), { importedAt: 2 })
 check('重导时清掉旧折算', rewritten.importedConvertBaked === undefined)
 
-const legacy = {
-  sunbringer: { ...createAgentPanelSources(), importedPanel: gamePanel(), active: 'imported' },
-}
-const backfilled = backfillImportedConvertBaked({
-  slotPanels: legacy,
-  teamSlots: TEAM_SLOTS,
-  agents: [SUNBRINGER],
-  wengines: [],
-  driveDiscs: [],
-})
-check('老数据补算折算', near(backfilled.sunbringer.importedConvertBaked?.critRate, 52.5))
+const legacy = { ...createAgentPanelSources(), importedPanel: gamePanel(), active: 'imported' }
+const backfill = panelSources => backfillImportedConvertBaked({
+  teamSlots: [{ ...TEAM_SLOTS[0], panelSources }], agents: [SUNBRINGER], wengines: [], driveDiscs: [],
+}, 0)
+const backfilled = backfill(legacy)
+check('老数据补算折算', near(backfilled.importedConvertBaked?.critRate, 52.5))
 check('老数据取面板照样回到导入数字', near(
-  finalCritRate(resolveActivePanel(backfilled.sunbringer)),
+  finalCritRate(resolveActivePanel(backfilled)),
   bakedFinal,
   1e-4,
 ))
 
-const alreadyDone = backfillImportedConvertBaked({
-  slotPanels: { sunbringer: { ...legacy.sunbringer, importedConvertBaked: {} } },
-  teamSlots: TEAM_SLOTS,
-  agents: [SUNBRINGER],
-  wengines: [],
-  driveDiscs: [],
-})
-check('已有记录不再重算', Object.keys(alreadyDone.sunbringer.importedConvertBaked ?? {}).length === 0)
+const alreadyDone = backfill({ ...legacy, importedConvertBaked: {} })
+check('已有记录不再重算', Object.keys(alreadyDone.importedConvertBaked ?? {}).length === 0)
 
 // ===================== 6. 其他角色不被误扣 =====================
 const others = data.agents

@@ -27,7 +27,7 @@ const payload = {
   customSkills: [{ id: 'custom-a', name: '自建招式' }],
 }
 
-const pack = buildSharedSchemePack({ version: 8,
+const pack = buildSharedSchemePack({ version: 9,
   id: 'schv1-abc',
   name: '方案A',
   folder: '/测试',
@@ -36,7 +36,7 @@ const pack = buildSharedSchemePack({ version: 8,
 })
 
 check('type 为 zzz-hp-schemes', pack.type === 'zzz-hp-schemes')
-check('version 为当前方案库版本', pack.version === 8, String(pack.version))
+check('version 为当前方案库版本', pack.version === 9, String(pack.version))
 check('只含一条方案', Object.keys(pack.schemes).length === 1)
 check('方案 key 沿用 payload.id', Object.keys(pack.schemes)[0] === '/测试/方案A')
 check(
@@ -50,7 +50,7 @@ check(
     'dirs,exportedAt,schemes,type,version',
 )
 
-const rootPack = buildSharedSchemePack({ version: 8,
+const rootPack = buildSharedSchemePack({ version: 9,
   id: 'x',
   name: '根方案',
   folder: '',
@@ -60,13 +60,13 @@ check('根目录 key 为 /名称', Object.keys(rootPack.schemes)[0] === '/根方
 
 for (const dependencies of [{ customSkills: [] }, { skillGroups: [] }, null, []]) {
   let rejected = false
-  try { buildSharedSchemePack({ version: 8, id: 'x', payload, dependencies }) } catch { rejected = true }
+  try { buildSharedSchemePack({ version: 9, id: 'x', payload, dependencies }) } catch { rejected = true }
   check('拒绝非空或损坏的依赖容器', rejected)
 }
 
 let threw = false
 try {
-  buildSharedSchemePack({ version: 8, id: 'x', name: '空', folder: '', payload: undefined })
+  buildSharedSchemePack({ version: 9, id: 'x', name: '空', folder: '', payload: undefined })
 } catch {
   threw = true
 }

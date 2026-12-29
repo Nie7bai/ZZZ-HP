@@ -22,7 +22,7 @@ function scheme(name, id, marker = name) {
 }
 function pack(schemes, currentId = null) {
   return JSON.stringify({
-    type: 'zzz-hp-schemes', version: 8, exportedAt: 1, dirs: {},
+    type: 'zzz-hp-schemes', version: 9, exportedAt: 1, dirs: {},
     schemes, currentId,
   })
 }
@@ -40,7 +40,7 @@ merged = await importDamageCalcHistoryIntoStorage(input, { storage, mode: 'merge
 assert.equal(merged.added, 0)
 assert.equal((await storage.readCatalogSnapshot()).schemeList.length, 2)
 
-const preset = { version: 8,
+const preset = { version: 9,
   id: 'preset-id', name: '本机原件', folder: '',
   payload: scheme('本机原件', seedId, 'different-content'),
 }

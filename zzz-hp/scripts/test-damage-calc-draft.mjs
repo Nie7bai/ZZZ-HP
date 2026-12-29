@@ -80,7 +80,7 @@ console.log('[0] 新版拒收旧转模指定值，保留开关、层数、额外
   const selection = { enabledIds: { e: false }, stacksByEffectId: { s: 3 } }
   const override = { disabledEffectIds: ['d'], stacksByEffectId: { s: 0 } }
   const original = draftBase({
-    slotPanels: { a: { active: 'imported', importedPanel: { atk: 1234 } } },
+    teamSlots: [{ agentId:'a', panelSources:{active:'imported', importedPanel:{ atk: 1234 }} }],
     multiSlotBuffSelection: { team: selection, bySlot: { 0: selection } },
     preparation: [[{ id: 'p', skillId: 'fixture-skill', skillSource: 'preset' }]], slots: [{ flow: [{ id: 'f', count: 1, skillId: 'fixture-skill', skillSource: 'preset',
       buffOverrides: override, editorGroupId: 'g' }, { id: 'g', count: 1, skillId: 'fixture-skill', skillSource: 'preset',
@@ -98,7 +98,7 @@ console.log('[0] 新版拒收旧转模指定值，保留开关、层数、额外
     r.buffOverrides.stacksByEffectId.s === 0 && r.buffOverrides.disabledEffectIds[0] === 'd'))
   const multi = restored.multiSlotBuffSelection
   check('保留全局及槽位启停、层数和实际面板', [multi.team, multi.bySlot[0]].every(s =>
-    s.enabledIds.e === false && s.stacksByEffectId.s === 3) && restored.slotPanels.a.importedPanel.atk === 1234)
+    s.enabledIds.e === false && s.stacksByEffectId.s === 3) && restored.teamSlots[0].panelSources.importedPanel.atk === 1234)
   const conversion = restored.panelState.extraGains[0].effects[0].convert
   check('额外效果维持局内并保留门槛', conversion.panelSource === 'final' && conversion.initialBase === 170)
   await saveDraft(restored)
@@ -165,7 +165,7 @@ const page = readFileSync(
 )
 check(
   '草稿捕获不再把 panelState 写成 null（取不到快照时不带该键）',
-  /\.\.\.\(panelState\s*\n\s*\? \{\s*\n\s*panelState: \{/.test(page) &&
+  /\.\.\.\(panelState\s*\?\s*\{\s*panelState\s*\}\s*:\s*\{\}\)/.test(page) &&
     page.includes('return cloneDraftAsPlainJson(raw)'),
 )
 check('草稿捕获不再无条件写 panelState: withTalent', !page.includes('panelState: withTalent,'))
@@ -530,14 +530,13 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
   const flowPreparation = { value: [[{ id: 'prep', skillId: 'skill', skillSource: 'preset' }]] }
   const { captureWorkingDraft } = bindVueFunctions(
     new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
-    ['captureWorkingDraft', 'captureWorkspacePanel', 'cloneDraftAsPlainJson', 'cloneTeamSlots', 'captureSchemeSlotPanels'],
+    ['captureWorkingDraft', 'captureWorkspacePanel', 'cloneDraftAsPlainJson', 'cloneTeamSlots'],
     {
       panelCalcSectionRef: { value: { getExternalPanelSnapshot: () => ({ ...panel.externalPanel }) } },
       enemyInput: { value: panel.enemyInput }, extraGains: { value: panel.extraGains },
       serializeExtraGains: (await import('../src/utils/extraBuffCalc.ts')).serializeExtraGains,
       calculatorBuffStore: { customSkills: [] },
       reviewGainTargets: panel => panel,
-      skillTalentLevelsByAgent: {value:reactive({})},
       activeHistoryId: { value: '' },
       editorBasis: null,
       activeSlot: { value: 0 },
@@ -556,7 +555,6 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
       teamSlots: reactive([
         { agentId: 'a', rank: 0, wengineId: 'w', wengineRefine: 1, twoPieceDriveDiscId: 'none', fourPieceDriveDiscId: 'none' },
       ]),
-      slotPanels: {value:reactive({})},
       resetSchemeExcludedPanelFields,
     },
   )

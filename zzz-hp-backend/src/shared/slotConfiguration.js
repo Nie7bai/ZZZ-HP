@@ -25,8 +25,8 @@ function panelSourcesIssue(sources) {
   for (const key of ['importedPanel', 'affixDerivedPanel']) {
     const panel = sources[key]
     if (panel === undefined) continue
-    if (!record(panel) || !Object.keys(panel).length ||
-        Object.entries(panel).some(([stat, value]) => !Number.isFinite(value) && !(value === null && nullableStats.has(stat)))) {
+    if (!record(panel) || !Object.values(panel).some(Number.isFinite) ||
+        Object.entries(panel).some(([stat, value]) => value !== undefined && !Number.isFinite(value) && !(value === null && nullableStats.has(stat)))) {
       return '局外面板数值无效'
     }
   }

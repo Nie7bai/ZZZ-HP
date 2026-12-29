@@ -75,22 +75,10 @@ export interface DamageCalcTeamSlotSnapshot {
   discBuild?: import('@/utils/driveDiscBuild').DiscBuild
   twoPieceDriveDiscId: string
   fourPieceDriveDiscId: string
-  /** @deprecated 已迁入 `slotPanels[agentId].affixDriveDiscMainStats`（v4 迁移时清除） */
-  affixDriveDiscMainStats?: AffixDriveDiscMainStats
-  /** @deprecated 已迁入 `slotPanels[agentId].affixCounts`（v4 迁移时清除） */
-  affixCounts?: AffixCounts
 }
 
 export interface DamageCalcPanelSnapshot {
   externalPanel: PanelStats
-  /**
-   * 每人一份五大类技能等级，缺省按影画上限取值（见 skillTalentLevels）。
-   * 用于按技能等级成长的招式倍率和读取技能等级的增益。
-   */
-  skillTalentLevelsByAgent?: Record<
-    string,
-    import('@/utils/skillTalentLevels').SkillTalentLevels
-  >
   /**
    * @deprecated 旧格式的扁平额外 Buff 属性（扁平增益模型时代）。**当前没有任何读取点**：
    * 归一化只在 `PanelCalcSection.loadSnapshot` 对 `extraGains` 做，这里的数据会被**静默忽略**
@@ -207,10 +195,6 @@ export interface DamageCalcWorkingDraft extends SchemeFlowStorage {
    * 卸载时允许省略，只能沿用同一份草稿的面板。恢复要求完整快照。
    */
   panelState?: DamageCalcSchemePanelSnapshot | null
-  /** @deprecated v4 起改用 `slotPanels`（迁移时读取，写完即清） */
-  anomalySlotPanels?: Record<string, PanelStats>
-  /** 每个角色的两份局外面板（面板导入 / 词条导入）与当前激活那份 */
-  slotPanels?: Record<string, AgentPanelSources>
   staggerPhase?: StaggerPhase
   multiSlotBuffSelection?: MultiSlotBuffSelection
   /** 危局/防卫/临界场地 Buff 筛选（跟草稿走，避免返回页面后重置并反写怪物） */
@@ -250,8 +234,6 @@ export function draftFromScheme(entry: DamageCalcHistoryEntry, revision?: number
     bangbooRefine: entry.bangbooRefine,
     panelCalcMode: entry.panelCalcMode,
     panelState: entry.panelState,
-    slotPanels: entry.slotPanels,
-    anomalySlotPanels: entry.anomalySlotPanels,
     preparation: entry.preparation,
     ...(entry.flowVariants !== undefined ? { flowVariants: entry.flowVariants } : { slots: entry.slots ?? [] }),
     staggerPhase: entry.staggerPhase,
@@ -273,10 +255,6 @@ export interface DamageCalcHistoryEntry extends SchemeFlowStorage {
   bangbooRefine: number
   panelCalcMode: PanelCalcMode
   panelState: DamageCalcSchemePanelSnapshot
-  /** @deprecated v4 起改用 `slotPanels`（迁移时读取，写完即清） */
-  anomalySlotPanels?: Record<string, PanelStats>
-  /** 每个角色的两份局外面板（面板导入 / 词条导入）与当前激活那份 */
-  slotPanels?: Record<string, AgentPanelSources>
   /** @deprecated 3.1.6.4 未上线遗留；v3 迁移时清除 */
   directEvents?: DamageEvent[]
   /** @deprecated 3.1.6.4 未上线遗留；v3 迁移时清除 */

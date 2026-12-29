@@ -1,6 +1,6 @@
 import {
   deleteSharedScheme,
-  importSharedSchemes, upgradeV7SharedSchemes,
+  importSharedSchemes, upgradeSharedSchemes,
   listAdminSharedSchemes, readOriginalSharedSchemes,
   readSharedSchemeRecovery,
   listSharedSchemes,
@@ -27,9 +27,11 @@ export async function getAdminSharedSchemes(_req, res) {
   }
 }
 
-export async function getOriginalSharedSchemes(_req, res) {
+export async function getOriginalSharedSchemes(req, res) {
   res.set('Cache-Control', 'no-store')
-  try { return success(res, await readOriginalSharedSchemes()) }
+  const version = req.query?.version
+  if (version !== undefined && !['7', '8'].includes(version)) return fail(res, '升级来源版本无效', 400)
+  try { return success(res, await readOriginalSharedSchemes(version === undefined ? undefined : Number(version))) }
   catch (err) { return failInternal(res, err, '无法取回旧共用方案，请保留原库') }
 }
 
@@ -44,9 +46,9 @@ export async function getSharedSchemeRecovery(req, res) {
   }
 }
 
-export async function upgradeV7SharedSchemesHandler(req, res) {
+export async function upgradeSharedSchemesHandler(req, res) {
   try {
-    return success(res, await upgradeV7SharedSchemes(req.body?.revision))
+    return success(res, await upgradeSharedSchemes(req.body?.revision, req.body?.sourceVersion))
   } catch (err) {
     if (err?.code === 'INVALID_SHARED_SCHEME') return fail(res, err.message, 400)
     return failInternal(res, err, '升级共用方案失败，原库保留')

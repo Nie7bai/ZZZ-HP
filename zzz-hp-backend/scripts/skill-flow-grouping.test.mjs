@@ -15,7 +15,7 @@ const a = variant('a', 's', { editorGroupId: '7' })
 const b = { id: 'b', name: '旧套', kind: 'isolated', reason: 'old', rawJson: JSON.stringify(variant('b', 'old')) }
 const c = variant('c', 's', { editorGroupId: '7' })
 const entry = { customSkills: [skill], id: 'source', preparation: [prepared], name: '示例', teamSlots: [{agentId:'owner'}], savedAt: 1, panelState: {}, flowVariants: { activeId: 'a', variants: [a, b, c] } }
-const pack = { type: 'zzz-hp-schemes', version: 8, schemes: { source: entry } }
+const pack = { type: 'zzz-hp-schemes', version: 9, schemes: { source: entry } }
 
 test('共用发布不能把同编号的预设和自建准备项合成一个定义', () => {
   const payload = { ...entry, flowVariants: { activeId: 'a', variants: [

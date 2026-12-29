@@ -499,7 +499,7 @@ await check('P2B 现行字段、克隆版本与显式决算 0 经导入导出往
     intrinsicMultipliers: { settlementDmgMult: 0 },
   }
   const result = (await io.load(JSON.stringify({
-    type: 'zzz-hp-schemes', version:8, schemes: { 's:/A': { id:'s:/A',name:'A',savedAt:1,teamSlots:[],panelState:{}, slots:[],
+    type: 'zzz-hp-schemes', version:9, schemes: { 's:/A': { id:'s:/A',name:'A',savedAt:1,teamSlots:[],panelState:{}, slots:[],
       customSkills: [{...incoming, source:'custom'}] } },
   }), 'merge'))
   assert.deepEqual(result.errors, [])
@@ -571,7 +571,7 @@ await check('P2B 方案独立保留同 ID 引用与各自修正', async () => {
     slots: [{ flow: [{ id: `${name}-line`, skillId: skillId, skillSource: 'custom', count: 1 }] }],
   })
   const result = (await io.load(JSON.stringify({
-    type: 'zzz-hp-schemes', version:8,
+    type: 'zzz-hp-schemes', version:9,
     schemes: Object.fromEntries(['同定义','异定义'].map((name,i) => ['s:/'+name, {
       ...scheme(name,'p2b-shared'),customSkills:[currentSkill({source:'custom',multiplierCorrectionPercent:i ? 25 : 100})],
     }])),

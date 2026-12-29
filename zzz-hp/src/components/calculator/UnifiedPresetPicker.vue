@@ -71,7 +71,7 @@ import {
   isDefaultSkillTalentLevels,
   type SkillTalentLevels,
 } from '@/utils/skillTalentLevels'
-import { configuredTeamIssue } from '@shared/schemeValidation.js'
+import { teamSlotStructureIssue } from '@shared/schemeValidation.js'
 import { duplicateAgentIssue } from '@shared/slotConfiguration.js'
 import { resolvePresetPickerAutoFilters } from '@/utils/presetPickerAutoFilter'
 import BuffEffectPickerModal from '@/components/calculator/BuffEffectPickerModal.vue'
@@ -338,7 +338,7 @@ function resetDraftPanelFromSlot() {
   const sources = slot?.panelSources
   // 未记录的档数保持空缺，只有新配置默认零档。
   for (const field of AFFIX_COUNT_FIELDS) Reflect.deleteProperty(draftAffixCounts, field.key)
-  Object.assign(draftAffixCounts, sources?.affixDerivedPanel ? {} : createEmptyAffixCounts(),
+  Object.assign(draftAffixCounts, sources?.affixDerivedPanel || sources?.affixCounts ? {} : createEmptyAffixCounts(),
     sources?.affixCounts && normalizeBlankAffixCounts(sources.affixCounts))
   Object.assign(
     draftAffixMains,
@@ -840,6 +840,7 @@ function confirm() {
   } else if (refreshAffix && sources) {
     // 仅重算依赖值，不改变导入时间。缺失输入时清除失效结果，保留录入项。
     sources = { ...sources, affixDerivedPanel: canBuild ? draftAffixPanel.value : undefined }
+    if (missing) sources.affixCounts = normalizedDraftCounts.value
     if (!canBuild && sources.active === 'affixDerived') {
       confirmError.value = '当前词条面板无法重算，请补齐档数或先切换到面板导入。'
       return
@@ -852,7 +853,7 @@ function confirm() {
   }
   slot.panelSources = sources
   const candidate = props.teamSlots.map((member, index) => index === openedSlot ? slot : member)
-  confirmError.value = configuredTeamIssue({ teamSlots: candidate })
+  confirmError.value = teamSlotStructureIssue({ teamSlots: candidate })
   if (confirmError.value) return
   emit('confirm', { ...JSON.parse(JSON.stringify(slot)), targetSlot: openedSlot })
   open.value = false

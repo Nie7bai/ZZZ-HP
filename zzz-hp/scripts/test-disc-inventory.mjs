@@ -47,17 +47,17 @@ assert.equal(occupiedBy([{ discBuild: equipped }, {}], 1, 'p'), 0)
 assert.equal(occupiedBy([{ discBuild: equipped }, {}], 0, 'p'), -1)
 const { isUsableScheme } = await import('../src/utils/schemeQuarantine.ts')
 const oldScheme = { id: 'old', name: '旧配置', savedAt: 1, slots: [], panelState: {}, teamSlots: [{}] }
-const slotWith = (discBuild) => ({
-  discBuild,
+const slotWith = (discBuild, agentId = 'a') => ({
+  agentId, discBuild,
   twoPieceDriveDiscId: 'none',
   fourPieceDriveDiscId: 'none',
 })
 assert.equal(isUsableScheme(oldScheme), true)
 const oldManual = slotWith({ ...build, pieces: [piece] })
-const mixed = { ...oldScheme, teamSlots: [slotWith(equipped), slotWith(equipDisc(build, other.piece))] }
+const mixed = { ...oldScheme, teamSlots: [slotWith(equipped), slotWith(equipDisc(build, other.piece),'b')] }
 assert.equal(isUsableScheme({ ...oldScheme, teamSlots: [oldManual] }), true)
 assert.equal(
-  isUsableScheme({ ...oldScheme, teamSlots: [slotWith(equipped), slotWith(equipped)] }),
+  isUsableScheme({ ...oldScheme, teamSlots: [slotWith(equipped), slotWith(equipped,'b')] }),
   false,
 )
 assert.equal(isUsableScheme(JSON.parse(JSON.stringify(mixed))), true)

@@ -87,14 +87,14 @@ test('会话核验接口首中间件必须是 requireAdmin', () => {
 })
 
 test('共用方案：读公开，写全部 requireAdmin', () => {
-  assertFirstHandler(sharedSchemeRoutes, 'get', '/v8/admin', requireAdmin)
-  assertFirstHandler(sharedSchemeRoutes, 'get', '/v8/admin/originals', requireAdmin)
-  assertFirstHandler(sharedSchemeRoutes, 'post', '/v8/admin/upgrade-v7', requireAdmin)
-  assertFirstHandler(sharedSchemeRoutes, 'post', '/v8/admin/import', requireAdmin)
-  assertFirstHandler(sharedSchemeRoutes, 'patch', '/v8/admin/:id', requireAdmin)
-  assertFirstHandler(sharedSchemeRoutes, 'delete', '/v8/admin/:id', requireAdmin)
+  assertFirstHandler(sharedSchemeRoutes, 'get', '/v9/admin', requireAdmin)
+  assertFirstHandler(sharedSchemeRoutes, 'get', '/v9/admin/originals', requireAdmin)
+  assertFirstHandler(sharedSchemeRoutes, 'post', '/v9/admin/upgrade', requireAdmin)
+  assertFirstHandler(sharedSchemeRoutes, 'post', '/v9/admin/import', requireAdmin)
+  assertFirstHandler(sharedSchemeRoutes, 'patch', '/v9/admin/:id', requireAdmin)
+  assertFirstHandler(sharedSchemeRoutes, 'delete', '/v9/admin/:id', requireAdmin)
   // 公开读不应挂 requireAdmin
-  const handlers = getRouteHandlers(sharedSchemeRoutes, 'get', '/v8/')
+  const handlers = getRouteHandlers(sharedSchemeRoutes, 'get', '/v9/')
   assert.notEqual(handlers[0], requireAdmin)
 })
 

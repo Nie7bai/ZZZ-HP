@@ -1,10 +1,10 @@
 import { convertV8SchemePack } from '../src/shared/schemeV8Conversion.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { configuredTeamIssue } from '../src/shared/schemeValidation.js'
+import { teamSlotStructureIssue } from '../src/shared/schemeValidation.js'
 
 test('角色编号在一支队中唯一，空位可以重复，显示真实位置', () => {
-  const check = (...ids) => configuredTeamIssue({ teamSlots: ids.map(agentId => ({ agentId })) })
+  const check = (...ids) => teamSlotStructureIssue({ teamSlots: ids.map(agentId => ({ agentId })) })
   assert.equal(check(), '')
   assert.equal(check('A', null, 'B'), '')
   assert.equal(check('', undefined, null), '')
@@ -19,18 +19,19 @@ const panels = () => ({
 })
 
 test('新格式拒绝混存、空槽配置、非法面板、越界技能，允许缺省与零', () => {
-  const check = slot => configuredTeamIssue({ teamSlots: [slot] })
+  const check = slot => teamSlotStructureIssue({ teamSlots: [slot] })
   const valid = { agentId: 'A', rank: 3, panelSources: panels(), skillTalentLevels: { basic: 3 } }
   assert.equal(check(valid), '')
+  assert.equal(check({ ...valid, panelSources:{active:'imported',importedPanel:{atk:0,directDmgMult:undefined}} }), '')
   for (const slot of [
     { ...valid, agentId: '' }, { ...valid, skillTalentLevels: { basic: 2 } },
     { ...valid, skillTalentLevels: { basic: 15 } }, { ...valid, affixCounts: {} },
-    ...[{ active: 'other' }, { importedPanel: { atk: '100' } }, { affixCounts: { critDmg: -1 } },
+    ...[{ active: 'other' }, { importedPanel: { atk: '100' } }, { importedPanel: { atk: NaN } }, { affixCounts: { critDmg: -1 } },
       { importedConvertBaked: { critRate: null } }, { affixDriveDiscMainStats: { slot6MainStat:'critRate' } }]
       .map(patch => ({ ...valid, panelSources: { ...panels(), ...patch } })),
   ]) assert.match(check(slot), /槽位 1/)
-  assert.ok(configuredTeamIssue({ teamSlots: [], slotPanels: {} }))
-  assert.ok(configuredTeamIssue({ teamSlots: [], panelState: { skillTalentLevelsByAgent: {} } }))
+  assert.ok(teamSlotStructureIssue({ teamSlots: [], slotPanels: {} }))
+  assert.ok(teamSlotStructureIssue({ teamSlots: [], panelState: { skillTalentLevelsByAgent: {} } }))
 })
 
 const v8 = name => ({

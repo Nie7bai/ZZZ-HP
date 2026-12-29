@@ -101,7 +101,7 @@ async function withUpgradeStatus(run: () => Promise<void>) {
   finally { packBusy.value = false }
 }
 
-function takeOriginal(version: 6 | 7, history = false) {
+function takeOriginal(version: 6 | 7 | 8, history = false) {
   return withUpgradeStatus(async () => {
     const data = history ? await readUpgradeHistory(version) : await originalForDownload(version)
     downloadArchiveJson(data, 'zzz-hp-v' + version + (history ? '-history' : '-originals'))
@@ -115,7 +115,7 @@ function upgradePresets() {
   return { presetSkills: store.presetSkills }
 }
 
-function upgradeBrowser(version: 6 | 7) {
+function upgradeBrowser(version: 6 | 7 | 8) {
   return withUpgradeStatus(async () => {
     const upgrade = await previewBrowserUpgrade({ version, ...upgradePresets(), chooseFlow: chooseV6Flow })
     downloadArchiveJson(upgrade.backup, 'zzz-hp-v' + version + '-originals')
@@ -1673,7 +1673,7 @@ defineExpose({
             <div class="scheme-toolbar-menu-panel">
               <button v-if="!manageMode" type="button" class="save-btn" :disabled="saving"
                 @click="toolbarMenu?.removeAttribute('open'); requestOriginalArchive()">取回旧版原件</button>
-              <template v-for="version in ([7,6] as const)" :key="version">
+              <template v-for="version in ([8,7,6] as const)" :key="version">
                 <button type="button" class="save-btn" :disabled="packBusy"
                   @click="toolbarMenu?.removeAttribute('open'); takeOriginal(version)">取回 v{{ version }} 原件</button>
                 <button type="button" class="save-btn" :disabled="packBusy"
@@ -1683,7 +1683,7 @@ defineExpose({
               </template>
               <input ref="oldFileInput" type="file" hidden accept=".json,application/json" @change="convertOldFile" />
               <button type="button" class="save-btn" :disabled="packBusy"
-                @click="toolbarMenu?.removeAttribute('open'); oldFileInput?.click()">转换 v7 / v6 文件副本</button>
+                @click="toolbarMenu?.removeAttribute('open'); oldFileInput?.click()">转换 v8 / v7 / v6 文件副本</button>
               <template v-if="arcadeManaging">
                 <button type="button" class="save-btn" :disabled="packBusy || !selectedItems.length" @click="toolbarMenu?.removeAttribute('open'); exportSelected()">导出所选</button>
                 <button type="button" class="save-btn batch-bdel" :disabled="!selectedItems.length" @click="toolbarMenu?.removeAttribute('open'); batchDelete()">删除所选</button>

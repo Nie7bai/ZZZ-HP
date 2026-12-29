@@ -72,7 +72,7 @@ function scheme(name, extra = {}) {
 function pack(extra = {}) {
   const body = {
     type: 'zzz-hp-schemes',
-    version: 8,
+    version: 9,
     exportedAt: 1,
     dirs: extra.dirs ?? {},
     schemes: extra.schemes ?? {},

@@ -206,12 +206,10 @@ export function restoreAffixDerivedConvertForDisplay(
 }
 
 export interface ImportedConvertBakedBackfillInput {
-  slotPanels: Record<string, AgentPanelSources>
   teamSlots: PanelCalcContext['teamSlots']
   agents: AgentBuffDoc[]
   wengines: WengineBuffDoc[]
   driveDiscs: DriveDiscBuffDoc[]
-  skillTalentLevelsByAgent?: Record<string, Partial<SkillTalentLevels> | null>
 }
 
 /**
@@ -223,33 +221,21 @@ export interface ImportedConvertBakedBackfillInput {
  */
 export function backfillImportedConvertBaked(
   input: ImportedConvertBakedBackfillInput,
-): Record<string, AgentPanelSources> {
-  const next: Record<string, AgentPanelSources> = { ...input.slotPanels }
-  for (const [agentId, sources] of Object.entries(next)) {
-    if (!sources?.importedPanel) continue
-    if (sources.importedConvertBaked !== undefined) continue
-    // 占位面板（4008/9873/48.2/186）不是用户数据，不参与折算
-    if (isPlaceholderExternalPanel(sources.importedPanel)) continue
-    const slotIndex = input.teamSlots.findIndex((slot) => slot.agentId === agentId)
-    if (slotIndex < 0) continue
-    if (!input.agents.some((agent) => agent.id === agentId)) continue
-    const entries = collectImportedConvertBaked(
-      {
-        teamSlots: input.teamSlots,
-        agents: input.agents,
-        wengines: input.wengines,
-        driveDiscs: input.driveDiscs,
-        bangboo: EMPTY_BANGBOO_DOC,
-        bangbooRefine: 1,
-        mainSlotIndex: slotIndex,
-      },
-      slotIndex,
-      sources.importedPanel,
-      { skillTalentLevels: input.skillTalentLevelsByAgent?.[agentId] ?? null },
-    )
-    next[agentId] = { ...sources, importedConvertBaked: sumImportedConvertBaked(entries) }
+  slotIndex: number,
+): AgentPanelSources | undefined {
+  const slot = input.teamSlots[slotIndex]
+  const sources = slot?.panelSources
+  if (!slot || !sources?.importedPanel || sources.importedConvertBaked !== undefined ||
+      isPlaceholderExternalPanel(sources.importedPanel) || !input.agents.some(agent => agent.id === slot.agentId)) {
+    return sources
   }
-  return next
+  const entries = collectImportedConvertBaked(
+    { ...input, bangboo: EMPTY_BANGBOO_DOC, bangbooRefine: 1, mainSlotIndex: slotIndex },
+    slotIndex,
+    sources.importedPanel,
+    { skillTalentLevels: slot.skillTalentLevels ?? null },
+  )
+  return { ...sources, importedConvertBaked: sumImportedConvertBaked(entries) }
 }
 
 /** 已录面板的折算归属于结果属性。仅重新录入的属性才采用这次装备下的折算。 */

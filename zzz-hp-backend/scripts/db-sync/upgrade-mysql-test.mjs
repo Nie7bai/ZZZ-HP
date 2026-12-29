@@ -105,7 +105,7 @@ test('公共伤害模式的事件持有者和触发者都阻止角色改 ID', t 
 async function seedSharedSchemes(db, schemes, dependencies) {
   await db.query('CREATE TABLE ?? (id VARCHAR(64) PRIMARY KEY, dependencies JSON, payload JSON, format_version INT)', [SHARED_SCHEME_TABLE])
   for (const [id, payload] of Object.entries(schemes)) {
-    await db.query('INSERT INTO ?? (id,dependencies,payload,format_version) VALUES (?,?,?,8)',
+    await db.query('INSERT INTO ?? (id,dependencies,payload,format_version) VALUES (?,?,?,9)',
       [SHARED_SCHEME_TABLE, id, JSON.stringify(dependencies), JSON.stringify(payload)])
   }
   return async () => (await db.query('SELECT payload,dependencies FROM ?? ORDER BY id',[SHARED_SCHEME_TABLE]))[0]
@@ -300,7 +300,10 @@ test('网页新建方案的毫秒排序值在合并、替换、预检和读取�
   const v7 = convertV6SchemePack(original)
   await assert.rejects(importSharedSchemes(v7), /版本 7/)
   const { convertV7SchemePack } = await import('../../src/shared/schemeV7Conversion.js')
-  const { pack } = convertV7SchemePack(v7, { presetSkills: [] })
+  const { pack: v8 } = convertV7SchemePack(v7, { presetSkills: [] })
+  await assert.rejects(importSharedSchemes(v8), /版本 8/)
+  const { convertV8SchemePack } = await import('../../src/shared/schemeV8Conversion.js')
+  const { pack } = convertV8SchemePack(v8)
   for (const mode of ['merge', 'replace']) {
     const result = await importSharedSchemes(pack, { mode })
     assert.equal(result.imported, 1)

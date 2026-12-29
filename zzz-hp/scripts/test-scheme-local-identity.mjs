@@ -91,7 +91,7 @@ await check('取用相同个人内容的预设必须独立复制', async () => {
   const payload = Object.values(data.schemes)[0]
   payload.customSkills.pop()
   await put(data, 'replace')
-  const result = await useSharedSchemeIntoStorage({version:8,id:'preset',name:'个人',folder:'',payload}, {storage})
+  const result = await useSharedSchemeIntoStorage({version:9,id:'preset',name:'个人',folder:'',payload}, {storage})
   assert.equal(result.added,1)
   assert.equal((await storage.readFullSnapshot()).schemeList.length,2)
 })

@@ -200,10 +200,9 @@ const { activeSchemeSlots } = await import('../src/utils/skillFlowVariants.ts')
 const { buildDamageCalcHistoryPack, importDamageCalcHistoryIntoStorage } = await import('../src/utils/damageCalcHistory.ts')
 const { optimizeDamageComparisonRow } = await import('../src/utils/damageComparisonOptimization.ts')
 const { createGameAffixLibraryEntries } = await import('../src/utils/gameAffixRules.ts')
-const { mountVueSetup, loadVueSetupImports, bindVueFunctions } = await import('./_vueSetupHarness.mjs')
+const { mountVueSetup, loadVueSetupImports } = await import('./_vueSetupHarness.mjs')
 const { nextTick } = await import('vue')
-const { restoreFifthElement } = await import('../src/utils/driveDiscBuild.ts')
-const { fillPanelStatsDefaults, normalizeAffixDriveDiscMainStats, resetSchemeExcludedPanelFields } = await import('../src/types/calculatorPanel.ts')
+const { restoreSlotConfiguration } = await import('../src/utils/restoreSlotConfiguration.ts')
 const { restoreAffixPanelPrecision } = await import('../src/utils/affixPanelCalc.ts')
 const { readFileSync } = await import('node:fs')
 const { join } = await import('node:path')
@@ -218,8 +217,8 @@ const append = input => optimizeDamageComparisonRow(input, 0, swap, { startFrom:
 async function restorePanel(panelSources, discs = [], original = originalSlot) {
   const slots = comparison.flows[0].slots
   const slot = { ...original, twoPieceDriveDiscId: discs[0]?.id ?? 'none' }
-  const entry = { id: 's:/A', name: 'A', folder: '', savedAt: 1, panelState: {}, teamSlots: [slot, teamSlots[1]], slots,
-    slotPanels: panelSources }
+  const entry = { id: 's:/A', name: 'A', folder: '', savedAt: 1, panelState: {}, teamSlots: [slot, teamSlots[1]].map(member =>
+      ({...member, panelSources:panelSources[member.agentId]})), slots }
   const factory = new IDBFactory()
   const storage = createCalculatorStorage({ factory })
   const pack = buildDamageCalcHistoryPack({
@@ -232,11 +231,8 @@ async function restorePanel(panelSources, discs = [], original = originalSlot) {
   const reopened = createCalculatorStorage({ factory })
   const loaded = Object.values((await reopened.readFullSnapshot()).store.schemes)[0]
   reopened.close()
-  const { prepareSlotPanels } = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
-    ['prepareSlotPanels'], { fillPanelStatsDefaults, normalizeAffixDriveDiscMainStats,
-      resetSchemeExcludedPanelFields, createEmptyAffixCounts, restoreFifthElement, restoreAffixPanelPrecision,
-      agents: { value: context.agents }, wengines: { value: weapons }, driveDiscs: { value: discs } })
-  const slotPanels = prepareSlotPanels(loaded.slotPanels, loaded.teamSlots)
+  restoreSlotConfiguration(loaded.teamSlots, { agents:context.agents, wengines:weapons, driveDiscs:discs })
+  const slotPanels = Object.fromEntries(loaded.teamSlots.map(s=>[s.agentId,s.panelSources]))
   const ctx = { ...weaponComparison.context, teamSlots: loaded.teamSlots, driveDiscs: discs,
     activeSlotPanels: { ...context.activeSlotPanels, owner: slotPanels.owner.affixDerivedPanel } }
   return { ...weaponComparison, panelSources: slotPanels, context: ctx, flows: [{ id: 'a', name: 'A', slots: activeSchemeSlots(loaded) }] }

@@ -3,7 +3,6 @@ import { computeExternalPanelFromTeamSlot } from './affixPanelCalc'
 import { discInputs, discSelection, discBuildError, type DiscBuild } from './driveDiscBuild'
 import { uniqueEquippedDiscs } from './discInventory'
 import type { MultiSlotBuffSelection } from './panelBuffCalc'
-import type { AgentPanelSources } from '@/types/damageCalcHistory'
 import { createEmptyAffixCounts } from '@/types/calculatorPanel'
 import {
   resolveActivePanelSourceKind,
@@ -49,7 +48,6 @@ export function buildDiscTeam(
 }
 export function applyDiscTeam(
   original: Context,
-  slotPanels: Record<string, AgentPanelSources>,
   assignments: DiscAssignment[],
   sync: SyncDiscBuffs,
 ) {
@@ -58,10 +56,9 @@ export function applyDiscTeam(
   // 整队校验和面板构造全部成功后，才同步更新各槽位。
   const updates = assignments.map(({ index, build }) => {
     const slot = next.teamSlots[index]!
-    const id = slot.agentId
-    if (resolveActivePanelSourceKind(slotPanels[id]) !== 'affixDerived')
+    if (resolveActivePanelSourceKind(slot.panelSources) !== 'affixDerived')
       throw Error('角色配置已变化，请重新求解')
-    const panel = writePanelSource(slotPanels[id], 'affixDerived', next.activeSlotPanels![id]!, {
+    const panel = writePanelSource(slot.panelSources, 'affixDerived', next.activeSlotPanels![slot.agentId]!, {
       importedAt,
       source: 'affix',
     })
@@ -69,15 +66,15 @@ export function applyDiscTeam(
       affixCounts: createEmptyAffixCounts(),
       affixDriveDiscMainStats: discInputs(build.pieces),
     })
-    return { index, id, slot, sources }
+    return { index, slot, sources }
   })
-  for (const { index, id, slot, sources } of updates) {
+  for (const { index, slot, sources } of updates) {
     Object.assign(original.teamSlots[index]!, {
       discBuild: slot.discBuild,
       twoPieceDriveDiscId: slot.twoPieceDriveDiscId,
       fourPieceDriveDiscId: slot.fourPieceDriveDiscId,
+      panelSources: sources,
     })
-    slotPanels[id] = sources
   }
 }
 export function compareEquippedDiscs(

@@ -2,13 +2,12 @@ import { createEmptySelfTeamBuffs, createEmptyWengineAdvancedStats } from '../sr
 import { extraGainFromLibraryEntry } from '../src/utils/affixLibrary.ts'
 import assert from 'node:assert/strict'
 import {
-  createDefaultAffixDriveDiscMainStats, createEmptyAffixDriveDiscMainStats, createEmptyAffixCounts, normalizeAffixDriveDiscMainStats,
+  createDefaultAffixDriveDiscMainStats, createEmptyAffixDriveDiscMainStats, createEmptyAffixCounts,
 } from '../src/types/calculatorPanel.ts'
 import { IDBFactory } from 'fake-indexeddb'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 import { buildDamageCalcHistoryPack, importDamageCalcHistoryIntoStorage } from '../src/utils/damageCalcHistory.ts'
-import { bindVueFunctions } from './_vueSetupHarness.mjs'
-import { restoreFifthElement } from '../src/utils/driveDiscBuild.ts'
+import { restoreSlotConfiguration } from '../src/utils/restoreSlotConfiguration.ts'
 import { createGameAffixLibraryEntries } from '../src/utils/gameAffixRules.ts'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
@@ -20,7 +19,7 @@ import {
 } from '../src/utils/damageComparisonOptimization.ts'
 
 import { fixedSubstatRules, solveTheoryLoadout, solveReallocation } from '../src/utils/theoryLoadout.ts'
-import { computeExternalPanelFromTeamSlot, restoreAffixPanelPrecision } from '../src/utils/affixPanelCalc.ts'
+import { computeExternalPanelFromTeamSlot } from '../src/utils/affixPanelCalc.ts'
 import { createEmptyBuffStatModifiers } from '../src/utils/calculatorUi.ts'
 import { buildOptimalEvalContext } from '../src/utils/optimalAffixAlloc.ts'
 const mains = createDefaultAffixDriveDiscMainStats()
@@ -182,14 +181,6 @@ assert.equal(fixedWithUnknownMains.analysis.total, (await calculateFixedDamageCo
   'non-optimized comparison can still use an imported panel without inferring drive-disc mains')
 console.log('PASS 未选择的主属性不阻止试算、不占主副冲突预算，也不改动原配置')
 
-const { prepareSlotPanels } = bindVueFunctions(
-  new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), ['prepareSlotPanels'], {
-    normalizeAffixDriveDiscMainStats, createEmptyAffixCounts, restoreFifthElement,
-    agents: { value: gear.context.agents },
-    wengines: { value: gear.context.wengines }, driveDiscs: { value: gear.context.driveDiscs }, restoreAffixPanelPrecision,
-    fillPanelStatsDefaults: panel => panel, resetSchemeExcludedPanelFields: panel => panel,
-  },
-)
 const { slot4MainStat, slot5MainStat } = mains
 const slotPanels = {
   owner: { ...inputs.panelSources.owner, affixDriveDiscMainStats: { slot4MainStat, slot5MainStat } },
@@ -197,8 +188,10 @@ const slotPanels = {
   power: { ...inputs.panelSources.owner, affixDriveDiscMainStats: { slot5MainStat } },
 }
 const entry = {
-  name: '空位', id: 'test', savedAt: 1, panelState: {}, slotPanels,
-  teamSlots: gear.context.teamSlots, slots: gear.flows[0].slots,
+  name: '空位', id: 'test', savedAt: 1, panelState: {},
+  teamSlots: Object.entries(slotPanels).map(([agentId,panelSources]) => ({
+    ...gear.context.teamSlots.find(slot=>slot.agentId===agentId),agentId,panelSources,
+  })), slots: gear.flows[0].slots,
 }
 const pack = buildDamageCalcHistoryPack({
   store: { schemes: { [entry.id]: { ...entry, customSkills: Object.values(gear.skills) } }, dirs: {} }, currentSchemeId: entry.id,
@@ -211,12 +204,14 @@ assert.equal(imported.added, 1)
 storage.close()
 const decoded = Object.values((await storage.readFullSnapshot()).store.schemes)[0]
 storage.close()
-const originalPanels = JSON.stringify(decoded.slotPanels)
-const restoredPanels = prepareSlotPanels(decoded.slotPanels, gear.context.teamSlots)
+const originalPanels = JSON.stringify(decoded.teamSlots)
+const restoredTeam = structuredClone(decoded.teamSlots)
+restoreSlotConfiguration(restoredTeam, gear.context)
+const restoredPanels = Object.fromEntries(restoredTeam.map(s=>[s.agentId,s.panelSources]))
 assert.equal(restoredPanels.owner.affixDriveDiscMainStats.slot6MainStat, '', 'restore must not invent an equipped main')
 assert.deepEqual(JSON.parse(JSON.stringify(restoredPanels.other.affixDriveDiscMainStats)), mains)
 assert.deepEqual(JSON.parse(JSON.stringify(restoredPanels.power.affixDriveDiscMainStats)), { ...createEmptyAffixDriveDiscMainStats(), slot5MainStat })
-assert.equal(JSON.stringify(decoded.slotPanels), originalPanels, 'restoring the scheme does not mutate its stored source')
+assert.equal(JSON.stringify(decoded.teamSlots), originalPanels, 'restoring the scheme does not mutate its stored source')
 await assert.rejects(optimizeDamageComparisonRow({ ...inputs, panelSources: restoredPanels }, 0, row(), af, {
   signal: new AbortController().signal,
 }), /缺少当前生效的词条导入面板/)

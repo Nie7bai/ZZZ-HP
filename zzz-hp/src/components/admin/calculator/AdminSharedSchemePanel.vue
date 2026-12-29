@@ -8,7 +8,7 @@ import AdminConfirmDialog from '@/components/admin/AdminConfirmDialog.vue'
 import {
   deleteSharedScheme,
   fetchAdminSharedSchemes,
-  fetchSharedSchemeRecovery, fetchOriginalSharedSchemes, upgradeV7SharedSchemes, type SharedSchemeOriginals,
+  fetchSharedSchemeRecovery, fetchOriginalSharedSchemes, upgradeSharedSchemes, type SharedSchemeOriginals,
   importSharedSchemesFile,
   updateSharedScheme,
   type SharedSchemeDoc,
@@ -202,10 +202,10 @@ async function performUpload() {
 
 const originalMessage = ref('')
 const originals = shallowRef<SharedSchemeOriginals | null>(null)
-async function previewOriginals() {
+async function previewOriginals(version?: 7 | 8) {
   busy.value = true
   try {
-    originals.value = await fetchOriginalSharedSchemes()
+    originals.value = await fetchOriginalSharedSchemes(version)
     originalMessage.value = Object.values(originals.value.tables).some(rows => rows.length)
       ? originals.value.reason : '没有可取回的旧共用记录。'
   } catch (err) {
@@ -220,7 +220,7 @@ async function upgradeOriginals() {
   if (!source?.revision || busy.value) return
   busy.value = true
   try {
-    const result = await upgradeV7SharedSchemes(source.revision)
+    const result = await upgradeSharedSchemes(source.revision, source.sourceVersion)
     originals.value = { ...source, archived: true, revision: '', preview: result }
     originalMessage.value = `已升级 ${result.imported} 份共用方案，${result.rejected.length} 份待处理，${result.recoveryCount} 条已留档。可随时取回升级时的原件。`
     await load()
@@ -300,7 +300,7 @@ onActivated(() => {
     <AdminPageHeading title="共用方案" icon="folder"
       description="导入方案库导出的 JSON，发布为所有用户可见的只读预设。用户使用后会复制到本机，修改副本不影响这里。">
       <template #actions>
-        <button class="secondary-btn" type="button" :disabled="busy || loading" @click="previewOriginals">旧版原件与升级</button>
+        <button class="secondary-btn" type="button" :disabled="busy || loading" @click="previewOriginals()">旧版原件与升级</button>
         <button v-if="quarantined.length" class="secondary-btn" type="button" @click="recoveryOpen = true">
           隔离记录 {{ quarantined.length }}
         </button>
@@ -312,8 +312,12 @@ onActivated(() => {
     <AdminWorkDialog v-if="originals" :title="originals.archived ? '升级时的固定备份' : '共用方案升级预览'" :busy="busy" @close="originals = null">
       <div class="shared-recovery">
         <p role="status">{{ originalMessage }}</p>
-        <p>来源 v7 · 方案 {{ originals.tables.calculator_shared_scheme_v7?.length ?? 0 }} 份 · 恢复记录 {{ originals.tables.calculator_shared_scheme_v7_recovery?.length ?? 0 }} 条</p>
-        <p>目标 v8 · {{ originals.archived ? '已升级' : '可转换' }} {{ originals.preview.imported }} 份 · 待处理 {{ originals.preview.rejected.length }} 份 · 仅留档 {{ originals.preview.recoveryCount }} 条 · 未归属资料 {{ originals.preview.unassigned.length }} 条</p>
+        <button v-if="!originals.archived" type="button" class="secondary-btn" :disabled="busy"
+          @click="previewOriginals(originals.sourceVersion === 8 ? 7 : 8)">
+          改为预览 v{{ originals.sourceVersion === 8 ? 7 : 8 }}
+        </button>
+        <p>来源 v{{ originals.sourceVersion }} · 方案 {{ originals.tables['calculator_shared_scheme_v' + originals.sourceVersion]?.length ?? 0 }} 份 · 恢复记录 {{ originals.tables['calculator_shared_scheme_v' + originals.sourceVersion + '_recovery']?.length ?? 0 }} 条</p>
+        <p>目标 v9 · {{ originals.archived ? '已升级' : '可转换' }} {{ originals.preview.imported }} 份 · 待处理 {{ originals.preview.rejected.length }} 份 · 仅留档 {{ originals.preview.recoveryCount }} 条 · 未归属资料 {{ originals.preview.unassigned.length }} 条</p>
         <p v-if="originals.preview.conflict">{{ originals.preview.conflict }}</p>
         <ul>
           <li v-for="item in originals.preview.rejected" :key="item.oldId">{{ item.name }}（{{ item.oldId }}）{{ item.reason }}</li>

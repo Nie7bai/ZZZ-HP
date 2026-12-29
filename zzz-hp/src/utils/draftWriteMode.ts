@@ -35,23 +35,22 @@ export function resolveDraftWriteMode(
   if (slotsSame) return 'body-only'
   return 'full'
 }
-/** 只比较业务配置，查看槽位的外置面板已由 slotPanels 记录。 */
+/** 只比较业务配置，每份面板由对应槽位记录。 */
 export function businessContent(draft: DamageCalcWorkingDraft) {
   const { savedAt: _time, activeSlot: _view, loadedSchemeId: _id, loadedSchemeRevision: _revision,
-    envBuffChecks: _checks, panelState, slotPanels, flowVariants, ...config } = draft
+    envBuffChecks: _checks, panelState, teamSlots, flowVariants, ...config } = draft
   const { externalPanel: _viewPanel, ...panel }: Partial<NonNullable<DamageCalcWorkingDraft['panelState']>> = panelState ?? {}
-  // 只在比较副本里折叠等价的显式上限。原件和手填等级保持原样。
-  if (panel.skillTalentLevelsByAgent) {
-    const levels = { ...panel.skillTalentLevelsByAgent }
-    for (const { agentId, rank } of draft.teamSlots ?? []) {
-      if (agentId && levels[agentId] && isDefaultSkillTalentLevels(levels[agentId], rank)) delete levels[agentId]
+  const members = teamSlots.map(slot => {
+    const member = { ...slot }
+    if (member.skillTalentLevels && isDefaultSkillTalentLevels(member.skillTalentLevels, slot.rank)) {
+      delete member.skillTalentLevels
     }
-    panel.skillTalentLevelsByAgent = levels
-  }
-  const panels = Object.fromEntries(Object.entries(slotPanels ?? {}).map(([agent, panel]) => {
-    const { importedAt: _imported, affixDerivedAt: _derived, ...provenance } = panel.provenance ?? {}
-    return [agent, { ...panel, provenance }]
-  }))
+    if (member.panelSources) {
+      const { importedAt: _imported, affixDerivedAt: _derived, ...provenance } = member.panelSources.provenance ?? {}
+      member.panelSources = { ...member.panelSources, provenance }
+    }
+    return member
+  })
   // 编辑器对短流程补齐三个空槽。比较时同样补齐，不改写文件或隔离原件。
   const flows = flowVariants && {
     ...flowVariants,
@@ -60,7 +59,7 @@ export function businessContent(draft: DamageCalcWorkingDraft) {
       return { ...variant, slots: Array.from({ length: 3 }, (_, i) => variant.slots[i] ?? { flow: [] }) }
     }),
   }
-  return JSON.stringify({ ...config, panel, panels, flows }, (_, value) =>
+  return JSON.stringify({ ...config, panel, members, flows }, (_, value) =>
     value && typeof value === 'object' && !Array.isArray(value)
       ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
       : value)

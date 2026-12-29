@@ -1,4 +1,4 @@
-import { inspectLocalScheme, requireUsableFlows, schemeEnvelopeIssue, schemeStructureIssue } from './schemeValidation.js'
+import { inspectLocalScheme, requireUsableFlows, schemeEnvelopeIssue, legacySchemeStructureIssue } from './schemeValidation.js'
 import { definitionId } from './personalSkill.js'
 
 /** 共享库只用于识别不可安全升级的引用，不向方案分配定义。
@@ -34,7 +34,7 @@ export function convertV7SchemePack(input, { presetSkills = [] } = {}) {
   }
   for (const [key, entry] of Object.entries(body.schemes)) {
     try {
-      const error = schemeStructureIssue(entry)
+      const error = legacySchemeStructureIssue(entry)
       if (error) throw new Error(error)
       schemes[key] = convertSavedEntry(entry, key)
     } catch (error) {

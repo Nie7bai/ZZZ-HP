@@ -1,9 +1,12 @@
 import { requestResult } from './calculatorDirectory'
 import { INCOMPATIBLE_SCHEME } from '@shared/schemeValidation.js'
-import { getDefaultCalculatorStorage, type CalculatorStorage } from './calculatorStorage'
+import { getDefaultCalculatorStorage, type CalculatorStorage, type UpgradeArchive } from './calculatorStorage'
 
+export const V8_DATABASE = 'zzz-hp-calculator-schemes-v8'
 export const V7_DATABASE = 'zzz-hp-calculator-schemes-v7'
 export const V6_DATABASE = 'zzz-hp-calculator-schemes-v6'
+export const UPGRADE_DATABASES = { 6: V6_DATABASE, 7: V7_DATABASE, 8: V8_DATABASE } as const
+export type UpgradeVersion = keyof typeof UPGRADE_DATABASES
 const OLD_DATABASE = 'zzz-hp-calculator-storage'
 export const CALCULATOR_LEGACY_STORAGE_KEYS = {
   schemeStore: 'zzz-hp-damage-calc-history',
@@ -56,6 +59,29 @@ export async function readOriginalStores(factory: IDBFactory, selected?: string[
     const [rows] = await Promise.all([Promise.all(reads),done])
     return { version: db.version, stores: Object.fromEntries(rows) }
   } finally { db.close() }
+}
+
+/** v8 曾接受 v6、v7 升级。旧库尚未迁入新版时也必须认首次确认时的固定原件。 */
+export function earlierUpgradeFromMeta(records: UpgradeArchive[], version: 6 | 7) {
+  const key = 'upgrade-v' + version
+  const record = records.find(row => row.key === key)
+  if (!record) return undefined
+  if (typeof record.backup !== 'string' || typeof record.history !== 'string') {
+    throw new Error('旧版升级记录损坏 ' + key + '，请取回 v8 原件')
+  }
+  return { key, backup: record.backup, history: record.history }
+}
+
+export async function readSavedUpgrade(version: UpgradeVersion, storage: CalculatorStorage, factory: IDBFactory) {
+  const current = await storage.readUpgradeArchive(version)
+  if (current || version === 8) return current
+  if (!(await factory.databases()).some(db => db.name === V8_DATABASE)) return undefined
+  const original = await readOriginalStores(factory, ['meta'], V8_DATABASE)
+  const records = original.stores.meta?.values
+  if (!records || !records.some(row => row.key === 'schemePackVersion' && row.value === 8)) {
+    throw new Error('无法核对 v8 旧库升级记录，请先取回 v8 原件')
+  }
+  return earlierUpgradeFromMeta(records, version)
 }
 
 export function serializeOriginalArchive(payload: object) {
@@ -160,11 +186,11 @@ export async function checkCalculatorStorage({
   }
   try {
     const dbs = await factory.databases()
-    for (const version of [7, 6] as const) {
-      if (dbs.some(db => db.name === (version === 7 ? V7_DATABASE : V6_DATABASE)) && !await storage.hasUpgradeArchive(version)) {
+    for (const version of [8, 7, 6] as const) {
+      if (dbs.some(db => db.name === UPGRADE_DATABASES[version]) && !await storage.hasUpgradeArchive(version) &&
+          (version === 8 || !dbs.some(db => db.name === V8_DATABASE) || !await readSavedUpgrade(version, storage, factory))) {
         notice += ' 检测到 v' + version + ' 方案库，可在「方案库 → 更多」取回原件并升级。'
       }
-
     }
   } catch (error) {
     notice += ' 无法确认历史方案库状态，请在「方案库 → 更多」重试取回。' + String(error)

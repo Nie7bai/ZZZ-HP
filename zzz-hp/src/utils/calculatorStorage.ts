@@ -357,7 +357,9 @@ function assembleDraft(
   }
   try {
     validateStoredBody(draft)
-    const issue = selectionStructureIssue(draft)
+    // 正文尚未采集齐的草稿留给工作区恢复，不能判为损坏。已有槽位则按正式方案验证。
+    const issue = selectionStructureIssue(draft) ||
+      (draft.teamSlots !== undefined && teamSlotStructureIssue(draft))
     if (issue) throw new Error(issue)
   } catch (error) {
     if (!(error instanceof Error) || error instanceof TypeError || error instanceof DOMException) throw error
@@ -1139,6 +1141,7 @@ export interface UpgradeArchive {
 
 export interface CalculatorV4BatchCommitInput {
   upgradeArchive?: UpgradeArchive
+  earlierArchives?: UpgradeArchive[]
   presetSkills?: Skill[]
   createSchemes?: CalculatorV4BatchCreateSchemeInput[]
   updateSchemes?: CalculatorV4BatchUpdateSchemeInput[]
@@ -1466,7 +1469,14 @@ function commitV4IdentityBatchInTransaction(
       draftUnlink = await unlinkDraftSource(tx, new Set(deleted))
       if (draftUnlink) draftRevision = draftUnlink.draftRevision
     }
-    if (input.upgradeArchive) tx.objectStore('meta').add(input.upgradeArchive)
+    if (input.upgradeArchive) {
+      const meta = tx.objectStore('meta')
+      for (const archive of input.earlierArchives ?? []) {
+        if (!['upgrade-v6', 'upgrade-v7'].includes(archive.key)) throw new Error('旧版升级记录编号错误')
+        meta.add(archive)
+      }
+      meta.add(input.upgradeArchive)
+    }
     for (const record of input.quarantine ?? []) putQuarantine(tx, record)
     tx.objectStore('meta').put({
       key: META_STORE_REVISION,
@@ -1680,12 +1690,12 @@ export class CalculatorStorage {
     })
   }
 
-  async hasUpgradeArchive(version: 6 | 7): Promise<boolean> {
+  async hasUpgradeArchive(version: 6 | 7 | 8): Promise<boolean> {
     return this.runTransaction(['meta'], 'readonly', async tx =>
       (await requestToPromise(tx.objectStore('meta').getKey('upgrade-v' + version))) !== undefined)
   }
 
-  async readUpgradeArchive(version: 6 | 7): Promise<UpgradeArchive | undefined> {
+  async readUpgradeArchive(version: 6 | 7 | 8): Promise<UpgradeArchive | undefined> {
     return this.runTransaction(['meta'], 'readonly', tx =>
       requestToPromise(tx.objectStore('meta').get('upgrade-v' + version)))
   }

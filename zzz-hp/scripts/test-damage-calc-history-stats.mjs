@@ -65,7 +65,7 @@ const importAndReadStats = async (entry) => {
   const importResult = await importPack(
     JSON.stringify({
       type: 'zzz-hp-schemes',
-      version: 8,
+      version: 9,
       exportedAt: Date.now(),
       dirs: {},
       schemes: { [entry.id]: entry },
@@ -134,7 +134,7 @@ const readBackPanel = async (entry) => {
   await importPack(
     JSON.stringify({
       type: 'zzz-hp-schemes',
-      version: 8,
+      version: 9,
       exportedAt: Date.now(),
       dirs: {},
       schemes: { [entry.id]: entry },
@@ -153,15 +153,11 @@ check(
     id: 's:/impact',
     name: 'impact-panel',
     savedAt: 3,
-    teamSlots: [{ agentId: 'alice' }],
+    teamSlots: [{ agentId: 'alice', panelSources: {
+      active:'imported', importedPanel:{hp:12000, atk:3000, impact:170},
+    } }],
     slots: [],
-    slotPanels: {
-      alice: {
-        active: 'imported',
-        importedPanel: { hp: 12000, atk: 3000, impact: 170 },
-      },
-    },
-  }))?.slotPanels?.alice?.importedPanel?.impact,
+  }))?.teamSlots[0]?.panelSources?.importedPanel?.impact,
   170,
 )
 

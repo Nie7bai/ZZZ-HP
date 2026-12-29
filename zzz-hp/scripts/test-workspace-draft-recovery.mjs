@@ -577,7 +577,7 @@ await verify('R1、R2 原稿未读且招式目录离线，联网后能保留编�
   },
 })
 
-for (const slots of [undefined, {}, [null], [{}, {}, {}, {}]]) {
+for (const slots of [undefined, {}, [null], [{}, {}, {}, {}], [{agentId:'a'},{},{agentId:'a'}]]) {
   await verify('R4 缺失和非法队伍不能借当前队友或按空队恢复 ' + JSON.stringify(slots), '', async ({ vm, original, id }) => {
     const broken = { ...draftFromScheme(original.scheme, 1), bangbooRefine: 5, teamSlots: slots }
     // 模拟库中已损坏的原件，不能依靠生产写入接口接受损坏输入。
@@ -592,13 +592,23 @@ for (const slots of [undefined, {}, [null], [{}, {}, {}, {}]]) {
     } finally {
       IDBObjectStore.prototype.put = put
     }
-    const stored = await storage.readWorkingDraft()
+    const stored = slots === undefined ? await storage.readWorkingDraft() : null
     await vm.restoreWorkingState()
-    assert.match(vm.draftSaveWarning,/队伍/)
+    assert.match(vm.draftSaveWarning,/队伍|槽位/)
     assert.equal(vm.bangbooRefine, 2)
     assert.equal((await vm.overwriteHistoryEntry(id)).ok, false)
     await vm.persistWorkingDraftNow()
-    assert.deepEqual(await storage.readWorkingDraft(),stored)
+    if (stored) {
+      assert.deepEqual(await storage.readWorkingDraft(),stored)
+    } else {
+      assert.equal(vm.activeHistoryId,'')
+      const damaged=(await storage.readCatalogSnapshot()).quarantinedSchemes.find(x=>x.sourceKey==='工作草稿')
+      assert.ok(damaged)
+      const record=await storage.readQuarantineRecord(damaged.id)
+      assert.deepEqual(record.raw.find(x=>x.part==='body').body.teamSlots,slots)
+      assert.equal((await storage.readWorkingDraft()).draft,null)
+      assert.deepEqual((await storage.readScheme(id)).entry,original.scheme)
+    }
   })
 }
 
@@ -691,7 +701,7 @@ await verify('R7 旧面板缺少新属性时按页面恢复值比较，改回原
 }, { schemes: ({entry}) => ({A: {
   ...entry,
   panelState: { ...entry.panelState, extraMods: {}, affixCounts: {} },
-  slotPanels: { a: { affixDerivedPanel: { atk: 2400 } } },
+  teamSlots: [{agentId:'a',panelSources:{active:'affixDerived',affixDerivedPanel:{atk:2400}}}],
 }}) })
 
 for (const [label, change] of Object.entries({
@@ -846,7 +856,7 @@ await verify('N4 重开时已知草稿版本落后，卡片覆盖也核对原版
 await verify('N6 含数字和同值字符串编号的队伍不能替换本机方案', 'healthy', async ({vm, original}) => {
   const { SCHEME_PACK_VERSION } = await import('@shared/schemeValidation.js')
   const row = { ...original.scheme, id:'s:/B', name:'B', activeSlot:1,
-    teamSlots:[{agentId:'1001'}, {agentId:1001}], slotPanels:{'1001':{active:'imported',importedPanel:{atk:2411}}} }
+    teamSlots:[{agentId:'1001',panelSources:{active:'imported',importedPanel:{atk:2411}}}, {agentId:1001}] }
   const json = JSON.stringify({ type:'zzz-hp-schemes', version:SCHEME_PACK_VERSION, dirs:{}, exportedAt:1,
     schemes:{[row.id]:row}, loadedSchemeId:row.id })
   const preview = await vm.previewImport(json, 'replace')
@@ -1127,16 +1137,13 @@ await verify('R1 目录加载完成且记录的期数已下架时才提示期数
 
 const {createDefaultSkillTalentLevels} = await import('@/utils/skillTalentLevels')
 function twoAgents(entry, rank = 0) {
-  return { ...entry, teamSlots: pair.map(({id}) => ({agentId:id, rank})), panelState: {
-    ...entry.panelState, skillTalentLevelsByAgent: {
-      [pair[0].id]: {...createDefaultSkillTalentLevels(rank), basic:6},
-      [pair[1].id]: {...createDefaultSkillTalentLevels(rank), basic:7},
-    },
-  } }
+  return { ...entry, teamSlots: pair.map(({id},i) => ({
+    agentId:id, rank, skillTalentLevels:{...createDefaultSkillTalentLevels(rank),basic:6+i},
+  })) }
 }
 for (const action of ['改影画','移除角色','重新导入面板']) {
   await verify('R2 ' + action + '不能重置队友的手填等级', '', async ({vm,id}) => {
-    const basic = i => vm.captureWorkingDraft().panelState.skillTalentLevelsByAgent[pair[i].id].basic
+    const basic = i => vm.captureWorkingDraft().teamSlots[i].skillTalentLevels.basic
     assert.equal(basic(1), 7)
     if (action === '移除角色') vm.clearSlot(0)
     else if (action === '改影画') vm.teamSlots[0].rank = 3
@@ -1148,7 +1155,7 @@ for (const action of ['改影画','移除角色','重新导入面板']) {
     storage.close()
     await vm.restoreWorkingState()
     assert.equal(basic(1), 7)
-    assert.equal((await storage.readScheme(id)).entry.panelState.skillTalentLevelsByAgent[pair[1].id].basic, 7)
+    assert.equal((await storage.readScheme(id)).entry.teamSlots[1].skillTalentLevels.basic, 7)
   }, { beforeMount(store) { store.agents=pair }, schemes:({entry})=>({A:twoAgents(entry)}) })
 }
 
@@ -1212,7 +1219,7 @@ for (const mode of ['默认关闭','层数与职业条件']) {
   }, {
     beforeMount(store) { store.agents=pair },
     schemes:({entry})=>({A:entry,B:{...twoAgents(entry),name:'B',
-      panelState:{...entry.panelState,skillTalentLevelsByAgent:Object.fromEntries(pair.map(a=>[a.id,createDefaultSkillTalentLevels(0)]))},
+      teamSlots:pair.map(a=>({agentId:a.id,rank:0,skillTalentLevels:createDefaultSkillTalentLevels(0)})),
       envBuffMode:'defense',envBuffPhaseId:'season',envBuffFrontierId:'current'}}),
   })
 }
@@ -1277,7 +1284,7 @@ await verify('R3 已选场地同块有未满足的职业条件时，不补写关
   beforeMount(store){store.agents=pair},
   schemes: ({entry})=>{
     const e=defenseEntry(twoAgents(entry))
-    e.panelState.skillTalentLevelsByAgent[pair[0].id]=createDefaultSkillTalentLevels(0)
+    e.teamSlots[0].skillTalentLevels=createDefaultSkillTalentLevels(0)
     e.envBuffChecks.team[0].effects[0].stacks=3
     return {A:e}
   },
@@ -1370,7 +1377,7 @@ for (const edit of ['切回原影画','手动禁用并设为零层']) {
     beforeMount(store){store.agents=roles},
     schemes:({entry})=>{
       const e=twoAgents(entry)
-      e.panelState.skillTalentLevelsByAgent[pair[0].id]=createDefaultSkillTalentLevels(0)
+      e.teamSlots[0].skillTalentLevels=createDefaultSkillTalentLevels(0)
       return {A:e}
     },
   })
@@ -1378,15 +1385,15 @@ for (const edit of ['切回原影画','手动禁用并设为零层']) {
 
 await verify('R2 / R3 未单列技能等级的角色随影画取上限，改回时不新建等级记录', '', async ({vm})=>{
   const {fillSkillTalentLevels} = await import('@/utils/skillTalentLevels')
-  const state=()=>vm.captureWorkingDraft().panelState.skillTalentLevelsByAgent
+  const state=()=>vm.captureWorkingDraft().teamSlots.map(slot=>slot.skillTalentLevels)
   const before=state()
-  assert.equal(before[pair[0].id],undefined)
-  assert.equal(before[pair[1].id].basic,7)
+  assert.equal(before[0],undefined)
+  assert.equal(before[1].basic,7)
   for (const rank of [3,0]) {
     vm.teamSlots[0].rank=rank
     await nextTick()
-    assert.equal(fillSkillTalentLevels(state()[pair[0].id],vm.teamSlots[0].rank).basic,rank===3?14:12)
-    assert.equal(state()[pair[1].id].basic,7)
+    assert.equal(fillSkillTalentLevels(state()[0],vm.teamSlots[0].rank).basic,rank===3?14:12)
+    assert.equal(state()[1].basic,7)
     await vm.persistWorkingDraftNow()
   }
   assert.deepEqual(state(),before)
@@ -1399,7 +1406,7 @@ await verify('R2 / R3 未单列技能等级的角色随影画取上限，改回�
   beforeMount(store){store.agents=pair},
   schemes:({entry})=>{
     const e=twoAgents(entry)
-    delete e.panelState.skillTalentLevelsByAgent[pair[0].id]
+    delete e.teamSlots[0].skillTalentLevels
     return {A:e}
   },
 })
@@ -1466,15 +1473,18 @@ await verify('槽位保留最新配置，离队者到另一槽取该槽的值，
   assert.equal(vm.teamSlots[0].panelSources.affixCounts.critRate,8)
 }, {
   beforeMount(store) { store.agents = defaultAgentBuffDocs.slice(0,3) },
-  schemes: ({entry})=>({A:{...twoAgents(entry,1),slotPanels:Object.fromEntries(pair.map(({id},i)=>[id,{
-    active:'imported',importedPanel:{atk:2500},affixCounts:{critRate:i===0?8:4},
-  }]))}}),
+  schemes: ({entry})=>{
+    const A = twoAgents(entry,1)
+    A.teamSlots.forEach((slot,i)=>{slot.panelSources={
+      active:'imported',importedPanel:{atk:2500},affixCounts:{critRate:i===0?8:4},
+    }})
+    return {A}
+  },
 })
 
 await verify('F2 再点已选角色不能清掉影画和手填等级', '', async ({ vm }) => {
   const editor = mountVueSetup(editRoleUrl, {
-    props: { open: false, teamSlots: vm.teamSlots, activeSlot: 1, agents: pair, wengines: [], driveDiscs: [],
-      skillTalentLevelsByAgent: vm.captureWorkingDraft().panelState.skillTalentLevelsByAgent },
+    props: { open: false, teamSlots: vm.teamSlots, activeSlot: 1, agents: pair, wengines: [], driveDiscs: [] },
     imports: { ...roleImports, '@/composables/useArcadeDialog': { useArcadeDialog: () => ({}) } },
     expose: ['selected', 'draftSkillTalentLevels', 'pickAgent'],
   })
@@ -1498,10 +1508,7 @@ for (const mode of ['affix', 'panel']) {
     convert: { from: 'skillLevelSpecial', panelSource: 'final', ratioPercent: 150, initialBase: 0 } }
   const roles = [{ ...pair[0], mindscapeBuffs: [{ effectBlocks: [{ id: 'growth', name: '技能增伤', effects: [convert] }] }] }, pair[1]]
   await verify('F3 ' + mode + ' 编辑中的等级同时送到面板、普通与额外增益，确认前不污染工作区', '', async ({ vm }) => {
-    const levels = vm.captureWorkingDraft().panelState.skillTalentLevelsByAgent
-    const agent = roles[0].id
-    const input = { agents: roles, teamSlots: vm.teamSlots, wengines: [], driveDiscs: [], slotPanels: vm.slotPanels,
-      skillTalentLevelsByAgent: levels }
+    const input = { agents: roles, teamSlots: vm.teamSlots, wengines: [], driveDiscs: [] }
     const editor = mountVueSetup(editRoleUrl, {
       props: { ...input, open: false, activeSlot: 0, resolvePanelPreview: vm.resolveImportPreview,
         onConfirm: payload => vm.applyUnifiedImport(payload) },
@@ -1524,10 +1531,10 @@ for (const mode of ['affix', 'panel']) {
       const params = Object.values(editor.vm.advancedConfigurationParameters)
       assert.deepEqual(params.map(v => [v.convertBase?.value, v.amount]), [[7, 10.5], [7, 14]])
       assert.equal(before - edited, 17.5, '普通增益 7.5、额外 Buff 10 个百分点')
-      assert.equal(vm.captureWorkingDraft().panelState.skillTalentLevelsByAgent[agent].special, 12)
+      assert.equal(vm.captureWorkingDraft().teamSlots[0].skillTalentLevels.special, 12)
       editor.vm.confirm()
       await nextTick()
-      assert.equal(vm.captureWorkingDraft().panelState.skillTalentLevelsByAgent[agent].special, 7)
+      assert.equal(vm.captureWorkingDraft().teamSlots[0].skillTalentLevels.special, 7)
       assert.equal(vm.configurationCalculationRuntime.getGlobalPanelStages(0).finalBreakdown.finalPanel.dmgBonus, edited)
     } finally { editor.unmount() }
   }, {
@@ -1542,13 +1549,12 @@ for (const mode of ['affix', 'panel']) {
 }
 
 await verify('F4 原样确认不补写缺省等级，主动改低仍可暂存和恢复', '', async ({ vm }) => {
-  const values = () => vm.captureWorkingDraft().panelState.skillTalentLevelsByAgent
-  const id = pair[0].id
+  const values = () => vm.captureWorkingDraft().teamSlots.map(slot=>slot.skillTalentLevels)
   const payload = { ...vm.teamSlots[0], targetSlot: 0, skillTalentLevels: undefined }
-  assert.equal(values()[id], undefined)
+  assert.equal(values()[0], undefined)
   vm.applyUnifiedImport(payload)
   await nextTick()
-  assert.equal(values()[id], undefined)
+  assert.equal(values()[0], undefined)
   await vm.persistWorkingDraftNow()
   assert.equal(vm.hasUnsavedChanges, false)
   assert.equal((await storage.readRestoreSnapshot()).draft, null)
@@ -1558,8 +1564,8 @@ await verify('F4 原样确认不补写缺省等级，主动改低仍可暂存和
   assert.equal(vm.hasUnsavedChanges, true)
   storage.close()
   await vm.restoreWorkingState()
-  assert.equal(values()[id].special, 7)
-  assert.equal(values()[pair[1].id].basic, 7)
+  assert.equal(values()[0].special, 7)
+  assert.equal(values()[1].basic, 7)
   vm.applyUnifiedImport(payload)
   await nextTick()
   await vm.persistWorkingDraftNow()
@@ -1567,19 +1573,19 @@ await verify('F4 原样确认不补写缺省等级，主动改低仍可暂存和
   // 已有草稿须覆盖中间值。重开不能恢复改低时的等级，也不能改变队友。
   storage.close()
   await vm.restoreWorkingState()
-  assert.equal(values()[id]?.special ?? createDefaultSkillTalentLevels(1).special, 12)
-  assert.equal(values()[pair[1].id].basic, 7)
+  assert.equal(values()[0]?.special ?? createDefaultSkillTalentLevels(1).special, 12)
+  assert.equal(values()[1].basic, 7)
   assert.equal(vm.hasUnsavedChanges, false)
 }, {
   beforeMount(store) { store.agents = pair },
   schemes: ({ entry }) => {
     const e = twoAgents(entry, 1)
-    delete e.panelState.skillTalentLevelsByAgent[pair[0].id]
+    delete e.teamSlots[0].skillTalentLevels
     const { writePanelSource, writeAffixInputsIntoSource } = imports['@/utils/agentPanelSources']
-    e.slotPanels = { [pair[0].id]: writeAffixInputsIntoSource(
+    e.teamSlots[0].panelSources = writeAffixInputsIntoSource(
       writePanelSource(undefined, 'imported', { atk: 2400 }, { importedAt: 1, source: 'manual' }),
       { affixDriveDiscMainStats: {} },
-    ) }
+    )
     return { A: e }
   },
 })
