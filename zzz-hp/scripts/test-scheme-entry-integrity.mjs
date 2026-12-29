@@ -56,6 +56,10 @@ await test('管理页先校验全包，损坏方案定位到路径且不请求�
       [{ slots:[null] }, /坏方案.*招式流程格式无效/],
       [{ customSkills:undefined }, /坏方案.*自建招式列表/],
       [{ customSkills:{} }, /坏方案.*自建招式列表/],
+      [{ customSkills:[null] }, /坏方案.*第 1 条自建招式编号无效/],
+      [{ customSkills:[{ id:'own', source:'custom', skillTypes:{} }] }, /坏方案.*own.*skillTypes/],
+      [{ slots:undefined, flowVariants:{ variants:{} } }, /坏方案.*流程列表结构无效/],
+      [{ slots:undefined, flowVariants:{ variants:[{ id:'a', kind:'editable', slots:[null] }] } }, /坏方案.*流程结构无效/],
     ]) {
       const input = packet([scheme('健康'), scheme('坏方案')])
       Object.assign(input.schemes['s:/坏方案'], patch)

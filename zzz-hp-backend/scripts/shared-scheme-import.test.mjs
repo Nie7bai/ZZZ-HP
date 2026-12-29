@@ -178,6 +178,10 @@ for (const mode of ['merge', 'replace']) {
       [{ slots:[null] }, /招式流程格式无效/],
       [{ customSkills:undefined }, /自建招式列表/],
       [{ customSkills:{} }, /自建招式列表/],
+      [{ customSkills:[null] }, /第 1 条自建招式编号无效/],
+      [{ customSkills:[{ id:'own', source:'custom', skillTypes:{} }] }, /own.*skillTypes/],
+      [{ slots:undefined, flowVariants:{ variants:{} } }, /流程列表结构无效/],
+      [{ slots:undefined, flowVariants:{ variants:[{ id:'a', kind:'editable', slots:[null] }] } }, /流程结构无效/],
     ]
     for (const [patch, reason] of cases) {
       for (const key of ['s:/甲', 's:/乙']) {

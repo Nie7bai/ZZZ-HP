@@ -1,4 +1,4 @@
-import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME, inspectLocalScheme, schemePackFormatError, sharedSchemeStructureIssue } from '@shared/schemeValidation.js'
+import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME, inspectLocalScheme, schemePackFormatError, schemePublicationIssue } from '@shared/schemeValidation.js'
 import { SKILL_FORMULA_VERSION } from '@shared/skillDefinition.js'
 import type { DamageCalcHistoryEntry } from '@/types/damageCalcHistory'
 import { CalculatorBuffApiError, fetchPresetSkills } from '@/api/calculatorBuffs'
@@ -102,7 +102,7 @@ export async function importSharedSchemesFile(
   if (issue) throw new Error(issue)
   const entries = Object.entries(pack.schemes)
   for (const [key, entry] of entries) {
-    const error = sharedSchemeStructureIssue(entry)
+    const error = schemePublicationIssue(entry)
     if (error) throw new Error(key + ' ' + error)
   }
   const presets = await fetchPresetSkills()

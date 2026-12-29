@@ -1,6 +1,6 @@
 import { CalculatorInputError } from './calculatorInputError.js'
 import {
-  SCHEME_PACK_VERSION, teamSlotStructureIssue, inspectLocalScheme, isSchemeRecord, schemeEnvelopeIssue, legacySchemeStructureIssue,
+  SCHEME_PACK_VERSION, teamSlotStructureIssue, inspectLocalScheme, schemeEnvelopeIssue, legacySchemeStructureIssue,
   chooseAvailableUpgradeFlow,
 } from './schemeValidation.js'
 
@@ -25,14 +25,6 @@ export async function upgradedPresetId(id, sourceVersion) {
   return prefix + Array.from(new Uint8Array(digest, 0, 16), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-function sourceTable(raw, name) {
-  if (raw === undefined) return {}
-  if (!isSchemeRecord(raw) || Object.values(raw).some(value => !isSchemeRecord(value))) {
-    throw new CalculatorInputError(name + '格式无效')
-  }
-  return raw
-}
-
 function mergeLegacyField(sources, key, value) {
   if (value === undefined) return
   if (Object.hasOwn(sources, key)) throw new CalculatorInputError('重复的旧面板字段 ' + key)
@@ -45,13 +37,12 @@ function convertEntry(raw, notices) {
   if (issue) throw new CalculatorInputError(issue)
 
   const entry = structuredClone(raw)
-  const panels = sourceTable(entry.slotPanels, '角色面板')
-  const legacy = sourceTable(entry.anomalySlotPanels, '旧面板')
-  const levels = sourceTable(entry.panelState.skillTalentLevelsByAgent, '技能等级')
+  const panels = entry.slotPanels ?? {}
+  const legacy = entry.anomalySlotPanels ?? {}
+  const levels = entry.panelState.skillTalentLevelsByAgent ?? {}
   const unmatched = new Set([...Object.keys(panels), ...Object.keys(legacy), ...Object.keys(levels)])
   const legacyKind = entry.panelCalcMode === 'affix' ? 'affixDerived' : 'imported'
   for (const [index, slot] of entry.teamSlots.entries()) {
-    if ('panelSources' in slot || 'skillTalentLevels' in slot) throw new CalculatorInputError('混用新旧槽位配置')
     const id = slot.agentId
     if (!id) continue
     unmatched.delete(id)
@@ -103,6 +94,11 @@ export async function convertV8SchemePack(input, { presetSkills = [], chooseFlow
         const archive = report.entry.flowVariants
         if (!archive || !report.healthy.length || !chooseFlow) throw new CalculatorInputError(report.blockingReason)
         chooseAvailableUpgradeFlow(entry, archive, chooseFlow, changes)
+      }
+      for (const [index, flow] of report.reports.entries()) {
+        if (flow.reason && entry.flowVariants?.variants?.[index]?.kind !== 'isolated') {
+          changes.push('已隔离流程 ' + (index + 1) + ' ' + flow.reason)
+        }
       }
       schemes[key] = report.entry
       for (const change of [...changes, ...report.notices]) notices.push(key + ' ' + change)

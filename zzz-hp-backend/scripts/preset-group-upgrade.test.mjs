@@ -342,6 +342,7 @@ test('v7 正文混用自建列表或旧目录损坏时跳过独有预设，预�
   payload.slots[0].flow.push({ id:'ref', count:1, skillId:'origin', skillSource:'preset' })
   const damaged = [
     { ...good, id:'mixed', payload:JSON.stringify({ ...payload, customSkills:[] }) },
+    { ...good, id:'embedded', payload:JSON.stringify({ ...payload, dependencies:{} }) },
     { ...good, id:'skills', payload:JSON.stringify(payload), dependencies:JSON.stringify({ customSkills:{} }) },
     { ...good, id:'groups', payload:JSON.stringify(payload), dependencies:JSON.stringify({ skillGroups:{} }) },
   ]
@@ -351,14 +352,61 @@ test('v7 正文混用自建列表或旧目录损坏时跳过独有预设，预�
   const { preview, revision } = await readOriginalSharedSchemes(7)
   assert.equal(preview.imported, 1)
   assert.deepEqual(preview.rejected.map(row => row.oldId), damaged.map(row => row.id))
-  assert.match(preview.rejected[0].reason, /混用新旧定义/)
-  for (const row of preview.rejected.slice(1)) assert.match(row.reason, /旧招式目录格式错误/)
+  for (const row of preview.rejected.slice(0, 2)) assert.match(row.reason, /混用新旧定义/)
+  for (const row of preview.rejected.slice(2)) assert.match(row.reason, /旧招式目录格式错误/)
   await upgradeSharedSchemes(revision, 7)
   assert.equal(db.target.live.length, 1)
   for (const row of damaged) {
     assert.deepEqual(db.target.recovery.find(item => item.source_key === 'v7/' + row.id).raw, row)
   }
   assert.deepEqual(db.source, before)
+})
+
+test('v8 新隔离的备用流程在预览标明位置，旧隔离不重复通知，升级后可读回健康套及原件', async t => {
+  const db = oldV8Scheme(t)
+  const [row] = db.source
+  const entry = JSON.parse(row.payload)
+  delete entry.slots
+  entry.flowVariants = { activeId:'ok', variants:[
+    { id:'ok', name:'可用', kind:'editable', slots:[{ flow:[] }] },
+    { id:'bad', name:'备用', kind:'editable', slots:[{ flow:[
+      { id:'r', count:1, skillId:'x', skillSource:{ toString:'invalid' } },
+    ] }] },
+    { id:'old', name:'已处理', kind:'isolated', reason:'原有隔离', rawJson:'{}' },
+  ] }
+  Object.assign(row, { enabled:1, payload:JSON.stringify(entry) })
+  const { preview, revision } = await readOriginalSharedSchemes(8)
+  assert.equal(preview.imported, 1)
+  assert.deepEqual(preview.rejected, [])
+  assert.ok(preview.notices.some(text => text.includes(row.id) && /备用.*槽位 1 第 1 行.*来源/.test(text)))
+  assert.doesNotMatch(preview.notices.join(' '), /原有隔离/)
+  await upgradeSharedSchemes(revision, 8)
+  const [current] = await listSharedSchemes()
+  assert.deepEqual(current.payload.flowVariants.variants.map(item => item.id), ['ok'])
+  assert.deepEqual(db.target.recovery.find(item => item.source_key === 'v8/' + row.id).raw, row)
+})
+
+test('v8 面板结构损坏或组归属为零的方案不查独有预设，健康项可读回', async t => {
+  const db = oldV8Scheme(t)
+  const [good] = db.source
+  good.enabled = 1
+  const payload = JSON.parse(good.payload)
+  payload.slots[0].flow.push({ id:'ref', count:1, skillId:'origin', skillSource:'preset' })
+  const patches = [
+    { slotPanels:[] }, { anomalySlotPanels:{ a:[] } }, { panelState:{ skillTalentLevelsByAgent:[] } },
+    { teamSlots:[{ agentId:'a', panelSources:{} }] }, { teamSlots:[{ agentId:'a', skillTalentLevels:{} }] },
+    { customSkills:[{ id:'skill', name:'旧招式', source:'custom', ownerGroupId:0, damageType:'normal', multiplierMode:'fixed', baseMult:10 }] },
+  ]
+  const damaged = patches.map((patch, i) => ({ ...good, id:'bad' + i, payload:JSON.stringify({ ...payload, ...patch }) }))
+  db.source.push(...damaged)
+  db.fail = '招式'
+  const { preview, revision } = await readOriginalSharedSchemes(8)
+  assert.equal(preview.imported, 1)
+  assert.deepEqual(preview.rejected.map(item => item.oldId), damaged.map(item => item.id))
+  assert.match(preview.rejected.at(-1).reason, /定义无效 skill/)
+  await upgradeSharedSchemes(revision, 8)
+  assert.equal((await listSharedSchemes()).length, 1)
+  for (const row of damaged) assert.deepEqual(db.target.recovery.find(item => item.source_key === 'v8/' + row.id).raw, row)
 })
 
 test('v8 缺少必填招式列表的方案不参与目录查询，旧库原件仍可取回', async t => {

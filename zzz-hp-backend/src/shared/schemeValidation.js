@@ -2,7 +2,7 @@ import { CalculatorInputError } from './calculatorInputError.js'
 import { normalizePersonalSkill } from './personalSkill.js'
 import { SkillMultiplierValidationError } from './skillDefinition.js'
 import { containsRetiredSkillData } from './skillTargets.js'
-import { buildSkillDirectory, inspectSchemeFlows, definitionId, groupMemberCount, groupMemberSkillId } from './skillFlowArchive.js'
+import { buildSkillDirectory, inspectSchemeFlows, normalizeFlowVariantArchive, definitionId, groupMemberCount, groupMemberSkillId } from './skillFlowArchive.js'
 import { duplicateAgentIssue, slotConfigurationIssue } from './slotConfiguration.js'
 import { validSlotDiscs, uniqueEquippedDiscs } from './driveDiscRules.js'
 
@@ -193,14 +193,32 @@ function localSkillListIssue(entry) {
   if (!Array.isArray(entry?.customSkills) || hasGroupDirectory(entry) || 'dependencies' in entry) {
     return '缺少本方案自建招式列表或含旧组库'
   }
+  for (const [index, raw] of entry.customSkills.entries()) {
+    const issue = schemeSkillStructureIssue(raw, index)
+    if (issue) return issue
+  }
+  return ''
+}
+
+function legacyPanelIssue(entry) {
+  for (const [table, name] of [
+    [entry.slotPanels, '角色面板'],
+    [entry.anomalySlotPanels, '旧面板'],
+    [entry.panelState.skillTalentLevelsByAgent, '技能等级'],
+  ]) {
+    if (table !== undefined && (!isSchemeRecord(table) || Object.values(table).some(value => !isSchemeRecord(value)))) {
+      return name + '格式无效'
+    }
+  }
+  if (entry.teamSlots.some(slot => 'panelSources' in slot || 'skillTalentLevels' in slot)) return '混用新旧槽位配置'
   return ''
 }
 
 export function legacySchemeStructureIssue(value, version) {
   const issue = structureIssue(value, teamIdentityAndDiscIssue)
   if (issue) return issue
-  if (version === 7) return 'customSkills' in value ? '混用新旧定义' : ''
-  return localSkillListIssue(value)
+  if (version === 7) return 'customSkills' in value || 'dependencies' in value ? '混用新旧定义' : ''
+  return localSkillListIssue(value) || legacyPanelIssue(value)
 }
 
 export function schemeStructureIssue(value) {
@@ -210,6 +228,19 @@ export function schemeStructureIssue(value) {
 /** 共用库读取和发布在收集招式依赖前必须拿到完整的方案正文。 */
 export function sharedSchemeStructureIssue(value) {
   return schemeStructureIssue(value) || localSkillListIssue(value)
+}
+
+/** 发布整包拒收新损坏的流程。存量读取和升级仍可保留同一方案内的健康套。 */
+export function schemePublicationIssue(value) {
+  const issue = sharedSchemeStructureIssue(value)
+  if (issue || value.flowVariants === undefined) return issue
+  const archive = normalizeFlowVariantArchive(value.flowVariants)
+  for (const [index, flow] of archive.variants.entries()) {
+    if (flow.kind === 'isolated' && value.flowVariants?.variants?.[index]?.kind !== 'isolated') {
+      return flow.name + ' ' + flow.reason
+    }
+  }
+  return ''
 }
 
 /** 方案外层只在这里定义。多流程按套隔离，单流程允许省略空数组。 */
@@ -267,27 +298,32 @@ export function collectRecoveryDependencies(pack, raw) {
   }
 }
 
-function normalizeSchemeSkill(raw, index) {
+function schemeSkillStructureIssue(raw, index) {
   const id = definitionId(raw?.id)
-  if (!id) throw new CalculatorInputError('第 ' + (index + 1) + ' 条自建招式编号无效')
-  if (!isSchemeRecord(raw) || raw.source !== 'custom' || raw.ownerGroupId || containsRetiredSkillData(raw)) {
-    throw new CalculatorInputError('自建招式定义无效 ' + id)
+  if (!id) return '第 ' + (index + 1) + ' 条自建招式编号无效'
+  if (!isSchemeRecord(raw) || raw.source !== 'custom' ||
+    (raw.ownerGroupId != null && raw.ownerGroupId !== '') || containsRetiredSkillData(raw)) {
+    return '自建招式定义无效 ' + id
   }
   // 兼容旧值的字符串和数值转换只适用于标量，不能把对象转换成招式内容。
   const label = '自建招式「' + id + '」'
   const isObject = value => value != null && typeof value === 'object'
   for (const key of ['name', 'agentId', 'damageType', 'element', 'settlementMult']) {
-    if (isObject(raw[key])) throw new CalculatorInputError(label + '字段 ' + key + ' 格式无效')
+    if (isObject(raw[key])) return label + '字段 ' + key + ' 格式无效'
   }
   if (raw.skillTypes != null && (!Array.isArray(raw.skillTypes) || raw.skillTypes.some(isObject))) {
-    throw new CalculatorInputError(label + '招式类型 skillTypes 格式无效')
+    return label + '招式类型 skillTypes 格式无效'
   }
+  return ''
+}
+
+function normalizeSchemeSkill(raw) {
   try {
     return normalizePersonalSkill(raw, null, true)
   } catch (error) {
     // 仅将已知定义错误归入本方案，运行故障仍由整包调用方处理。
     if (!(error instanceof SkillMultiplierValidationError)) throw error
-    throw new CalculatorInputError(label + error.message, { cause: error })
+    throw new CalculatorInputError('自建招式「' + definitionId(raw.id) + '」' + error.message, { cause: error })
   }
 }
 
@@ -296,8 +332,8 @@ export function localSkillDefinitions(entry, presetSkills = []) {
   const issue = localSkillListIssue(entry)
   if (issue) throw new CalculatorInputError(issue)
   const ids = new Set(presetSkills.map(s => s.id))
-  return entry.customSkills.map((raw, index) => {
-    const skill = normalizeSchemeSkill(raw, index)
+  return entry.customSkills.map(raw => {
+    const skill = normalizeSchemeSkill(raw)
     if (ids.has(skill.id)) throw new CalculatorInputError('招式编号重复或与官方冲突 ' + skill.id)
     ids.add(skill.id)
     return skill

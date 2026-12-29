@@ -1,4 +1,4 @@
-import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME, inspectLocalScheme, schemePackFormatError, sharedSchemeStructureIssue, legacySchemeStructureIssue } from '../shared/schemeValidation.js'
+import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME, inspectLocalScheme, schemePackFormatError, sharedSchemeStructureIssue, schemePublicationIssue, legacySchemeStructureIssue } from '../shared/schemeValidation.js'
 import { convertV8SchemePack, upgradedPresetId } from '../shared/schemeV8Conversion.js'
 import { CalculatorInputError } from '../shared/calculatorInputError.js'
 import { convertV7SchemePack, v7SkillDirectoryIssue } from '../shared/schemeV7Conversion.js'
@@ -206,7 +206,7 @@ function checkSharedSchemePack(rawPack) {
     if (Buffer.byteLength(JSON.stringify(original), 'utf8') > MAX_SCHEME_BYTES) {
       throw invalid(key + ' 单条方案超出发布大小上限')
     }
-    const issue = sharedSchemeStructureIssue(original)
+    const issue = schemePublicationIssue(original)
     if (issue) throw invalid(key + ' ' + issue)
   }
   return { entries }
