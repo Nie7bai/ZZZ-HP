@@ -88,14 +88,16 @@ await test('个人批量导出按方案标出已隔离流程的原因，保留�
   }
 })
 
-await test('导出同时说明当前编号无效和旧隔离原因，只报告实际写入的待补标记', async () => {
+for (const templateOnly of [false, true]) await test('导出说明当前编号无效和旧隔离原因，只报告实际写入的待补标记 ' +
+  (templateOnly ? '模板目标' : '直接目标'), async () => {
   const good = scheme('可用')
   const broken = scheme('待核对')
   for (const entry of [good, broken]) {
     entry.customSkills = [own]
+    const skillTargets = [{ kind: 'skill', skillId: 'gone', skillSource: 'custom' }]
     entry.panelState.extraGains = [{ name: '增益', effects: [{
       id: 'fx', kind: 'fixed', stat: 'atkFlat', value: 120,
-      skillTargets: [{ kind: 'skill', skillId: 'gone', skillSource: 'custom' }],
+      ...(templateOnly ? { effectTemplate: { spec: { conditions: { skillTargets } } } } : { skillTargets }),
     }] }]
   }
   broken.flowVariants = { activeId: 'missing', variants: [
@@ -113,6 +115,7 @@ await test('导出同时说明当前编号无效和旧隔离原因，只报告�
   const data = JSON.parse(json)
   const pending = entry => entry.panelState.extraGains[0].effects[0].skillTargetsPendingReview
   assert.equal(pending(data.schemes[good.id]), true)
+  assert.deepEqual(data.schemes[broken.id].panelState, before[broken.id].panelState)
   assert.equal(pending(data.schemes[broken.id]), undefined)
   assert.equal(data.schemes[broken.id].flowVariants.activeId, null)
   assert.deepEqual(data.schemes[broken.id].flowVariants.variants, broken.flowVariants.variants)
@@ -128,6 +131,62 @@ await test('导出同时说明当前编号无效和旧隔离原因，只报告�
     assert.match(result.errors.join(' '), /待核对.*当前流程编号无效/)
     assert.deepEqual(await local.readFullSnapshot(), snapshot)
   } finally { local.close() }
+})
+
+await test('当前套仅缺目录招式时按原文导出，区别于旧隔离套且原因各出现一次', async () => {
+  const entry = scheme('混合', { skillId: 'missing', skillSource: 'preset' })
+  entry.customSkills = [own]
+  entry.flowVariants = { activeId: 'main', variants: [
+    { id: 'old', name: '历史套', kind: 'isolated', reason: '旧错误', rawJson: '{"old":1}' },
+    { id: 'main', name: '主套', kind: 'editable', slots: entry.slots },
+    { id: 'ok', name: '备用', kind: 'editable', slots: [] },
+  ] }
+  delete entry.slots
+  const before = structuredClone(entry)
+  const storage = {
+    readSchemeSnapshot: async () => ({ store: { schemes: { [entry.id]: entry }, dirs: {} }, currentSchemeId: null }),
+    presetSkillsForExport: () => [],
+  }
+  const data = JSON.parse(await exportDamageCalcHistoryFromStorage({ storage }))
+  assert.deepEqual(data.schemes[entry.id].flowVariants, before.flowVariants)
+  const warning = data.warnings.join(' ')
+  assert.match(warning, /混合.*无法重新导入.*保留原文.*主套.*缺少可用招式 missing.*历史套.*旧错误/)
+  assert.doesNotMatch(warning, /主套.*已隔离/)
+  assert.equal(warning.split('缺少可用招式 missing').length, 2)
+  assert.equal(warning.split('旧错误').length, 2)
+})
+
+await test('管理页核对目录后拦截同号官方招式，正常上传按方案保留定义并剔除隔离原文', async t => {
+  const a = scheme('甲')
+  a.flowVariants = { activeId: 'ok', variants: [
+    { id: 'ok', name: '主套', kind: 'editable', slots: a.slots },
+    { id: 'old', name: '旧套', kind: 'isolated', reason: '旧错误', rawJson: '{"private":1}' },
+  ] }
+  delete a.slots
+  const b = scheme('乙')
+  const input = packet([a, b])
+  input.schemes[b.id].customSkills = [{ ...own, baseMult: 456 }]
+  const file = new File([JSON.stringify(input)], 'publish.json')
+  const uploads = []
+  let directory = [{ ...own, source: 'preset', multiplierCorrectionPercent: 100, isPolarDisorder: false }]
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url.endsWith('/calculator-buffs/skills')) return Response.json({ code: 200, data: directory })
+    assert.match(url, /shared-schemes.*admin\/import$/)
+    uploads.push(init.body)
+    return Response.json({ code: 200, data: { imported: 2 } })
+  })
+  for (const mode of ['merge', 'replace']) {
+    await assert.rejects(importSharedSchemesFile(file, mode), /甲.*官方冲突 own/)
+  }
+  assert.equal(uploads.length, 0)
+  directory = []
+  await importSharedSchemesFile(file, 'merge')
+  assert.equal(uploads.length, 1)
+  const body = await uploads[0].get('file').text()
+  assert.doesNotMatch(body, /rawJson|private/)
+  const { schemes } = JSON.parse(body)
+  assert.deepEqual([a, b].map(entry => schemes[entry.id].customSkills[0].baseMult), [123, 456])
+  assert.deepEqual(schemes[a.id].flowVariants.variants, [a.flowVariants.variants[0]])
 })
 
 await test('管理页先校验全包，损坏方案定位到路径且不请求目录或上传', async t => {

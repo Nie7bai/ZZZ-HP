@@ -115,6 +115,34 @@ test('共用方案保留仅经额外 Buff 引用的完整自建招式依赖', ()
   assert.equal(again.payload.panelState.extraGains[0].effects[0].skillTargetsPendingReview, true)
 })
 
+test('共用留档区分仅模板指定招式的原件和已写入待补标记的原件', () => {
+  const skillTargets = ['custom-a', 'missing'].map(skillId => ({ kind: 'skill', skillSource: 'custom', skillId }))
+  const pack = packWith({
+    '/测试': {
+      name: '测试',
+      flowVariants: { activeId: 'ok', variants: [
+        { id: 'ok', name: '主套', kind: 'editable', slots: [] },
+        { id: 'old', name: '旧套', kind: 'isolated', reason: '旧错误', rawJson: '{"private":1}' },
+      ] },
+      panelState: { extraGains: [{ effects: [{
+        id: 'fx', effectTemplate: { spec: { conditions: { skillTargets } } },
+      }] }] },
+    },
+  })
+  const original = structuredClone(pack.schemes['/测试'])
+  const { rows, quarantined } = buildSharedSchemeRows(pack)
+  const projected = rows[0].payload.panelState.extraGains[0].effects[0]
+  assert.equal(projected.skillTargetsPendingReview, true)
+  assert.deepEqual(projected.pendingCustomSkillRefs, [{ skillId: 'custom-a', skillSource: 'custom' }])
+  assert.deepEqual(quarantined[0].raw, original)
+  assert.deepEqual(pack.schemes['/测试'], original)
+  const marked = structuredClone(pack)
+  marked.schemes['/测试'].panelState.extraGains[0].effects[0] = projected
+  const second = buildSharedSchemeRows(marked).quarantined[0]
+  assert.deepEqual(second.raw, marked.schemes['/测试'])
+  assert.notEqual(second.id, quarantined[0].id)
+})
+
 function spyOnImportTransaction(t, { failOnInsert = 0 } = {}) {
   const calls = []
   let inserts = 0

@@ -481,12 +481,14 @@ export function reviewGainTargets(panel, directory, notices, options = {}) {
       if (options.legacyCustomIds && prior !== undefined) fail('增益含旧自建招式引用，请自行核对')
       const wasPending = effect.skillTargetsPendingReview === true || conditions?.skillTargetsPendingReview === true
       if (prior !== undefined && (!wasPending || !Array.isArray(prior))) fail('待补记录无效')
+      if (effect.skillTargets === undefined && conditions === undefined && effect.skillTargetsPendingReview === undefined) return effect
       const confirmed = new Set()
       const ids = new Set()
       let missing = false
       function resolve(part) {
         if (part.skillTargetsPendingReview !== undefined && typeof part.skillTargetsPendingReview !== 'boolean') fail('待补标记无效')
-        if (part.skillTargets === undefined) return part
+        // 只有模板指定目标时，后续也会在效果副本上补写目标和待补证据。
+        if (part.skillTargets === undefined) return { ...part }
         if (!Array.isArray(part.skillTargets)) fail('目标必须为数组')
         const skillTargets = part.skillTargets.map(raw => {
           const target = normalizeNewBuffSkillTarget(raw)

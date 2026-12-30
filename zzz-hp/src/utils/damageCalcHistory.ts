@@ -444,17 +444,24 @@ export function buildDamageCalcHistoryPack(input: {
     const stored = inspectStoredFlows(entry)
     const report = inspectLocalScheme(stored, input.presetSkills ?? [])
     const { blockingReason, reason } = report
-    // 受阻时原样导出，不能把候选副本中的待补标记说成已写入。
-    schemes[key] = blockingReason ? stored : report.entry
-    if (blockingReason || reason) {
-      const details = blockingReason && reason && !blockingReason.endsWith(reason)
-        ? blockingReason + '。' + reason
-        : blockingReason || reason
-      warnings.push(schemeKeyToPath(key) + ' ' + details)
+    const path = schemeKeyToPath(key)
+    if (blockingReason) {
+      // 受阻时保留原文。检查副本中的隔离状态和待补标记没有写入导出文件。
+      schemes[key] = stored
+      const activeId = stored.flowVariants?.activeId
+      const cause = stored.flowVariants && !activeId ? '当前流程编号无效' : '当前流程未通过本次检查'
+      const details: string[] = []
+      for (const row of report.reports) {
+        if (!row.reason) continue
+        if (row.id === activeId) details.unshift(row.reason)
+        else details.push(row.reason)
+      }
+      warnings.push([path + ' ' + cause + '，暂时无法重新导入，已保留原文', ...details].join('。'))
+      continue
     }
-    if (!blockingReason) {
-      for (const notice of report.notices) warnings.push(schemeKeyToPath(key) + ' ' + notice)
-    }
+    schemes[key] = report.entry
+    if (reason) warnings.push(path + ' ' + reason)
+    for (const notice of report.notices) warnings.push(path + ' ' + notice)
   }
   const dirs = selectedIds.size > 0 ? pruneDirsForSchemes(store.dirs, schemes) : store.dirs
   for (const { folder, name, exportedName } of renamed) {
