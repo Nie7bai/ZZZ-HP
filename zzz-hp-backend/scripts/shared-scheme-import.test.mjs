@@ -184,7 +184,7 @@ test('当前套的阻断原因与全部隔离记录分开，不自动改选可�
     assert.equal(report.activeId, null)
     assert.deepEqual(report.healthy.map(flow => flow.id), ['ok'])
     assert.match(report.blockingReason, activeId === 'bad' ? /当前流程.*损坏套.*已隔离.*原错误/ : /当前流程编号无效/)
-    assert.doesNotMatch(report.blockingReason, /其他套|无关错误|private/)
+    assert.doesNotMatch(report.blockingReason, /其他套|无关错误|private|选择可用流程/)
     assert.match(report.reason, /无关错误.*原错误/)
   }
 })
@@ -218,6 +218,12 @@ for (const mode of ['merge', 'replace']) {
       [{ slots:undefined, flowVariants:{ variants:{} } }, /流程列表结构无效/],
       [{ slots:undefined, flowVariants:{ variants:[{ id:'a', kind:'editable', slots:[null] }] } }, /流程结构无效/],
       [{ slots:undefined, flowVariants:{ activeId:'typo', variants } }, /当前流程编号无效/],
+      ...[{ skillId: 'absent' }, { skillId: 'x', unboundReason: '未绑定' }].map(ref => [
+        { slots:undefined, flowVariants:{ activeId:'missing', variants:[{
+          id:'sole', name:'唯一套', kind:'editable',
+          slots:[{ flow:[{ id:'r', skillSource:'custom', count:1, ...ref }] }],
+        }] } }, /当前流程编号无效/,
+      ]),
       [{ slots:undefined, flowVariants:{ variants } }, /当前流程编号无效/],
       [{ slots:undefined, flowVariants:{ activeId:{ toString:'bad' }, variants } }, /当前流程编号无效/],
       [{ slots:undefined, flowVariants:{ activeId:'bad', variants } }, /当前流程.*损坏套.*已隔离.*原错误/],
@@ -240,7 +246,7 @@ for (const mode of ['merge', 'replace']) {
         assert.equal(result.code, 400)
         assert.ok(result.message.includes(key), result.message)
         assert.match(result.message, reason)
-        assert.doesNotMatch(result.message, /其他套|无关错误|private/)
+        assert.doesNotMatch(result.message, /其他套|无关错误|private|选择可用流程/)
       }
     }
     assert.equal(pool.query.mock.callCount(), 0)

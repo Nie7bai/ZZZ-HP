@@ -443,11 +443,18 @@ export function buildDamageCalcHistoryPack(input: {
   for (const [key, entry] of Object.entries(schemes)) {
     const stored = inspectStoredFlows(entry)
     const report = inspectLocalScheme(stored, input.presetSkills ?? [])
-    // 导出保留无法计算的原文，不能因为本机缺少依赖而跳过整套。
-    schemes[key] = report.blockingReason ? stored : report.entry
-    const reason = report.reason || report.blockingReason
-    if (reason) warnings.push(schemeKeyToPath(key) + ' ' + reason)
-    warnings.push(...report.notices)
+    const { blockingReason, reason } = report
+    // 受阻时原样导出，不能把候选副本中的待补标记说成已写入。
+    schemes[key] = blockingReason ? stored : report.entry
+    if (blockingReason || reason) {
+      const details = blockingReason && reason && !blockingReason.endsWith(reason)
+        ? blockingReason + '。' + reason
+        : blockingReason || reason
+      warnings.push(schemeKeyToPath(key) + ' ' + details)
+    }
+    if (!blockingReason) {
+      for (const notice of report.notices) warnings.push(schemeKeyToPath(key) + ' ' + notice)
+    }
   }
   const dirs = selectedIds.size > 0 ? pruneDirsForSchemes(store.dirs, schemes) : store.dirs
   for (const { folder, name, exportedName } of renamed) {

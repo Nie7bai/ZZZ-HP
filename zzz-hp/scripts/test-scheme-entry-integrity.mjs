@@ -88,6 +88,48 @@ await test('个人批量导出按方案标出已隔离流程的原因，保留�
   }
 })
 
+await test('导出同时说明当前编号无效和旧隔离原因，只报告实际写入的待补标记', async () => {
+  const good = scheme('可用')
+  const broken = scheme('待核对')
+  for (const entry of [good, broken]) {
+    entry.customSkills = [own]
+    entry.panelState.extraGains = [{ name: '增益', effects: [{
+      id: 'fx', kind: 'fixed', stat: 'atkFlat', value: 120,
+      skillTargets: [{ kind: 'skill', skillId: 'gone', skillSource: 'custom' }],
+    }] }]
+  }
+  broken.flowVariants = { activeId: 'missing', variants: [
+    { id: 'old', name: '历史套', kind: 'isolated', reason: '', rawJson: '{"old":1}' },
+    { id: 'ok', name: '备用', kind: 'editable', slots: broken.slots },
+  ] }
+  delete broken.slots
+  const schemes = { [good.id]: good, [broken.id]: broken }
+  const before = structuredClone(schemes)
+  const storage = {
+    readSchemeSnapshot: async () => ({ store: { schemes, dirs: {} }, currentSchemeId: null }),
+    presetSkillsForExport: () => [],
+  }
+  const json = await exportDamageCalcHistoryFromStorage({ storage })
+  const data = JSON.parse(json)
+  const pending = entry => entry.panelState.extraGains[0].effects[0].skillTargetsPendingReview
+  assert.equal(pending(data.schemes[good.id]), true)
+  assert.equal(pending(data.schemes[broken.id]), undefined)
+  assert.equal(data.schemes[broken.id].flowVariants.activeId, null)
+  assert.deepEqual(data.schemes[broken.id].flowVariants.variants, broken.flowVariants.variants)
+  assert.deepEqual(schemes, before)
+  assert.match(data.warnings.join(' '), /待核对.*当前流程编号无效.*历史套.*已隔离/)
+  const markers = data.warnings.filter(text => text.includes('已标记待补'))
+  assert.equal(markers.length, 1)
+  assert.match(markers[0], /\/可用.*额外增益/)
+  const local = open(new IDBFactory())
+  try {
+    const snapshot = await local.readFullSnapshot()
+    const result = await importDamageCalcHistoryIntoStorage(json, { mode: 'replace', storage: local })
+    assert.match(result.errors.join(' '), /待核对.*当前流程编号无效/)
+    assert.deepEqual(await local.readFullSnapshot(), snapshot)
+  } finally { local.close() }
+})
+
 await test('管理页先校验全包，损坏方案定位到路径且不请求目录或上传', async t => {
   const request = t.mock.method(globalThis, 'fetch', async () => { throw new Error('目录不可用') })
   const variants = [
@@ -105,6 +147,9 @@ await test('管理页先校验全包，损坏方案定位到路径且不请求�
       [{ slots:undefined, flowVariants:{ variants:{} } }, /坏方案.*流程列表结构无效/],
       [{ slots:undefined, flowVariants:{ variants:[{ id:'a', kind:'editable', slots:[null] }] } }, /坏方案.*流程结构无效/],
       [{ slots:undefined, flowVariants:{ activeId:'typo', variants } }, /坏方案.*当前流程编号无效/],
+      [{ slots:undefined, flowVariants:{ activeId:'gone', variants:[
+        { id:'one', name:'唯一套', kind:'editable', slots:scheme('缺定义', {skillId:'missing'}).slots },
+      ] } }, /坏方案.*当前流程编号无效/],
       [{ slots:undefined, flowVariants:{ activeId:'old', variants } }, /坏方案.*当前流程.*旧套.*已隔离/],
       [{ slots:undefined, flowVariants:{ activeId:'old', variants:[
         { id:'broken', name:'损坏备用', kind:'editable', slots:[null] }, ...variants,
@@ -113,7 +158,11 @@ await test('管理页先校验全包，损坏方案定位到路径且不请求�
       const input = packet([scheme('健康'), scheme('坏方案')])
       Object.assign(input.schemes['s:/坏方案'], patch)
       const file = new File([JSON.stringify(input)], 'mixed.json')
-      await assert.rejects(importSharedSchemesFile(file, mode), reason)
+      await assert.rejects(importSharedSchemesFile(file, mode), error => {
+        assert.match(error.message, reason)
+        assert.doesNotMatch(error.message, /选择可用流程/)
+        return true
+      })
     }
   }
   assert.equal(request.mock.callCount(), 0)

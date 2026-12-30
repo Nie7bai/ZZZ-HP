@@ -187,17 +187,16 @@ export function activeFlowIssue(source, archive, details = '') {
   if (!originals.length) return archive.variants[0].reason
   const id = source.activeId
   const index = typeof id === 'string' && id.trim() ? originals.findIndex(row => row?.id === id) : -1
-  const canChoose = archive.variants.some(row => row.kind === 'editable')
+  const allIsolated = archive.variants.every(row => row.kind === 'isolated')
   if (index < 0) {
-    if (canChoose) return '当前流程编号无效，请先选择可用流程'
+    if (!allIsolated) return '当前流程编号无效'
     const causes = details || archive.variants.map(row => row.name + ' ' + (row.reason || '已隔离')).join('；')
-    return '没有可用流程。' + causes
+    return '当前流程编号无效，没有可用流程。' + causes
   }
-  const advice = canChoose ? '，请先选择可用流程' : '，没有可用流程，请核对原件'
   const flow = archive.variants[index]
   // 有效的原编号被重新分配，说明同号流程不唯一，不能将第一套的错误归给当前套。
-  if (flow.id !== id) return '当前流程编号重复' + advice
-  return `当前流程「${flow.name}」已隔离` + advice + (flow.reason ? '。' + flow.reason : '')
+  if (flow.id !== id) return '当前流程编号重复'
+  return `当前流程「${flow.name}」已隔离` + (allIsolated ? '，没有可用流程' : '') + (flow.reason ? '。' + flow.reason : '')
 }
 
 /** 单套与多套使用同样的编排检查，隔离时保留原文。 */
