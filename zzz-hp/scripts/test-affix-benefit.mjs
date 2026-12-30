@@ -940,15 +940,15 @@ console.log('\n[10] 当前词条收益（与新增档收益可切换）')
   })
   const crit = currentTable.rows.find((row) => row.target === 'panel:critRate')
   check('当前暴击词条档数回填', crit?.currentRolls === 3, String(crit?.currentRolls))
-  const expected = evaluateAffixCounts(ctx, baseCounts).grandTotal -
-    evaluateAffixCounts(ctx, { ...baseCounts, critRate: 2 }).grandTotal
+  const critWithoutLast = evaluateAffixCounts(ctx, { ...baseCounts, critRate: 2 }).grandTotal
+  const expected = evaluateAffixCounts(ctx, baseCounts).grandTotal - critWithoutLast
   check(
     '当前暴击词条收益 = 当前第 3 档（只移除 1 档）的单独伤害差',
     crit != null && Math.abs(crit.currentDamageDelta - expected) < 1e-4,
     `${crit?.currentDamageDelta} vs ${expected}`,
   )
-  const allCritRollsDelta = evaluateAffixCounts(ctx, baseCounts).grandTotal -
-    evaluateAffixCounts(ctx, { ...baseCounts, critRate: 0 }).grandTotal
+  const zeroCritDamage = evaluateAffixCounts(ctx, { ...baseCounts, critRate: 0 }).grandTotal
+  const allCritRollsDelta = evaluateAffixCounts(ctx, baseCounts).grandTotal - zeroCritDamage
   check(
     '当前这一档收益区别于移除整条 3 档暴击的总收益',
     crit != null && Math.abs(crit.currentDamageDelta - allCritRollsDelta) > 1e-4,
@@ -958,6 +958,16 @@ console.log('\n[10] 当前词条收益（与新增档收益可切换）')
     '当前词条总收益 = 移除该词条当前全部 3 档暴击的伤害差',
     crit != null && Math.abs((crit.currentTotalDamageDelta ?? 0) - allCritRollsDelta) < 1e-4,
     `${crit?.currentTotalDamageDelta} vs ${allCritRollsDelta}`,
+  )
+  check(
+    '当前词条单独收益率 = 增量 ÷ 移除这一档后的总伤',
+    crit != null && Math.abs(crit.currentPercentDelta - (expected / critWithoutLast) * 100) < 1e-4,
+    `${crit?.currentPercentDelta} vs ${(expected / critWithoutLast) * 100}`,
+  )
+  check(
+    '当前词条总收益率 = 总增量 ÷ 移除该词条后的总伤',
+    crit != null && Math.abs((crit.currentTotalPercentDelta ?? 0) - (allCritRollsDelta / zeroCritDamage) * 100) < 1e-4,
+    `${crit?.currentTotalPercentDelta} vs ${(allCritRollsDelta / zeroCritDamage) * 100}`,
   )
   check('当前词条收益率 > 0', crit != null && crit.currentPercentDelta > 0, String(crit?.currentPercentDelta))
   const critRows = currentTable.rows.filter((row) => row.target === 'panel:critRate')
@@ -978,7 +988,6 @@ console.log('\n[10] 当前词条收益（与新增档收益可切换）')
     critSeries?.cumulativePercent.length === 4,
     String(critSeries?.cumulativePercent.length),
   )
-  const zeroCritDamage = evaluateAffixCounts(ctx, { ...baseCounts, critRate: 0 }).grandTotal
   const fullCritDamage = evaluateAffixCounts(ctx, baseCounts).grandTotal
   check(
     '当前词条曲线第 3 档累计 = 相对 0 档全投入的提升',
@@ -1053,6 +1062,75 @@ console.log('\n[10] 当前词条收益（与新增档收益可切换）')
       withoutCurrent.currentTotal.rolls === 0 &&
       withoutCurrent.currentTotal.mainStatCount === 0 &&
       withoutCurrent.currentTotal.damageDelta === 0,
+  )
+
+  // 非整数档数：5 条标准暴击（每档 2.4）按自定义每档 4.8 折算为 2.5 档
+  const fractionalEntries = library.map((entry) =>
+    entry.target === 'panel:critRate' ? { ...entry, perRoll: 4.8 } : entry)
+  const fractionalCounts = { ...createEmptyAffixCounts(), critRate: 5 }
+  const fractionalTable = computeAffixBenefitTable({
+    ctx,
+    baseCounts: fractionalCounts,
+    entries: fractionalEntries,
+    rollsPerStep: 1,
+    currentCounts: fractionalCounts,
+    currentMainStats: driveDiscMainStats,
+  })
+  const fractionalCrit = fractionalTable.rows.find((row) => row.target === 'panel:critRate')
+  check(
+    '非整数档数回填：5 条标准暴击 ÷ 每档 4.8 = 2.5 档',
+    fractionalCrit?.currentRolls === 2.5,
+    String(fractionalCrit?.currentRolls),
+  )
+  const fractionalFull = evaluateAffixCounts(ctx, fractionalCounts).grandTotal
+  const fractionalWithoutLastStep = evaluateAffixCounts(ctx, { ...fractionalCounts, critRate: 4 }).grandTotal
+const fractionalWithoutOneRoll = evaluateAffixCounts(ctx, { ...fractionalCounts, critRate: 3 }).grandTotal
+  const fractionalZero = evaluateAffixCounts(ctx, { ...fractionalCounts, critRate: 0 }).grandTotal
+  check(
+    '非整数档数：当前词条单独收益 = 保留本地一档口径（1.5 → 2.5）的增量',
+    fractionalCrit != null && Math.abs(fractionalCrit.currentDamageDelta - (fractionalFull - fractionalWithoutOneRoll)) < 1e-4,
+    `${fractionalCrit?.currentDamageDelta} vs ${fractionalFull - fractionalWithoutOneRoll}`,
+  )
+  check(
+    '非整数档数：当前词条单独收益率 = 增量 ÷ 移除一整档后的总伤',
+    fractionalCrit != null &&
+      Math.abs(fractionalCrit.currentPercentDelta - ((fractionalFull - fractionalWithoutOneRoll) / fractionalWithoutOneRoll) * 100) < 1e-4,
+    `${fractionalCrit?.currentPercentDelta} vs ${((fractionalFull - fractionalWithoutOneRoll) / fractionalWithoutOneRoll) * 100}`,
+  )
+  check(
+    '非整数档数：当前词条总收益率 = 总增量 ÷ 移除全部 2.5 档后的总伤',
+    fractionalCrit != null &&
+      Math.abs(fractionalCrit.currentTotalPercentDelta - ((fractionalFull - fractionalZero) / fractionalZero) * 100) < 1e-4,
+    `${fractionalCrit?.currentTotalPercentDelta} vs ${((fractionalFull - fractionalZero) / fractionalZero) * 100}`,
+  )
+  const fractionalSeries = computeCurrentAffixBenefitSeriesForTable(
+    {
+      ctx,
+      baseCounts: fractionalCounts,
+      entries: fractionalEntries,
+      rollsPerStep: 1,
+      currentCounts: fractionalCounts,
+      currentMainStats: driveDiscMainStats,
+      maxCurveSeries: 10,
+    },
+    { rows: [fractionalCrit] },
+  ).find((series) => series.key === fractionalCrit?.entryId)
+  check(
+    '非整数档数：曲线各点实际档数为 0 / 1 / 2 / 2.5',
+    fractionalSeries?.endRoll === 2.5 && fractionalSeries.cumulativePercent.length === 4,
+    JSON.stringify([fractionalSeries?.endRoll, fractionalSeries?.cumulativePercent.length]),
+  )
+  check(
+    '非整数档数：曲线末段按实际剩余半档（2 → 2.5）计算',
+    fractionalSeries != null &&
+      Math.abs(fractionalSeries.marginalPercent.at(-1) - ((fractionalFull - fractionalWithoutLastStep) / fractionalWithoutLastStep) * 100) < 1e-4,
+    `${fractionalSeries?.marginalPercent.at(-1)} vs ${((fractionalFull - fractionalWithoutLastStep) / fractionalWithoutLastStep) * 100}`,
+  )
+  check(
+    '非整数档数：曲线最后一点累计收益率 = 表侧总收益率',
+    fractionalSeries != null && fractionalCrit != null &&
+      Math.abs(fractionalSeries.cumulativePercent.at(-1) - fractionalCrit.currentTotalPercentDelta) < 1e-4,
+    `${fractionalSeries?.cumulativePercent.at(-1)} vs ${fractionalCrit?.currentTotalPercentDelta}`,
   )
 }
 

@@ -121,7 +121,7 @@ export interface FlowBuffOverride {
 export interface FlowEntry {
   elementOverride?: AgentElement | null
   id: string
-  /** 仅在本流程、本槽位内标识编排分组。成员次数必须为 1。 */
+  /** 仅在本流程、本槽位内标识编排分组。成员次数不限，可为 0 或任意非负整数。 */
   editorGroupId?: string
   /** 该流程所属角色；为将来三条流程合并显示预留 */
   ownerAgentId: string
