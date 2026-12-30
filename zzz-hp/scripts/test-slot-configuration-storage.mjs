@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 import { createEmptyExternalPanel } from '../src/types/calculatorPanel.ts'
 import { CALCULATOR_STORAGE_SCHEMA, createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
-import { checkCalculatorStorage, readOriginalStores, V7_DATABASE, V8_DATABASE } from '../src/utils/calculatorStorageMigration.ts'
+import { checkCalculatorStorage, readOriginalStores, V6_DATABASE, V7_DATABASE, V8_DATABASE } from '../src/utils/calculatorStorageMigration.ts'
 import { originalForDownload, previewBrowserUpgrade, readUpgradeHistory, upgradeFile } from '../src/utils/calculatorV6Upgrade.ts'
 import { importDamageCalcHistoryIntoStorage, previewSchemeImport, useSharedSchemeIntoStorage, exportDamageCalcHistoryFromStorage, exportQuarantinedScheme } from '../src/utils/damageCalcHistory.ts'
 import { businessContent, resolveDraftWriteMode } from '../src/utils/draftWriteMode.ts'
@@ -196,6 +196,39 @@ for (const merge of [false, true]) {
     await assert.rejects(() => previewBrowserUpgrade({...opts,version:7}),/已执行/)
   }
   assert.deepEqual(await storage.readUpgradeArchive(7), receipt)
+  storage.close()
+}
+
+{
+  const { factory, storage } = options()
+  const check = () => checkCalculatorStorage({ factory, storage, getLegacyItem: () => null })
+  assert.equal((await check()).notice, '')
+  await database(factory, V6_DATABASE, () => {})
+  await oldDB(factory, { version: 7, rows: [] })
+  await oldDB(factory, { receipt: { key: 'upgrade-v7', backup: 'original', history: 'history' } })
+  const before = await raw(factory, V8_DATABASE)
+  const reads = []
+  const { get, getAll, getAllKeys } = IDBObjectStore.prototype
+  try {
+    for (const [method, read] of Object.entries({ get, getAll, getAllKeys })) {
+      IDBObjectStore.prototype[method] = function (...args) {
+        if (this.transaction.db.name === V8_DATABASE) reads.push([this.name, method, ...args])
+        return read.apply(this, args)
+      }
+    }
+    const { notice } = await check()
+    assert.match(notice, /检测到 v8/)
+    assert.match(notice, /检测到 v6/)
+    assert.doesNotMatch(notice, /检测到 v7|无法确认/)
+    assert.deepEqual(reads, [['meta', 'get', 'schemePackVersion']])
+  } finally { Object.assign(IDBObjectStore.prototype, { get, getAll, getAllKeys }) }
+  assert.deepEqual(await raw(factory, V8_DATABASE), before)
+  await mutate(factory, V8_DATABASE, tx => tx.objectStore('meta').put({ key: 'upgrade-v6', backup: null }))
+  assert.doesNotMatch((await check()).notice, /检测到 v6/)
+  await assert.rejects(originalForDownload(6, storage, factory), /升级记录损坏/)
+  await mutate(factory, V8_DATABASE, tx => tx.objectStore('meta').put({ key: 'schemePackVersion', value: 99 }))
+  assert.match((await check()).notice, /无法确认.*v8/)
+  assert.equal((await check()).status, 'ready')
   storage.close()
 }
 

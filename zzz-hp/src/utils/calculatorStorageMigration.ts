@@ -31,10 +31,10 @@ async function databaseInfo(factory: IDBFactory) {
 }
 
 // 不指定版本。探测与打开之间若旧库已被删除，终止创建事务。
-export async function readOriginalStores(factory: IDBFactory, selected?: string[], name = OLD_DATABASE) {
+async function openOriginalDatabase(factory: IDBFactory, name: string) {
   const request = factory.open(name)
   request.onupgradeneeded = () => request.transaction?.abort()
-  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+  return new Promise<IDBDatabase>((resolve, reject) => {
     let blocked = false
     request.onblocked = () => {
       blocked = true
@@ -43,14 +43,22 @@ export async function readOriginalStores(factory: IDBFactory, selected?: string[
     request.onsuccess = () => blocked ? request.result.close() : resolve(request.result)
     request.onerror = () => reject(request.error)
   })
+}
+
+function readComplete(tx: IDBTransaction) {
+  return new Promise<void>((ok, fail) => {
+    tx.oncomplete = () => ok()
+    tx.onabort = () => fail(tx.error ?? new Error('读取旧库中断'))
+  })
+}
+
+export async function readOriginalStores(factory: IDBFactory, selected?: string[], name = OLD_DATABASE) {
+  const db = await openOriginalDatabase(factory, name)
   try {
     const names = Array.from(db.objectStoreNames).filter(name => !selected || selected.includes(name))
     if (!names.length) return { version: db.version, stores: {} }
     const tx = db.transaction(names, 'readonly')
-    const done = new Promise<void>((ok,no) => {
-      tx.oncomplete = () => ok()
-      tx.onabort = () => no(tx.error ?? new Error('读取旧库中断'))
-    })
+    const done = readComplete(tx)
     const reads = names.map(async name => {
       const store = tx.objectStore(name)
       const [keys, values] = await Promise.all([requestResult(store.getAllKeys()), requestResult(store.getAll())])
@@ -58,6 +66,26 @@ export async function readOriginalStores(factory: IDBFactory, selected?: string[
     })
     const [rows] = await Promise.all([Promise.all(reads),done])
     return { version: db.version, stores: Object.fromEntries(rows) }
+  } finally { db.close() }
+}
+
+const V8_META_ERROR = '无法核对 v8 旧库升级记录，请先取回 v8 原件'
+
+// 启动提示只关心标记是否存在。取回及确认升级仍由 readSavedUpgrade 校验备份正文。
+async function v8UpgradeMarkers(factory: IDBFactory) {
+  const db = await openOriginalDatabase(factory, V8_DATABASE)
+  try {
+    if (!db.objectStoreNames.contains('meta')) throw new Error(V8_META_ERROR)
+    const tx = db.transaction('meta', 'readonly')
+    const meta = tx.objectStore('meta')
+    const [version, v6, v7] = await Promise.all([
+      requestResult(meta.get('schemePackVersion')),
+      requestResult(meta.getKey('upgrade-v6')),
+      requestResult(meta.getKey('upgrade-v7')),
+      readComplete(tx),
+    ])
+    if (version?.value !== 8 || meta.keyPath !== 'key') throw new Error(V8_META_ERROR)
+    return { 6: v6 !== undefined, 7: v7 !== undefined }
   } finally { db.close() }
 }
 
@@ -79,7 +107,7 @@ export async function readSavedUpgrade(version: UpgradeVersion, storage: Calcula
   const original = await readOriginalStores(factory, ['meta'], V8_DATABASE)
   const records = original.stores.meta?.values
   if (!records || !records.some(row => row.key === 'schemePackVersion' && row.value === 8)) {
-    throw new Error('无法核对 v8 旧库升级记录，请先取回 v8 原件')
+    throw new Error(V8_META_ERROR)
   }
   return earlierUpgradeFromMeta(records, version)
 }
@@ -185,12 +213,15 @@ export async function checkCalculatorStorage({
     notice = '旧档读取未完成，原件仍在原位置。' + String(err) + '。请在方案库取回原件或刷新重试。'
   }
   try {
-    const dbs = await factory.databases()
+    const names = new Set((await factory.databases()).map(db => db.name))
+    let earlier: Record<6 | 7, boolean> | undefined
     for (const version of [8, 7, 6] as const) {
-      if (dbs.some(db => db.name === UPGRADE_DATABASES[version]) && !await storage.hasUpgradeArchive(version) &&
-          (version === 8 || !dbs.some(db => db.name === V8_DATABASE) || !await readSavedUpgrade(version, storage, factory))) {
-        notice += ' 检测到 v' + version + ' 方案库，可在「方案库 → 更多」取回原件并升级。'
+      if (!names.has(UPGRADE_DATABASES[version]) || await storage.hasUpgradeArchive(version)) continue
+      if (version !== 8 && names.has(V8_DATABASE)) {
+        earlier ??= await v8UpgradeMarkers(factory)
+        if (earlier[version]) continue
       }
+      notice += ' 检测到 v' + version + ' 方案库，可在「方案库 → 更多」取回原件并升级。'
     }
   } catch (error) {
     notice += ' 无法确认历史方案库状态，请在「方案库 → 更多」重试取回。' + String(error)
