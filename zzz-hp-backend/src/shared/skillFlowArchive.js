@@ -76,30 +76,31 @@ export function invalidFlowOption(slots) {
     if (!record(slot) || !Array.isArray(slot.flow)) continue
     for (const [rowIndex, row] of slot.flow.entries()) {
       if (!record(row)) continue
-      const position = flowRowPosition(slotIndex, rowIndex)
       const rowId = readFlowRowId(row.id)
       if (rowId === null) {
-        issue ??= `${position}的行号为空或无效，请导出原文核对`
+        issue ??= flowRowPosition(slotIndex, rowIndex) + '的行号为空或无效，请导出原文核对'
       } else if (rowPositions.has(rowId)) {
-        issue ??= `${position}的行号「${rowId}」与${rowPositions.get(rowId)}重复，请导出原文核对`
-      } else rowPositions.set(rowId, position)
+        const first = rowPositions.get(rowId)
+        issue ??= flowRowPosition(slotIndex, rowIndex) + '的行号「' + rowId + '」与' +
+          flowRowPosition(first.slotIndex, first.rowIndex) + '重复，请导出原文核对'
+      } else rowPositions.set(rowId, { slotIndex, rowIndex })
       if (hasRetiredFlowFields(row)) {
         const legacy = array(slot.prepared).find(item => item?.id === row.preparedId)?.skillGroupId
-        retired.push(position + '（行 ' + referenceLabel(row.id) + '，准备项 ' + referenceLabel(row.preparedId)
+        retired.push(flowRowPosition(slotIndex, rowIndex) + '（行 ' + referenceLabel(row.id) + '，准备项 ' + referenceLabel(row.preparedId)
           + (legacy ? '，旧组 ' + referenceLabel(legacy) : '') + '）')
       }
       if (!skillReferenceId(row.skillId) || !['custom','preset'].includes(row.skillSource)) {
-        issue ??= position + ' 行「' + referenceLabel(row.id) + '」 招式编号或来源非法 ' + referenceLabel(row.skillId) + ' / ' + skillSourceLabel(row.skillSource)
+        issue ??= flowRowPosition(slotIndex, rowIndex) + ' 行「' + referenceLabel(row.id) + '」 招式编号或来源非法 ' + referenceLabel(row.skillId) + ' / ' + skillSourceLabel(row.skillSource)
       }
       if (!Number.isSafeInteger(row.count) || row.count < 0) {
-        issue ??= position + '（行 ' + referenceLabel(row.id) + '）的次数必须是非负整数'
+        issue ??= flowRowPosition(slotIndex, rowIndex) + '（行 ' + referenceLabel(row.id) + '）的次数必须是非负整数'
       }
       if (row.editorGroupId !== undefined &&
           (typeof row.editorGroupId !== 'string' || !row.editorGroupId.trim())) {
-        issue ??= position + '（行 ' + referenceLabel(row.id) + '）的编排分组编号无效，请导出原文核对'
+        issue ??= flowRowPosition(slotIndex, rowIndex) + '（行 ' + referenceLabel(row.id) + '）的编排分组编号无效，请导出原文核对'
       }
       const option = invalidFlowRowOption(row)
-      if (option) issue ??= `${position}的${option}无效`
+      if (option) issue ??= `${flowRowPosition(slotIndex, rowIndex)}的${option}无效`
     }
   }
   if (retired.length) {
@@ -359,20 +360,27 @@ function anomalyParticipantIssue(row, ref, owner, teamSlots) {
 
 /** 准备、计伤和存档共用的引用判断。保留原行位置，不把备用项提升为必需依赖。 */
 export function inspectFlowReferences(slots, teamSlots, findSkill, label = '') {
-  const issues = []
-  const required = []
   const invalid = invalidFlowOption(slots)
-  if (invalid) issues.push(invalid)
+  return collectFlowReferences(slots, teamSlots, findSkill, invalid ? [invalid] : [], label)
+}
+
+function collectFlowReferences(slots, teamSlots, findSkill, issues, label, variantName = '') {
+  const required = []
   for (const [slotIndex,slot] of array(slots).entries()) {
     const owner = teamSlots?.[slotIndex]?.agentId
-    const position = (label + ' 槽位 ' + (slotIndex + 1)).trim()
     for (const [rowIndex,row] of array(slot?.flow).entries()) {
       const ref = resolveSkillReference(row, findSkill, owner)
       const referenceIssue = eventReferenceIssue(row, ref, owner)
       const participantIssue = referenceIssue ? '' : anomalyParticipantIssue(row, ref, owner, teamSlots)
       const reason = referenceIssue || participantIssue
-      const where = position + ' 行' + (rowIndex + 1) + '「' + referenceLabel(row?.id) + '」 招式 ' + referenceLabel(ref.id) + '（' + skillSourceLabel(row?.skillSource) + '）'
-      if (reason) issues.push(where + ' ' + reason)
+      let where = ''
+      if (reason) {
+        const name = [label, variantName].filter(Boolean).join(' / ')
+        const position = (name + ' 槽位 ' + (slotIndex + 1)).trim()
+        where = position + ' 行' + (rowIndex + 1) + '「' + referenceLabel(row?.id) + '」 招式 ' +
+          referenceLabel(ref.id) + '（' + skillSourceLabel(row?.skillSource) + '）'
+        issues.push(where + ' ' + reason)
+      }
       required.push({ ...ref, slotIndex, row, rowIndex, where, reason, missingAnomalyParticipant: Boolean(participantIssue) })
     }
   }
@@ -388,8 +396,8 @@ export function inspectSchemeFlows(entry, directory, options = {}, archive = sch
       reports.push({ id: variant.id, reason: [entry.name,variant.name,variant.reason || '已隔离，请核对原文'].filter(Boolean).join(' / '), required: [] })
       return variant
     }
-    const label = [entry.name, variant.name].filter(Boolean).join(' / ')
-    const report = inspectFlowReferences(variant.slots, entry.teamSlots, directory.lookup, label)
+    // 可编辑套在解析流程结构时已检查行号、次数和编排，只需按本次目录核对引用。
+    const report = collectFlowReferences(variant.slots, entry.teamSlots, directory.lookup, [], entry.name, variant.name)
     reports.push({ id: variant.id, ...report })
     if (report.reason) {
       const raw = single ? { ...variant, slots: entry.slots } : entry.flowVariants.variants[index]
@@ -456,13 +464,12 @@ export function reviewGainTargets(panel, directory, notices, options = {}) {
     if (record(gain) && gain.effects === undefined && typeof gain.stat === 'string') return gain
     if (!record(gain) || !Array.isArray(gain.effects)) throw new CalculatorInputError('额外增益格式错误 ' + (gi + 1))
     if (gain.name != null && typeof gain.name === 'object') throw new CalculatorInputError('额外增益 ' + (gi + 1) + ' 名称格式无效')
-    const gainLabel = '额外增益 ' + (gain.name || gi + 1)
+    const effectLabel = id => '额外增益 ' + (gain.name || gi + 1) + ' 效果 ' + id
     const effects = gain.effects.map((effect, ei) => {
       if (effect?.id != null && typeof effect.id === 'object') {
-        throw new CalculatorInputError(gainLabel + ' 效果 ' + (ei + 1) + ' 编号格式无效')
+        throw new CalculatorInputError(effectLabel(ei + 1) + ' 编号格式无效')
       }
-      const where = gainLabel + ' 效果 ' + (effect?.id || ei + 1)
-      const fail = reason => { throw new CalculatorInputError(where + ' ' + reason) }
+      const fail = reason => { throw new CalculatorInputError(effectLabel(effect?.id || ei + 1) + ' ' + reason) }
       if (!record(effect)) fail('格式错误')
       const template = effect.effectTemplate
       if (template !== undefined && !record(template)) fail('模板格式错误')
@@ -529,7 +536,7 @@ export function reviewGainTargets(panel, directory, notices, options = {}) {
         if (!ids.has(ref?.skillId) || seen.has(ref.skillId) || ref.skillSource !== 'custom' || 'fingerprint' in ref) fail('待补证据无效')
         seen.add(ref.skillId)
       }
-      if (missing && !wasPending) notices.push(where + ' 招式不可用，已标记待补')
+      if (missing && !wasPending) notices.push(effectLabel(effect.id || ei + 1) + ' 招式不可用，已标记待补')
       if (missing || wasPending) {
         normalized.skillTargetsPendingReview = true
         delete normalized.pendingCustomSkillRefs

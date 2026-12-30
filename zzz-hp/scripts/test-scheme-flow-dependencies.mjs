@@ -183,7 +183,30 @@ for (const [label, includeSecond, includeDefinition] of [
   })
 }
 
-const { buildSkillDirectory, inspectSchemeFlows } = await import('../../zzz-hp-backend/src/shared/skillFlowArchive.js')
+const { buildSkillDirectory, inspectFlowReferences, inspectSchemeFlows } = await import('../../zzz-hp-backend/src/shared/skillFlowArchive.js')
+
+await test('正常出招不生成报错位置，引用和类型错误仍能按原行定位', () => {
+  const entry = Object.values(single().schemes)[0]
+  const row = entry.slots[0].flow[0]
+  const args = { ...entry, findSkill: () => skill }
+  const inspect = find => inspectFlowReferences(entry.slots, entry.teamSlots, find, entry.name)
+  const healthy = inspect(args.findSkill)
+  assert.equal(healthy.reason, '')
+  assert.equal(healthy.required[0].where, '')
+  assert.equal(healthy.required[0].row, row)
+  assertStrike(args, skill)
+
+  const missing = inspect(() => null)
+  assert.match(missing.required[0].where, /来件 槽位 1 行1「strike」 招式 s（custom）/)
+  assert.match(missing.reason, /行1.*strike.*缺少可用招式/)
+  const invalid = resolveFlow({ ...args, findSkill: () => ({ ...skill, damageType: 'wrong' }) })
+  assert.match(invalid.invalidSkillTypes[0], /槽位 1 行1.*strike.*伤害类型无效/)
+  assert.equal(invalid.hits.length, 0)
+
+  const duplicate = inspectFlowReferences([entry.slots[0], { flow: [{ ...row }] }], entry.teamSlots, args.findSkill)
+  assert.match(duplicate.reason, /槽位 2 第 1 行.*strike.*槽位 1 第 1 行重复/)
+})
+
 await test('计伤与存档均拒绝异常次数，合法零次可用',()=>{
   const directory=buildSkillDirectory([], [skill])
   for(const count of [-1,1.3,0,1]){
