@@ -434,7 +434,7 @@ function formatWeight(value: number) {
           （{{ mode === 'current'
             ? (isCurrentTotal
               ? `按每条当前已投入的全部档数合计评估，共 ${table.evaluatedCount} 条`
-              : `从当前投入移除一档（不足一档时全部移除），共 ${table.evaluatedCount} 条`)
+              : `比较加回一档前后的伤害（不足一档时按实际投入），共 ${table.evaluatedCount} 条`)
             : `每条按 +${rollsPerStep} 档单独评估，共 ${table.evaluatedCount} 条` }}<span
             v-if="visibleRows.length !== table.rows.length"
           >
@@ -452,7 +452,7 @@ function formatWeight(value: number) {
         <span :class="table.currentTotal.percentDelta > 0 ? 'pos' : table.currentTotal.percentDelta < 0 ? 'neg' : ''">
           {{ formatPercent(table.currentTotal.percentDelta) }}
         </span>
-        <small>共 {{ formatCurrentRolls(table.currentTotal.rolls) }} 档副词条<template v-if="table.currentTotal.mainStatCount > 0"> + {{ table.currentTotal.mainStatCount }} 项主属性</template>，收益率按伤害差占当前总伤的比例计算<template v-if="arcade && !isCurrentTotal">，单独收益最多移除一档</template></small>
+        <small>共 {{ formatCurrentRolls(table.currentTotal.rolls) }} 档副词条<template v-if="table.currentTotal.mainStatCount > 0"> + {{ table.currentTotal.mainStatCount }} 项主属性</template>，收益率为伤害增量除以增加前的伤害<template v-if="arcade && !isCurrentTotal">，单独收益最多计一档</template></small>
       </div>
       <p v-if="!arcade && !visibleRows.length" class="hint">
         {{ mode === 'current'

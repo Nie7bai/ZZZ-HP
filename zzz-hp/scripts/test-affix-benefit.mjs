@@ -1033,7 +1033,7 @@ console.log('\n[10] 当前词条收益（与新增档收益可切换）')
     '当前词条总收益 = 移除全部当前词条后的伤害差',
     total.damageDelta > 0 && total.percentDelta > 0 &&
       Math.abs(total.damageDelta - expected) > 0 &&
-      Math.abs(total.percentDelta - (total.damageDelta / currentTable.baselineDamage) * 100) < 1e-6,
+      Math.abs(total.percentDelta - (total.damageDelta / (currentTable.baselineDamage - total.damageDelta)) * 100) < 1e-6,
     `${total.damageDelta} / ${total.percentDelta}%`,
   )
   const mainTable = computeAffixBenefitTable({

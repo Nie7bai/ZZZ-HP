@@ -36,15 +36,32 @@ const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-7, a + ' vs ' + b)
 const [now, lessOne, lessHalf, zero] = [0, 1.2, 0.6, 3].map(damage)
 assert.ok(now > lessHalf && lessHalf > lessOne && lessOne > zero)
 close(custom(1).currentDamageDelta, now - lessOne)
-close(custom(1).currentPercentDelta, (now - lessOne) / now * 100)
-close(custom(1).currentTotalPercentDelta, (now - zero) / now * 100)
+close(custom(1).currentPercentDelta, (now - lessOne) / lessOne * 100)
+close(custom(1).currentTotalPercentDelta, (now - zero) / zero * 100)
+close(custom(1).percentDelta, (damage(-1.2) - now) / now * 100)
+const onlySubs = computeAffixBenefitTable({ ...input, currentMainStats: undefined })
+close(onlySubs.currentTotal.percentDelta, (now - zero) / zero * 100)
 close(custom(5).currentDamageDelta, now - zero)
 const rows = [custom(1), custom(5), custom(6)]
 const series = computeCurrentAffixBenefitSeriesForTable(input, { rows })
 const curve = series.find(s => s.key === custom(1).entryId)
 close(curve.marginalPercent.at(-1), (now - lessHalf) / lessHalf * 100)
 close(curve.cumulativePercent.at(-1), (now - zero) / zero * 100)
+close(custom(1).currentTotalPercentDelta, curve.cumulativePercent.at(-1))
 assert.equal(curve.cumulativePercent.length, 4)
+
+const { context: zeroStart } = eventFixture({
+  damageType: 'normal', effects: [], panels: { owner: makePanel({ atk: 60 }) },
+  skillDefinition: { multiplierMode: 'fixed', baseMult: 100 },
+})
+const fromZero = computeAffixBenefitTable({ ...input, ctx: zeroStart, currentMainStats: undefined })
+assert.ok(fromZero.baselineDamage > 0)
+close(fromZero.currentTotal.damageDelta, fromZero.baselineDamage)
+assert.equal(fromZero.currentTotal.percentDelta, 0)
+const attack = fromZero.rows.find(row => row.entryId === 'substat:atkPercent')
+close(attack.currentDamageDelta, fromZero.baselineDamage)
+assert.equal(attack.currentPercentDelta, 0)
+assert.equal(attack.currentTotalPercentDelta, 0)
 
 globalThis.ResizeObserver ??= class { observe() {} disconnect() {} }
 let chart

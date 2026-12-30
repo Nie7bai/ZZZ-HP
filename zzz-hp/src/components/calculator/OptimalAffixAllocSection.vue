@@ -316,6 +316,7 @@ const mainSlotIndex = computed(() => {
 })
 
 const mainSlot = computed(() => props.teamSlots[mainSlotIndex.value]!)
+const mainPanelSourceKind = computed(() => resolveActivePanelSourceKind(props.slotPanels?.[mainSlot.value.agentId]))
 
 /**
  * 词条分配（新功能，主）与手动扫掠柱图（旧功能，次要）二选一。
@@ -2271,6 +2272,12 @@ if (savedFlowUi) {
   }
 }
 
+// 直接导入的面板不含词条明细，同槽另一份配置的投入不能用来反推当前收益。
+const canShowCurrentBenefit = computed(() => mainPanelSourceKind.value === 'affixDerived')
+watch(canShowCurrentBenefit, available => {
+  if (!available) affixBenefitMode.value = 'new'
+}, { immediate: true })
+
 /** 汇集当前可持久化的 UI 状态并落盘（每次变更后调用） */
 function persistFlowAnalysisUi() {
   saveFlowAnalysisUi({
@@ -2477,7 +2484,7 @@ watch(availableSets, sets => {
 })
 const sourceLabel = computed(() => {
   if (sectionMode.value === 'sweep' && sweepPanelSource.value === 'initial') return '初始面板'
-  const source = resolveActivePanelSourceKind(props.slotPanels?.[mainSlot.value.agentId])
+  const source = mainPanelSourceKind.value
   return source === 'imported'
     ? '面板导入'
     : source === 'affixDerived'
@@ -2627,8 +2634,8 @@ function runAffixBenefitOnly() {
         baseCounts: affixAllocBaseCounts.value,
         entries: affixLibraryEntries.value,
         rollsPerStep: affixBenefitStep.value,
-        currentCounts: mainAffixCounts.value,
-        currentMainStats: canonicalMainStats(driveDiscMainStats.value),
+        currentCounts: canShowCurrentBenefit.value ? mainAffixCounts.value : undefined,
+        currentMainStats: canShowCurrentBenefit.value ? canonicalMainStats(driveDiscMainStats.value) : undefined,
         maxCurveRolls: affixAllocCurveMaxRolls.value,
         includeSeries: false,
       })
@@ -3116,7 +3123,7 @@ const diffWatchFingerprint = computed(() =>
 )
 
 // 两个入口保留各自草稿，来源改变时两边都不能继续使用旧排行。
-watch([panelSourceSignature, mainCandidates, () => resolveActivePanelSourceKind(props.slotPanels?.[mainSlot.value.agentId])], () => {
+watch([panelSourceSignature, mainCandidates, mainPanelSourceKind], () => {
   for (const state of [allocationMainCombo, sweepMainCombo]) {
     state.showRankings = false
     state.rankings = []
@@ -3148,7 +3155,7 @@ watch(detailTab, (tab) => {
 })
 
 // 收益表独立刷新，不改动已完成求解的有效性。
-watch([allocationConfigFingerprint, affixLibraryState], scheduleAffixBenefitRecompute)
+watch([allocationConfigFingerprint, affixLibraryState, canShowCurrentBenefit], scheduleAffixBenefitRecompute)
 
 // （sectionMode 的 URL 同步与收益表重算已合并到上方 readSectionModeFromQuery 附近的 watch）
 // 首屏 / 切回本页时先算一次收益表
@@ -3565,7 +3572,7 @@ defineExpose({
               <h3><i><ArcadeIcon name="stat" :size="19" /></i>词条收益</h3>
               <InfoTip label="词条收益说明" :items="[
                 analysisTabs[0].hint,
-                '当前词条收益按词条导入的当前档数，可切换「当前词条单独收益」（每条最后一档的单独收益）与「当前词条总收益」（该词条当前全部档数的合计）；表格上方另列全部当前词条的合计总收益。',
+                '当前词条收益使用汇总词条或逐盘录入的明细，可查看单档、同类全部档数及全部主副词条的收益。收益率按增加前的伤害计算。',
                 '收益曲线按分组查看：新增词条收益显示在当前面板上继续追加档数的逐档曲线；当前词条收益显示每类词条从 0 档加到当前档的曲线（相对该类词条 0 档）。',
                 '同效果条目合并显示，不影响计算。筛选后，权重以当前可见的最高正收益为 1.000。',
                 '拖动表头分隔线调整列宽，双击恢复单列宽度。',
@@ -3586,6 +3593,7 @@ defineExpose({
                   <button
                     type="button"
                     :aria-pressed="affixBenefitMode === 'current'"
+                    :disabled="!canShowCurrentBenefit"
                     @click="affixBenefitMode = 'current'"
                   >
                     当前词条收益
@@ -3644,6 +3652,9 @@ defineExpose({
                 <span v-if="!workspace" class="ctl-spacer" />
                 <button v-if="!workspace" type="button" class="ghost-btn" @click="runAffixBenefitOnly">重新计算收益</button>
               </div>
+              <p v-if="!canShowCurrentBenefit" class="hint benefit-source-hint">
+                当前面板没有词条明细。使用「汇总词条」或「逐盘录入」后可查看当前词条收益。
+              </p>
             </div>
             <AffixBenefitTable
               v-if="affixBenefitView === 'table'"
@@ -7064,7 +7075,12 @@ th {
   color: #17181a;
 }
 
-.benefit-mode-switch button:hover:not([aria-pressed="true"]) {
+.benefit-mode-switch button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.benefit-mode-switch button:enabled:hover:not([aria-pressed="true"]) {
   color: #fff;
 }
 

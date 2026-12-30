@@ -143,11 +143,10 @@ export interface AffixBenefitInput {
   includeSeries?: boolean
 }
 
-/** 表格的当前贡献以当前总伤为分母，新增、累计和边际提升以各自的起点为分母。 */
-function compareDamage(before: number, after: number, relativeTo: 'before' | 'after') {
+/** 所有收益率都相对增加前的伤害。当前投入的起点是扣除相应投入后的伤害。 */
+function compareDamage(before: number, after: number) {
   const damageDelta = after - before
-  const base = relativeTo === 'before' ? before : after
-  return { damageDelta, percentDelta: base > 0 ? (damageDelta / base) * 100 : 0 }
+  return { damageDelta, percentDelta: before > 0 ? (damageDelta / before) * 100 : 0 }
 }
 
 function benefitEvaluator(input: AffixBenefitInput) {
@@ -183,8 +182,8 @@ function benefitCurve(
   for (let step = 1; step <= Math.ceil(endRoll); step++) {
     const roll = Math.min(step, endRoll)
     const damage = damageAt(roll)
-    cumulativePercent.push(compareDamage(startDamage, damage, 'before').percentDelta)
-    marginalPercent.push(compareDamage(previous, damage, 'before').percentDelta)
+    cumulativePercent.push(compareDamage(startDamage, damage).percentDelta)
+    marginalPercent.push(compareDamage(previous, damage).percentDelta)
     cappedAt.push(current && roll === endRoll)
     previous = damage
   }
@@ -219,10 +218,10 @@ export function computeAffixBenefitTable(input: AffixBenefitInput): AffixBenefit
   // 临时条目（`group` 为空）不进收益表（2026-09-16 口径：空组属于临时条目，不算正式条目）
   for (const entry of entries) {
     if (!entry.group) continue
-    const added = compareDamage(baselineDamage, changedDamage(entry, step), 'before')
+    const added = compareDamage(baselineDamage, changedDamage(entry, step))
     const currentRolls = currentRollsOfEntry(entry, input.currentCounts, input.currentMainStats)
     const contribution = (removed: number) => compareDamage(
-      removed > 0 ? changedDamage(entry, -removed) : baselineDamage, baselineDamage, 'after',
+      removed > 0 ? changedDamage(entry, -removed) : baselineDamage, baselineDamage,
     )
     const single = contribution(Math.min(1, currentRolls))
     const total = currentRolls <= 1 ? single : contribution(currentRolls)
@@ -411,7 +410,7 @@ function currentTotalAffixBenefit(
   if (rolls <= 0 && mainStatCount <= 0) {
     return { rolls: 0, mainStatCount: 0, damageDelta: 0, percentDelta: 0 }
   }
-  return { rolls, mainStatCount, ...compareDamage(damage(removal), baselineDamage, 'after') }
+  return { rolls, mainStatCount, ...compareDamage(damage(removal), baselineDamage) }
 }
 
 /** 把「条目档数表」换算成求解器可直接使用的 (counts, panelDeltas, extraGains, valuePerCount) */
