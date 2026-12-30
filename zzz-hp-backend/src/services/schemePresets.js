@@ -1,5 +1,5 @@
 import { currentSkillDefinitionsFromRows } from './skillLibraryService.js'
-import { collectCatalogSkillIds, definitionId } from '../shared/skillFlowArchive.js'
+import { addCatalogSkillIds, collectCatalogSkillIds, definitionId } from '../shared/skillFlowArchive.js'
 
 export function parseMembers(raw) {
   try {
@@ -30,8 +30,17 @@ export async function readPresetSkills(db, ids, { lock = false } = {}) {
   return currentSkillDefinitionsFromRows(rows)
 }
 
-export async function readSchemePresets(db, packs, entries, options) {
-  const ids = collectCatalogSkillIds(entries)
+export function readSchemePresets(db, packs, entries, options) {
+  return readDefinitions(db, packs, collectCatalogSkillIds(entries), options)
+}
+
+export function readPreparedSchemePresets(db, prepared, options) {
+  const ids = new Set()
+  for (const { entry, archive } of prepared) addCatalogSkillIds(ids, entry, archive.variants)
+  return readDefinitions(db, prepared.map(item => item.entry), ids, options)
+}
+
+async function readDefinitions(db, packs, ids, options) {
   for (const pack of packs) {
     if (!Array.isArray(pack?.customSkills)) continue
     for (const row of pack.customSkills) {

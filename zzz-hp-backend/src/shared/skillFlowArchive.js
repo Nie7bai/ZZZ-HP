@@ -252,17 +252,8 @@ export function normalizePreparationReferences(preparation) {
   return mapChanged(preparation, items => mapChanged(items, normalizeReference))
 }
 
-function* referenceSlots(entry) {
-  const variants = entry?.flowVariants === undefined
-    ? (invalidFlowOption(entry?.slots) ? [] : [{ kind: 'editable', slots: array(entry?.slots) }])
-    : normalizeFlowVariantArchive(entry.flowVariants).variants
-  for (const variant of variants) {
-    if (variant.kind !== 'editable') continue
-    const name = [entry?.name, variant.name].filter(Boolean).join(' / ')
-    for (const [index, slot] of variant.slots.entries()) {
-      yield { slot, location: `${name} 槽${index + 1}`.trim() }
-    }
-  }
+export function schemeFlowArchive(entry) {
+  return entry.flowVariants === undefined ? normalizeSingleFlow(entry.slots) : normalizeFlowVariantArchive(entry.flowVariants)
 }
 
 /** 预设源只从预设库取。记录目录供管理与追溯，可用目录供出招。 */
@@ -388,9 +379,8 @@ export function inspectFlowReferences(slots, teamSlots, findSkill, label = '') {
   return { required, issues, reason: issues.join('；') }
 }
 
-export function inspectSchemeFlows(entry, directory, options = {}) {
+export function inspectSchemeFlows(entry, directory, options = {}, archive = schemeFlowArchive(entry)) {
   const single = entry.flowVariants === undefined
-  const archive = single ? normalizeSingleFlow(entry.slots) : normalizeFlowVariantArchive(entry.flowVariants)
   const reports = []
   const notices = []
   const variants = archive.variants.map((variant, index) => {
@@ -567,19 +557,29 @@ export function gainTargetSkillIds(gains, includePending = false) {
 export function collectCatalogSkillIds(schemes) {
   const skillIds = new Set()
   for (const entry of Object.values(schemes ?? {})) {
-    const lists = [...array(entry?.preparation), ...Array.from(referenceSlots(entry), ({ slot }) => slot.flow)]
-    for (const items of lists) {
-      for (const item of array(items)) {
-        const id = skillReferenceId(item?.skillId)
-        if (!id || item.unboundReason) continue
-        skillIds.add(id)
-      }
-    }
-    // 待补证据可能来自损坏原件，目录查询只接收编号，原值仍交给 reviewGainTargets 校验。
-    for (const value of gainTargetSkillIds(entry?.panelState?.extraGains, true)) {
-      const id = skillReferenceId(value)
-      if (id) skillIds.add(id)
-    }
+    const variants = entry?.flowVariants === undefined
+      ? (invalidFlowOption(entry?.slots) ? [] : [{ kind: 'editable', slots: array(entry?.slots) }])
+      : normalizeFlowVariantArchive(entry.flowVariants).variants
+    addCatalogSkillIds(skillIds, entry, variants)
   }
   return skillIds
+}
+
+export function addCatalogSkillIds(skillIds, entry, variants) {
+  function collect(items) {
+    for (const item of array(items)) {
+      const id = skillReferenceId(item?.skillId)
+      if (id && !item.unboundReason) skillIds.add(id)
+    }
+  }
+  for (const items of array(entry?.preparation)) collect(items)
+  for (const variant of variants) {
+    if (variant.kind !== 'editable') continue
+    for (const slot of variant.slots) collect(slot.flow)
+  }
+  // 待补证据可能来自损坏原件，目录查询只接收编号，原值仍交给 reviewGainTargets 校验。
+  for (const value of gainTargetSkillIds(entry?.panelState?.extraGains, true)) {
+    const id = skillReferenceId(value)
+    if (id) skillIds.add(id)
+  }
 }

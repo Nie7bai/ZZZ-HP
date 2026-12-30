@@ -2,7 +2,7 @@ import { CalculatorInputError } from './calculatorInputError.js'
 import { normalizePersonalSkill } from './personalSkill.js'
 import { SkillMultiplierValidationError } from './skillDefinition.js'
 import { containsRetiredSkillData } from './skillTargets.js'
-import { activeFlowIssue, buildSkillDirectory, inspectSchemeFlows, normalizeFlowVariantArchive, definitionId, groupMemberCount, groupMemberSkillId } from './skillFlowArchive.js'
+import { activeFlowIssue, buildSkillDirectory, inspectSchemeFlows, schemeFlowArchive, definitionId, groupMemberCount, groupMemberSkillId } from './skillFlowArchive.js'
 import { duplicateAgentIssue, slotConfigurationIssue } from './slotConfiguration.js'
 import { validSlotDiscs, uniqueEquippedDiscs } from './driveDiscRules.js'
 
@@ -236,16 +236,26 @@ export function schemeStructureIssue(value) {
   return structureIssue(value, teamSlotStructureIssue)
 }
 
-/** 共用库读取和发布在收集招式依赖前必须拿到完整的方案正文。 */
-export function sharedSchemeStructureIssue(value) {
-  return schemeStructureIssue(value) || localSkillDefinitionIssue(value)
+/** 每份共用方案各自预检。查询官方目录前后共用这次解析结果，不接受包内传入的校验标记。 */
+export function prepareSharedScheme(entry, { publication = false } = {}) {
+  const issue = schemeStructureIssue(entry)
+  if (issue) throw new CalculatorInputError(issue)
+  const customSkills = localSkillDefinitions(entry)
+  const archive = schemeFlowArchive(entry)
+  if (publication && entry.flowVariants !== undefined) {
+    const reason = publicationFlowIssue(entry, archive)
+    if (reason) throw new CalculatorInputError(reason)
+  }
+  return {
+    entry, archive,
+    inspect(presets) {
+      return inspectDefinedScheme({ ...entry, customSkills }, presets, { publish: true }, archive)
+    },
+  }
 }
 
-/** 发布整包拒收新损坏的流程。存量读取和升级仍可保留同一方案内的健康套。 */
-export function schemePublicationIssue(value) {
-  const issue = sharedSchemeStructureIssue(value)
-  if (issue || value.flowVariants === undefined) return issue
-  const archive = normalizeFlowVariantArchive(value.flowVariants)
+/** 发布整包拒收新损坏的流程。读取和升级按各自的隔离范围处理。 */
+function publicationFlowIssue(value, archive) {
   const currentIssue = activeFlowIssue(value.flowVariants, archive)
   if (currentIssue) return currentIssue
   for (const [index, flow] of archive.variants.entries()) {
@@ -340,7 +350,7 @@ function normalizeSchemeSkill(raw) {
   }
 }
 
-/** 只解析一份正文。调用者负责整包路径及目录冲突。 */
+/** 只解析一份正文。共用方案尚未取得官方目录时先核对内部编号。 */
 export function localSkillDefinitions(entry, presetSkills = []) {
   const issue = localSkillListStructureIssue(entry)
   if (issue) throw new CalculatorInputError(issue)
@@ -373,9 +383,15 @@ export function requireUsableFlows(report, entry) {
 }
 
 export function inspectLocalScheme(entry, presetSkills, options = {}) {
-  const customSkills = localSkillDefinitions(entry, presetSkills)
-  const directory = buildSkillDirectory(presetSkills, customSkills)
-  const report = inspectSchemeFlows({ ...entry, customSkills }, directory, options)
+  return inspectDefinedScheme({ ...entry, customSkills: localSkillDefinitions(entry) }, presetSkills, options)
+}
+
+function inspectDefinedScheme(entry, presetSkills, options, archive) {
+  const directory = buildSkillDirectory(presetSkills, entry.customSkills)
+  for (const skill of entry.customSkills) {
+    if (directory.isPreset(skill.id)) throw new CalculatorInputError('招式编号重复或与官方冲突 ' + skill.id)
+  }
+  const report = inspectSchemeFlows(entry, directory, options, archive)
   if (options.publish) {
     requireUsableFlows(report, entry)
     const variants = report.entry.flowVariants

@@ -59,10 +59,25 @@ function fakeDb(t, { failArchive = false, legacyBad = true, namedCollision = fal
     if (sql.includes('information_schema.tables')) return [[{ TABLE_NAME: 'calculator_shared_scheme_v9' }]]
     if (sql.includes('FROM `calculator_skills`')) return [presetSkills]
     if (/FROM calculator_(skills|skill_groups)\b/.test(sql)) return presetRows(sql, params)
-    if (/FROM calculator_shared_scheme_v9_recovery/.test(sql)) return [lookup(archive, params[0])]
+    if (/FROM calculator_shared_scheme_v9_recovery/.test(sql)) {
+      if (params[0]) {
+        assert.match(sql, /AS raw_record_json/)
+        assert.match(sql, /AS dependencies_json/)
+      }
+      return [lookup(archive, params[0])]
+    }
     if (/FROM calculator_shared_scheme_v9\b/.test(sql)) {
-      return [lookup(live, params[0]).map(r => sql.includes('AS payload_json')
-        ? storedColumns(r) : { format_version: 9, ...r })]
+      if (/WHERE id =/.test(sql) && /updated_at/.test(sql)) {
+        assert.match(sql, /AS payload_json/)
+        assert.match(sql, /AS dependencies_json/)
+        return [lookup(live, params[0]).map(storedColumns)]
+      }
+      return [lookup(live, params[0]).map(r => {
+        const row = { format_version: 9, ...r }
+        delete row.payload_json
+        delete row.dependencies_json
+        return row
+      })]
     }
     assert.fail('Unexpected pool query: ' + sql)
   })
@@ -72,6 +87,12 @@ function fakeDb(t, { failArchive = false, legacyBad = true, namedCollision = fal
       if (/FROM calculator_(skills|skill_groups)\b/.test(sql)) return presetRows(sql, args)
       if (/FOR UPDATE/.test(sql)) {
         assert.ok(pending)
+        if (/WHERE name IN/.test(sql)) {
+          return [[...pending.values()].filter(row => args[0].includes(row.name))
+            .map(({ id, folder, name }) => ({ id, folder, name }))]
+        }
+        assert.match(sql, /AS payload_json/)
+        assert.match(sql, /AS dependencies_json/)
         const merge = /WHERE id IN/.test(sql)
         if (merge) {
           assert.ok(args.length)
@@ -117,6 +138,29 @@ function fakeDb(t, { failArchive = false, legacyBad = true, namedCollision = fal
     },
   }
 }
+
+test('共用方案按本次预检的快照发布，同号定义不跨方案或请求复用', async t => {
+  fakeDb(t, { legacyBad: false })
+  const make = (name, baseMult) => ({
+    ...good(name), customSkills: [{ ...bSkill, baseMult }],
+    flowVariants: { activeId: 'a', variants: [{ id: 'a', name: '甲', kind: 'editable', slots: [{
+      flow: [{ id: 'r', skillId: bSkill.id, skillSource: 'custom', count: 1 }],
+    }] }] },
+  })
+  const a = make('A', 123)
+  const b = make('B', 456)
+  const request = importSharedSchemes(pack({ a, b }), { mode: 'replace' })
+  a.customSkills[0].baseMult = 789
+  a.flowVariants.variants[0].slots[0].flow[0].count = 2
+  await request
+  const read = async () => (await listSharedSchemes()).map(({ payload }) => [
+    payload.name, payload.customSkills[0].baseMult, payload.flowVariants.variants[0].slots[0].flow[0].count,
+  ]).sort()
+  const initial = await read()
+  await importSharedSchemes(pack({ a }))
+  assert.deepEqual(await read(), [['A', 789, 2], ['B', 456, 1]])
+  assert.deepEqual(initial, [['A', 123, 1], ['B', 456, 1]])
+})
 
 for (const field of ['id', 'name']) test('共用发布与存量读取不补齐原文缺失的 ' + field, async t => {
   const { seed } = fakeDb(t, { legacyBad: false })
@@ -500,12 +544,13 @@ test('管理摘要保留单套和多套的缺失原因与位置，截短展示�
     ] } }
     for (const entry of [single, multi]) {
       seed('stored', entry, {})
+      pool.query.mock.resetCalls()
       const [item] = (await listAdminSharedSchemes()).quarantined
       assert.ok(item.reason.length <= 500)
       assert.match(item.reason, /槽位 1.*行1.*long-.*缺少可用招式/)
-      assert.deepEqual((await readSharedSchemeRecovery(item.id)).entries[0].raw, entry)
       assert.ok(pool.query.mock.calls.some(({ arguments: [sql, params] }) =>
         /FROM calculator_skills/.test(sql) && params[0].includes(id)))
+      assert.deepEqual((await readSharedSchemeRecovery(item.id)).entries[0].raw, entry)
     }
   }
 })

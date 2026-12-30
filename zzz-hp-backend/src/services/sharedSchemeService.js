@@ -1,8 +1,8 @@
-import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME, inspectLocalScheme, schemePackFormatError, sharedSchemeStructureIssue, schemePublicationIssue, legacySchemeStructureIssue } from '../shared/schemeValidation.js'
+import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME, prepareSharedScheme, schemePackFormatError, legacySchemeStructureIssue } from '../shared/schemeValidation.js'
 import { convertV8SchemePack, upgradedPresetId } from '../shared/schemeV8Conversion.js'
 import { CalculatorInputError } from '../shared/calculatorInputError.js'
 import { convertV7SchemePack, v7SkillDirectoryIssue } from '../shared/schemeV7Conversion.js'
-import { readSchemePresets } from './schemePresets.js'
+import { readSchemePresets, readPreparedSchemePresets } from './schemePresets.js'
 import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 import crypto from 'node:crypto'
 import pool from '../config/db.js'
@@ -169,9 +169,9 @@ export function sharedSchemeId(folder, name) {
 }
 
 // 发布和下载共用同一个投影。依赖列仅保留空容器。
-function projectCheckedSharedPayload(entry, presets) {
+function projectCheckedSharedPayload(prepared, presets) {
   try {
-    const report = inspectLocalScheme(structuredClone(entry), presets.definitions, { publish: true })
+    const report = prepared.inspect(presets.definitions)
     const payload = prepareCurrentSkillTargetDocument(report.entry, '共用方案')
     return { payload, dependencies: {}, notices: report.notices,
       reason: report.reason ? recoveryReason('部分流程已隔离：' + report.reason) : '' }
@@ -187,19 +187,20 @@ async function inspectStoredSchemes(db, rows) {
     const dependencies = Object.hasOwn(row, 'dependencies_json') ? row.dependencies_json : row.dependencies
     const raw = parseJson(payload, payload)
     const originalDependencies = parseJson(dependencies, dependencies)
-    const reason = recoveryReason(storedSchemeIssue(row, raw, originalDependencies))
-    return { row, raw, reason }
+    if (row.format_version !== SCHEME_PACK_VERSION) return { row, raw, reason: recoveryReason(row.id + ' ' + INCOMPATIBLE_SCHEME) }
+    if (!isDeepStrictEqual(originalDependencies ?? {}, {})) return { row, raw, reason: '新版依赖列必须为空' }
+    try {
+      return { row, raw, prepared: prepareSharedScheme(structuredClone(raw)) }
+    } catch (error) {
+      if (!(error instanceof CalculatorInputError)) throw error
+      return { row, raw, reason: recoveryReason(error.message) }
+    }
   })
-  const entries = originals.filter(s => !s.reason).map(s => s.raw)
-  const presets = await readSchemePresets(db, entries, entries)
-  return originals.map(original => original.reason ? original :
-    { ...original, ...projectCheckedSharedPayload(original.raw, presets) })
-}
-
-function storedSchemeIssue(row, raw, originalDependencies) {
-  if (row.format_version !== SCHEME_PACK_VERSION) return row.id + ' ' + INCOMPATIBLE_SCHEME
-  if (!isDeepStrictEqual(originalDependencies ?? {}, {})) return '新版依赖列必须为空'
-  return sharedSchemeStructureIssue(raw)
+  const prepared = originals.filter(item => item.prepared).map(item => item.prepared)
+  const presets = await readPreparedSchemePresets(db, prepared)
+  return originals.map(({ row, raw, prepared, reason }) => prepared
+    ? { row, raw, ...projectCheckedSharedPayload(prepared, presets) }
+    : { row, raw, reason })
 }
 
 export async function preflightSharedSchemes(db) {
@@ -228,30 +229,33 @@ function checkSharedSchemePack(rawPack) {
   if (Buffer.byteLength(JSON.stringify(rawPack), 'utf8') > MAX_PACK_BYTES) {
     throw invalid('方案包过大（上限 8MB）')
   }
-  for (const [key, original] of entries) {
+  return entries.map(([key, original]) => {
     if (Buffer.byteLength(JSON.stringify(original), 'utf8') > MAX_SCHEME_BYTES) {
       throw invalid(key + ' 单条方案超出发布大小上限')
     }
-    const issue = schemePublicationIssue(original)
-    if (issue) throw invalid(key + ' ' + issue)
-  }
-  return { entries }
+    try {
+      return { key, prepared: prepareSharedScheme(structuredClone(original), { publication: true }) }
+    } catch (error) {
+      if (!(error instanceof CalculatorInputError)) throw error
+      throw invalid(key + ' ' + error.message)
+    }
+  })
 }
 
 export function buildSharedSchemeRows(rawPack) {
   return projectSharedSchemeRows(checkSharedSchemePack(rawPack))
 }
 
-function projectSharedSchemeRows({ entries }, presets = { definitions: [] }) {
+function projectSharedSchemeRows(entries, presets = { definitions: [] }) {
   const usedIds = new Set()
   const rows = []
   const quarantined = []
-  entries.forEach(([key, original], index) => {
-    const { payload: entry, dependencies, reason } = projectCheckedSharedPayload(original, presets)
+  entries.forEach(({ key, prepared }, index) => {
+    const { payload: entry, dependencies, reason } = projectCheckedSharedPayload(prepared, presets)
     if (!entry) throw invalid(key + ' ' + reason)
     const name = readString(entry.name, MAX_NAME_LENGTH)
     if (!name) throw invalid(key + ' 方案名为空')
-    if (reason) quarantined.push(archivedScheme(key, original, {}, reason))
+    if (reason) quarantined.push(archivedScheme(key, prepared.entry, {}, reason))
     const folder = normalizeFolder(entry.folder)
     let id = sharedSchemeId(folder, name)
     if (usedIds.has(id)) {
@@ -594,8 +598,7 @@ export async function importSharedSchemes(pack, options = {}) {
   await ensureRecoveryTable()
 
   return runSharedSchemeWrite(async conn => {
-    const entries = checked.entries.map(([, entry]) => entry)
-    const presets = await readSchemePresets(conn, entries, entries, { lock: true })
+    const presets = await readPreparedSchemePresets(conn, checked.map(item => item.prepared), { lock: true })
     const { rows, skipped, quarantined } = projectSharedSchemeRows(checked, presets)
     if (mode === 'merge') await matchSharedMergeTargets(conn, rows)
     await protectStoredSchemes(conn, mode === 'merge' ? { mergeTargets: rows } : {})

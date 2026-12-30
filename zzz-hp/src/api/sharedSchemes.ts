@@ -1,4 +1,4 @@
-import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME, inspectLocalScheme, schemePackFormatError, schemePublicationIssue } from '@shared/schemeValidation.js'
+import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME, prepareSharedScheme, schemePackFormatError } from '@shared/schemeValidation.js'
 import { SKILL_FORMULA_VERSION } from '@shared/skillDefinition.js'
 import type { DamageCalcHistoryEntry } from '@/types/damageCalcHistory'
 import { CalculatorBuffApiError, fetchPresetSkills } from '@/api/calculatorBuffs'
@@ -103,15 +103,17 @@ export async function importSharedSchemesFile(
   const pack = JSON.parse(await file.text())
   const issue = schemePackFormatError(pack)
   if (issue) throw new Error(issue)
-  const entries = Object.entries(pack.schemes)
-  for (const [key, entry] of entries) {
-    const error = schemePublicationIssue(entry)
-    if (error) throw new Error(key + ' ' + error)
-  }
-  const presets = await fetchPresetSkills()
-  const schemes = Object.fromEntries(entries.map(([key, entry]) => {
+  const entries = Object.entries(pack.schemes).map(([key, entry]) => {
     try {
-      return [key, inspectLocalScheme(entry, presets, { publish: true }).entry]
+      return { key, prepared: prepareSharedScheme(entry, { publication: true }) }
+    } catch (error) {
+      throw new Error(key + ' ' + (error instanceof Error ? error.message : String(error)))
+    }
+  })
+  const presets = await fetchPresetSkills()
+  const schemes = Object.fromEntries(entries.map(({ key, prepared }) => {
+    try {
+      return [key, prepared.inspect(presets).entry]
     } catch (error) {
       throw new Error(key + ' ' + String(error))
     }
