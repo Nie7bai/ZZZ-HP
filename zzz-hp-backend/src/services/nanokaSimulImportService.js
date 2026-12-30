@@ -11,6 +11,7 @@ import {
 } from './nanoka/nanokaSimulClient.js'
 import { parseSimulPeriod } from './nanoka/nanokaSimulParser.js'
 import { ensureDeductionStoryOptionsColumn } from './deductionSchemaService.js'
+import { ensureBossDefenseSchema } from '../utils/bossSchema.js'
 import { resolveLayerIsBoss } from '../utils/deductionLayerFallback.js'
 import { parseEffectBlocksJson, serializeEffectBlocks } from '../utils/environmentBuffSchema.js'
 import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
@@ -238,6 +239,7 @@ export async function importNanokaSimulPeriods(options = {}) {
     }
   }
 
+  await ensureBossDefenseSchema()
   await ensureDeductionStoryOptionsColumn(pool)
 
   const summary = []

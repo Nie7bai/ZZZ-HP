@@ -20,6 +20,7 @@ import {
 } from '../src/services/nanoka/nanokaSimulClient.js'
 import { parseSimulPeriod } from '../src/services/nanoka/nanokaSimulParser.js'
 import { ensureContentModeColumns } from '../src/services/contentModeService.js'
+import { readDefenseColumn, upgradeDefenseColumn } from '../src/utils/bossDefenseColumn.js'
 import { prepareCurrentSkillTargetDocument } from '../src/utils/calculatorSkillConditionValidation.js'
 import { ensureDeductionStoryOptionsColumn } from '../src/services/deductionSchemaService.js'
 import { resolveLayerIsBoss } from '../src/utils/deductionLayerFallback.js'
@@ -142,6 +143,7 @@ if (dryRun) {
     const actions = await ensureContentModeColumns(conn)
     console.log('mode 列保障:', JSON.stringify(actions))
 
+    await upgradeDefenseColumn(conn, 'boss', await readDefenseColumn(conn, 'boss'))
     await conn.query(CREATE_NODE_SQL)
     await ensureDeductionStoryOptionsColumn(conn)
     console.log('deduction_node 表已就绪')

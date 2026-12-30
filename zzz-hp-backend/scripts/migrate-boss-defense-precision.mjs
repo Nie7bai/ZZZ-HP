@@ -1,9 +1,7 @@
 /**
  * 敌方防御精度回填（部署者用）。
  *
- * 背景：2026-12-01 起防御的精确值是 476.2 / 952.8（原 477 / 953），
- * `boss` / `boss_info` 的列已改为 DECIMAL(8,1)。老库的存量行仍是整数，
- * 只升级列类型不会改值，需要本脚本把 953 → 952.8、477 → 476.2。
+ * 仅升级列类型不会改值。按怪物数据导入规则回填 boss 和 boss_info 的旧整数值。
  *
  * 用法：
  *   node scripts/migrate-boss-defense-precision.mjs              # 预检，不写库（默认）
@@ -14,7 +12,7 @@
  *   --backup-dir=<dir>      备份目录，默认 `zzz-hp-backend/migration-backups`
  *   --help                  打印本说明
  *
- * 幂等：列精度足够且没有 953/477 时无需迁移。结构修改独立提交。
+ * 幂等：列精度足够且没有待回填值时无需迁移。结构修改独立提交。
  * 备份是两张表的全量行，回退时按 id 写回 defense 即可。
  * 退出码：0 = 成功（含「无需迁移」）；1 = 失败。
  */
@@ -25,18 +23,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import mysql from 'mysql2/promise'
 import dotenv from 'dotenv'
 import { DEFENSE_TABLES, readDefenseColumn, upgradeDefenseColumn } from '../src/utils/bossDefenseColumn.js'
+import { DEFENSE_BACKFILL } from '../src/utils/importedBossDefense.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const BACKEND_DIR = resolvePath(__dirname, '..')
 dotenv.config({ path: join(BACKEND_DIR, '.env') })
 
-export { DEFENSE_TABLES }
-
-/** 存量整数 → 精确值。 */
-export const DEFENSE_BACKFILL = Object.freeze([
-  Object.freeze({ from: 953, to: 952.8 }),
-  Object.freeze({ from: 477, to: 476.2 }),
-])
+export { DEFENSE_TABLES, DEFENSE_BACKFILL }
 
 function stamp() {
   const d = new Date()
@@ -149,7 +142,7 @@ async function main(argv) {
   if (argv.includes('--help')) {
     console.log(
       [
-        '敌方防御精度回填：953 → 952.8、477 → 476.2（boss / boss_info）',
+        '敌方防御精度回填（boss / boss_info） ' + DEFENSE_BACKFILL.map(({ from, to }) => from + ' → ' + to).join('、'),
         '',
         '  node scripts/migrate-boss-defense-precision.mjs           预检，不写库',
         '  node scripts/migrate-boss-defense-precision.mjs --write   备份 → 升级列精度 → 单事务写入 → 按行回读校验',
@@ -202,7 +195,7 @@ async function main(argv) {
 
     if (write) {
       if (!totalTargets && !DEFENSE_TABLES.some(table => columns[table].needsUpgrade)) {
-        report.writeResult = { committed: false, error: null, skipped: '无需迁移（列精度足够且没有 953/477 行）' }
+        report.writeResult = { committed: false, error: null, skipped: '无需迁移（列精度足够且没有待回填行）' }
       } else {
         report.backups = await backupTables(connection, backupDir)
         report.columnUpgrade = []

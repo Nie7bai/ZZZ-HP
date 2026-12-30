@@ -1,4 +1,5 @@
 import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
+import { correctImportedBossDefense } from '../utils/importedBossDefense.js'
 import pool from '../config/db.js'
 import { listBossInfoByNames, upsertBossInfo } from './bossInfoService.js'
 import { createBoss, createBuff } from './dataService.js'
@@ -394,7 +395,7 @@ function bossImportPayload(row) {
     phase,
     boss_name: bossName,
     hp: Number(row.hp) || 0,
-    defense: Number(row.defense) || 0,
+    defense: correctImportedBossDefense(Number(row.defense) || 0),
     level: Number(row.level) || 1,
     room: row.room ?? null,
     weakness: row.weakness ?? null,
@@ -498,6 +499,26 @@ function buffImportPayload(row) {
   }
 }
 
+function importedLayersJson(value) {
+  if (value == null) return null
+  const layers = typeof value === 'string' ? JSON.parse(value) : structuredClone(value)
+  // 旧剧情节点可能是空对象，只有战斗层里的 monster.defense 需要回填。
+  let changed = false
+  if (Array.isArray(layers)) {
+    for (const layer of layers) {
+      if (!Array.isArray(layer?.monsters)) continue
+      for (const monster of layer.monsters) {
+        if (monster?.defense == null) continue
+        const defense = correctImportedBossDefense(monster.defense)
+        if (defense === monster.defense) continue
+        monster.defense = defense
+        changed = true
+      }
+    }
+  }
+  return !changed && typeof value === 'string' ? value : JSON.stringify(layers)
+}
+
 export async function importSeasonSnapshot(raw) {
   const snapshot = coerceSeasonSnapshot(prepareCurrentSkillTargetDocument(raw, '期数快照'))
   const summary = {
@@ -519,7 +540,7 @@ export async function importSeasonSnapshot(raw) {
       continue
     }
     try {
-      const saved = await upsertBossInfo(item)
+      const saved = await upsertBossInfo({ ...item, defense: correctImportedBossDefense(item.defense) })
       recordAction(summary.bossInfos, saved.action)
     } catch (err) {
       summary.bossInfos.errors.push({
@@ -587,7 +608,7 @@ export async function importSeasonSnapshot(raw) {
       const prevNode = item.prev_node || ''
       const storyText = item.story_text ?? null
       const storyOptionsJson = item.story_options_json ?? null
-      const layersJson = item.layers_json ?? null
+      const layersJson = importedLayersJson(item.layers_json)
       const buffsJson = item.buffs_json == null ? null : JSON.stringify(item.buffs_json)
       const sortOrder = Number(item.sort_order) || 0
       const periodName = item.period_name ?? ''

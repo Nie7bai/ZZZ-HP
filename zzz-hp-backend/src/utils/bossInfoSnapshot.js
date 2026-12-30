@@ -1,4 +1,5 @@
 import { prepareCurrentSkillTargetDocument } from './calculatorSkillConditionValidation.js'
+import { correctImportedBossDefense } from './importedBossDefense.js'
 /**
  * boss_info 怪物基础库快照导出 / 导入
  */
@@ -12,6 +13,7 @@ import {
 } from './environmentBuffSchema.js'
 import {
   ensureBossAnomalySchema,
+  ensureBossDefenseSchema,
   ensureBossResistanceSchema,
   ensureBossScoringNoteSchema,
   ensureBossStaggerSchema,
@@ -68,7 +70,7 @@ function normalizeRow(item) {
   return {
     id: id != null && id > 0 ? id : null,
     bossName: String(item.bossName ?? item.boss_name ?? '').trim(),
-    defense: Number(item.defense ?? 0) || 0,
+    defense: correctImportedBossDefense(Number(item.defense) || 0),
     level: Number(item.level ?? 1) || 1,
     bossImage: item.bossImage ?? item.boss_image ?? null,
     weakness: weaknessSets.length ? mirroredWeakness.weakness : (item.weakness ?? null),
@@ -157,6 +159,7 @@ function exportedScoringNoteSets(row) {
  */
 export async function importBossInfoSnapshot(input, options = {}) {
   const payload = prepareCurrentSkillTargetDocument(input, '怪物快照')
+  await ensureBossDefenseSchema()
   await ensureBossStaggerSchema()
   await ensureBossResistanceSchema()
   await ensureBossAnomalySchema()

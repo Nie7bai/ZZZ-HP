@@ -10,6 +10,8 @@
  * 输出：拍平成 boss / buff 两套行，版块 mode 由调用方指定（默认 deduction），
  * 期数 key 使用 simul 自己的 id（version = 期数 id，phase = '1'）。
  */
+import { roundNanokaDefense } from '../../utils/importedBossDefense.js'
+
 const ELEMENT_ZH = {
   ice: '冰',
   fire: '火',
@@ -31,17 +33,6 @@ function stripColorTags(text) {
 function roundNum(value) {
   const n = Number(value)
   return Number.isFinite(n) ? Math.round(n) : 0
-}
-
-/**
- * 防御保留一位小数。
- *
- * 2026-12-01 需求方口径：敌方防御的精确值就是 476.2 / 952.8，取整会把它们变回 476 / 953，
- * 与计算器预设对不上。血量仍走 `roundNum` 取整。
- */
-function roundDefense(value) {
-  const n = Number(value)
-  return Number.isFinite(n) ? Math.round(n * 10) / 10 : 0
 }
 
 function uniqueJoin(values) {
@@ -113,7 +104,7 @@ function collectMonsters(layerRoom, layerMonsterLevel) {
       monsters.push({
         name: String(monster.name).trim(),
         hp: roundNum(stats.hp),
-        defense: roundDefense(stats.defence),
+        defense: roundNanokaDefense(stats.defence),
         // 房间级 monster_level 优先；源数据层级等级挂在 layer.monster_level
         level: Number(room.monster_level) || Number(layerMonsterLevel) || 0,
         weakness: uniqueJoin(weaknessNames),
@@ -312,7 +303,7 @@ export function parseSimulPeriod(simulJson, { mode = 'deduction', phase = '1' } 
             phase,
             boss_name: String(monster.name).trim(),
             hp: roundNum(stats.hp),
-            defense: roundDefense(stats.defence),
+            defense: roundNanokaDefense(stats.defence),
             level: Number(layer.monster_level) || Number(monsterLevelOf(layerRoom)) || 1,
             room: roomName || String(key),
             weakness: uniqueJoin(weaknessNames),

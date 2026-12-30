@@ -15,9 +15,20 @@ test('交接数据逐表归档，不包含用户、账号或登录表', () => {
   assert.ok(data.calculator_skills.some(r => r.nanoka_protected && r.skill_parameters))
   assert.ok(data.calculator_skills.some(r => r.skill_parameters))
   assert.ok(data.boss_info.some(r => r.defense === 952.8))
-  assert.ok(data.boss_info.every(r => ![477, 953].includes(r.defense)))
   assert.ok(data.changelog.some(r => r.version === '3.4.1'))
   assert.ok(data.site_info_section.find(r => r.panel_key === 'features').content.includes('角色计算器'))
+})
+
+test('同步数据中的怪物和临界推演关卡明细均保留精确防御', () => {
+  const monsters = data.deduction_node.flatMap(({ layers_json }) => {
+    const layers = typeof layers_json === 'string' ? JSON.parse(layers_json) : layers_json
+    return Array.isArray(layers) ? layers.flatMap(layer => layer.monsters ?? []) : []
+  })
+  for (const rows of [data.boss_info, data.boss, monsters]) {
+    assert.ok(rows.some(row => Number(row.defense) === 476.2))
+    assert.ok(rows.some(row => Number(row.defense) === 952.8))
+    assert.ok(rows.every(row => ![476, 477, 952, 953].includes(Number(row.defense))))
+  }
 })
 
 test('采集、保护、精度、原始 JSON、编号和文案差异不会被相同行数掩盖', () => {

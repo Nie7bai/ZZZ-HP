@@ -348,7 +348,9 @@ test('仓库发布的临界期数节点能通过实际导入并保留连携和�
 test('怪物快照的场地套组对象和两种 JSON 列名写入相同的效果', async (t) => {
   const sets = [{ id: 'set', name: '测试场地套组', effectBlocks: effectBlocks(currentEffect) }]
   const writes = []
-  const query = async () => [[{ c: 1 }]]
+  const query = async sql => sql.includes('DATA_TYPE AS dataType')
+    ? [[{ dataType: 'decimal', scale: 1 }]]
+    : [[{ c: 1 }]]
   const execute = async (sql, params) => {
     if (/^\s*SELECT/.test(sql)) return [[]]
     assert.match(sql, /INSERT INTO boss_info/)

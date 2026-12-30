@@ -3,6 +3,7 @@ import {
   encodeDefenseBuffId,
   formatDefenseBossRoom,
 } from '../../utils/defenseId.js'
+import { roundNanokaDefense } from '../../utils/importedBossDefense.js'
 
 const ELEMENT_LABELS = {
   physical: '物理',
@@ -165,7 +166,7 @@ function parseBattleRoomMonsters({
     battleRoomKey,
     boss_name: monster.name,
     hp: Math.round(Number(monster.stats?.hp ?? 0)),
-    defense: Math.round(Number(monster.stats?.defence ?? monster.stats?.def ?? 0) * 10) / 10,
+    defense: roundNanokaDefense(monster.stats?.defence ?? monster.stats?.def),
     level,
     weakness: formatWeakness(battleRoom.monster_weakness, monster.element),
     resistance: formatResistance(monster.element),

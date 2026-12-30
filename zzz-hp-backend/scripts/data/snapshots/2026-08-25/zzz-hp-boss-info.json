@@ -1459,7 +1459,7 @@
     {
       "id": 149,
       "bossName": "太初梦魇·「始主」",
-      "defense": 476,
+      "defense": 476.2,
       "level": 70,
       "bossImage": "/boss_image/太初梦魇·「始主」.png",
       "weakness": "物理",
