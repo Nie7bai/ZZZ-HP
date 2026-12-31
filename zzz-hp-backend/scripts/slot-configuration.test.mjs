@@ -193,7 +193,28 @@ test('旧单面板和槽上词条只在明确转换时归位，重复来源不�
     const result = await convertV8SchemePack({ ...raw, schemes:{direct:{...row,panelCalcMode}} })
     assert.equal(result.pack.schemes.direct.teamSlots[0].panelSources.importedPanel.atk,3400)
   }
-  row.anomalySlotPanels.A = { atk: 10 }
-  assert.match((await convertV8SchemePack(raw)).rejected[0].reason, /重复/)
   await assert.rejects(() => convertV8SchemePack(pack), /版本/)
+})
+
+test('v8 重复面板字段按实际槽位报错，保留原件和同包健康方案', async () => {
+  for (const [index, id] of [[0, 'B'], [2, 'A']]) {
+    for (const field of ['importedPanel', 'affixDerivedPanel', 'affixCounts', 'affixDriveDiscMainStats']) {
+      const bad = v8('冲突')
+      bad.slotPanels[id] = panels()
+      if (field.endsWith('Panel')) {
+        bad.panelCalcMode = field === 'importedPanel' ? 'panel' : 'affix'
+        bad.anomalySlotPanels = { [id]: { ...stats, atk: 3400 } }
+      } else {
+        bad.teamSlots[index][field] = bad.slotPanels[id][field]
+      }
+      const before = structuredClone(bad)
+      const result = await convertV8SchemePack({
+        type: 'zzz-hp-schemes', version: 8, schemes: { bad, good: v8('正常') },
+      })
+      assert.deepEqual(Object.keys(result.pack.schemes), ['good'])
+      assert.equal(result.rejected[0].reason, '槽位 ' + (index + 1) + ' 重复的旧面板字段 ' + field)
+      assert.deepEqual(result.rejected[0].entry, before)
+      assert.deepEqual(bad, before)
+    }
+  }
 })

@@ -25,9 +25,11 @@ export async function upgradedPresetId(id, sourceVersion) {
   return prefix + Array.from(new Uint8Array(digest, 0, 16), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-function mergeLegacyField(sources, key, value) {
+function mergeLegacyField(sources, key, value, slotIndex) {
   if (value === undefined) return
-  if (Object.hasOwn(sources, key)) throw new CalculatorInputError('重复的旧面板字段 ' + key)
+  if (Object.hasOwn(sources, key)) {
+    throw new CalculatorInputError('槽位 ' + (slotIndex + 1) + ' 重复的旧面板字段 ' + key)
+  }
   sources[key] = value
 }
 
@@ -51,10 +53,10 @@ function convertEntry(raw, notices) {
       if (!['panel', 'affix', 'optimal'].includes(entry.panelCalcMode)) {
         throw new CalculatorInputError('槽位 ' + (index + 1) + ' 旧面板来源无效，请核对原件')
       }
-      mergeLegacyField(sources, legacyKind + 'Panel', legacy[id])
+      mergeLegacyField(sources, legacyKind + 'Panel', legacy[id], index)
     }
     for (const key of ['affixCounts', 'affixDriveDiscMainStats']) {
-      mergeLegacyField(sources, key, slot[key])
+      mergeLegacyField(sources, key, slot[key], index)
       delete slot[key]
     }
     if (Object.hasOwn(panels, id) || Object.keys(sources).length > 1) slot.panelSources = sources
