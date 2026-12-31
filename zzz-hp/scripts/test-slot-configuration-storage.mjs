@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 import { createEmptyExternalPanel } from '../src/types/calculatorPanel.ts'
 import { CALCULATOR_STORAGE_SCHEMA, createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
-import { checkCalculatorStorage, readOriginalStores, V6_DATABASE, V7_DATABASE, V8_DATABASE } from '../src/utils/calculatorStorageMigration.ts'
+import { checkCalculatorStorage, readOriginalStores, UPGRADE_DATABASES, V6_DATABASE, V7_DATABASE, V8_DATABASE } from '../src/utils/calculatorStorageMigration.ts'
 import { originalForDownload, previewBrowserUpgrade, readUpgradeHistory, upgradeFile } from '../src/utils/calculatorV6Upgrade.ts'
 import { importDamageCalcHistoryIntoStorage, previewSchemeImport, useSharedSchemeIntoStorage, exportDamageCalcHistoryFromStorage, exportQuarantinedScheme } from '../src/utils/damageCalcHistory.ts'
 import { businessContent, resolveDraftWriteMode } from '../src/utils/draftWriteMode.ts'
@@ -48,7 +48,7 @@ async function database(factory, name, onCreate, change) {
 const mutate = (factory, name, change) => database(factory, name, () => assert.fail(name), change)
 const raw = (factory, name = current) => readOriginalStores(factory, undefined, name)
 async function oldDB(factory, { rows = [ancient], draft = false, receipt, version = 8 } = {}) {
-  await database(factory, version === 7 ? V7_DATABASE : V8_DATABASE, db => {
+  await database(factory, UPGRADE_DATABASES[version], db => {
     const put = (name, keyPath, ...rows) => {
       const store = db.createObjectStore(name, { keyPath })
       for (const record of rows) store.add(record)
@@ -61,7 +61,7 @@ async function oldDB(factory, { rows = [ancient], draft = false, receipt, versio
     put('schemeQuarantine', 'id')
     put('schemeQuarantineList', 'id')
     put('draft', 'part', {part:'meta', revision:1}, ...(draft ? [{part:'body', body:{...ancient}}] : []))
-    if (version === 7) {
+    if (version < 8) {
       put('customGroups', 'id')
       put('customSkills', 'id')
     }
@@ -178,6 +178,55 @@ for (const merge of [false, true]) {
   assert.equal(snapshot.draft?.teamSlots[0].skillTalentLevels.basic, merge ? 10 : undefined)
   assert.equal(snapshot.schemeList[0].teamSlots[0].panelSources, undefined)
   reopened.close()
+}
+
+// 旧浏览器可以打开具名库，但不能列出所有库。缺少 v8 与无法读取 v8 不能混为一谈。
+for (const version of [6, 7]) {
+  const { factory, storage } = options()
+  const row = { id: 'a', name: '甲', savedAt: 1, slots: [{ flow: [] }], teamSlots: [{ agentId: 'A' }], panelState: {} }
+  await oldDB(factory, { version, rows: [row] })
+  const backup = await originalForDownload(version, storage, factory)
+  const list = factory.databases.bind(factory)
+  factory.databases = undefined
+  const opts = { factory, storage, version, presetSkills: [] }
+  const { notice } = await checkCalculatorStorage(opts)
+  assert.match(notice, /无法自动检测.*方案库.*更多/)
+  assert.doesNotMatch(notice, /TypeError/)
+  assert.equal(await originalForDownload(version, storage, factory), backup)
+  const preview = await previewBrowserUpgrade(opts)
+  assert.equal(preview.count, 1)
+  assert.equal(preview.backup, backup)
+  assert.equal((await list()).some(db => db.name === V8_DATABASE), false)
+  if (version === 6) {
+    await preview.commit()
+    storage.close()
+    const reopened = createCalculatorStorage({ factory })
+    assert.equal(await originalForDownload(version, reopened, factory), backup)
+    assert.equal((await list()).some(db => db.name === V8_DATABASE), false)
+    reopened.close()
+  } else {
+    await oldDB(factory, { receipt: { key: 'upgrade-v7', backup: '首次备份', history: '首次记录' } })
+    await assert.rejects(preview.commit, /已执行/)
+    assert.equal(await originalForDownload(7, storage, factory), '首次备份')
+    assert.equal(await readUpgradeHistory(7, storage, factory), '首次记录')
+    assert.equal(await storage.hasUpgradeArchive(7), false)
+    await mutate(factory, V8_DATABASE, tx => tx.objectStore('meta').put({ key: 'schemePackVersion', value: 99 }))
+    await assert.rejects(originalForDownload(7, storage, factory), /无法核对 v8/)
+    storage.close()
+  }
+}
+
+{
+  const { storage } = options()
+  const error = new DOMException('读取旧库中断', 'AbortError')
+  const factory = { open(name) {
+    assert.equal(name, V8_DATABASE)
+    const request = { error }
+    queueMicrotask(() => request.onerror())
+    return request
+  } }
+  await assert.rejects(originalForDownload(7, storage, factory), cause => cause === error)
+  storage.close()
 }
 
 {

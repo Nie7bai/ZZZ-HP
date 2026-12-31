@@ -30,10 +30,16 @@ async function databaseInfo(factory: IDBFactory) {
   return (await factory.databases()).find(info => info.name === OLD_DATABASE)
 }
 
-// 不指定版本。探测与打开之间若旧库已被删除，终止创建事务。
+class MissingOriginalDatabase extends Error {}
+
+// 不指定版本。只有本次主动中止的建库事务能证明旧库不存在。
 async function openOriginalDatabase(factory: IDBFactory, name: string) {
   const request = factory.open(name)
-  request.onupgradeneeded = () => request.transaction?.abort()
+  let creating = false
+  request.onupgradeneeded = event => {
+    creating = event.oldVersion === 0
+    request.transaction?.abort()
+  }
   return new Promise<IDBDatabase>((resolve, reject) => {
     let blocked = false
     request.onblocked = () => {
@@ -41,7 +47,9 @@ async function openOriginalDatabase(factory: IDBFactory, name: string) {
       reject(new Error('原库被占用，请关闭旧页面后重试'))
     }
     request.onsuccess = () => blocked ? request.result.close() : resolve(request.result)
-    request.onerror = () => reject(request.error)
+    request.onerror = () => reject(creating && request.error?.name === 'AbortError'
+      ? new MissingOriginalDatabase('未找到原库 ' + name)
+      : request.error)
   })
 }
 
@@ -103,8 +111,13 @@ export function earlierUpgradeFromMeta(records: UpgradeArchive[], version: 6 | 7
 export async function readSavedUpgrade(version: UpgradeVersion, storage: CalculatorStorage, factory: IDBFactory) {
   const current = await storage.readUpgradeArchive(version)
   if (current || version === 8) return current
-  if (!(await factory.databases()).some(db => db.name === V8_DATABASE)) return undefined
-  const original = await readOriginalStores(factory, ['meta'], V8_DATABASE)
+  const canList = typeof factory.databases === 'function'
+  if (canList && !(await factory.databases()).some(db => db.name === V8_DATABASE)) return undefined
+  const original = await readOriginalStores(factory, ['meta'], V8_DATABASE).catch(error => {
+    if (!canList && error instanceof MissingOriginalDatabase) return undefined
+    throw error
+  })
+  if (!original) return undefined
   const records = original.stores.meta?.values
   if (!records || !records.some(row => row.key === 'schemePackVersion' && row.value === 8)) {
     throw new Error(V8_META_ERROR)
@@ -200,6 +213,10 @@ export async function clearConfirmedLegacyArchive({
 export async function checkCalculatorStorage({
   storage = getDefaultCalculatorStorage(), factory = globalThis.indexedDB, getLegacyItem = readKey,
 }: ArchiveOptions = {}) {
+  if (factory && typeof factory.databases !== 'function') {
+    const notice = '当前浏览器无法自动检测旧库。如有 v6、v7 或 v8 方案，请在「方案库 → 更多」中按版本取回原件或升级。'
+    return { status: 'ready' as const, notice, legacySource: '' }
+  }
   let notice = ''
   let legacySource = ''
   try {
